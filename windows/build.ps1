@@ -1,5 +1,5 @@
 # Builds the Windows setup program, dist\LED-Studio-Windows-Setup.exe, from setup\Setup.cs, with the program from
-# ..\led-studio packed inside it. (dev-tools\make_downloads.ps1 runs this, puts the result in a zip, and makes the Ubuntu download too.)
+# ..\led-studio packed inside it. The download people get is this file inside a zip.
 # It uses the C# compiler that comes with Windows, so nothing has to be installed to build it:
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 # Run it again whenever anything in led-studio changes, so the setup program carries the current version.

@@ -20,13 +20,10 @@ led-studio/logs/
 __pycache__/
 *.pyc
 
-# Scratch data for running the server on a PC against the pretend controller
-dev-tools/dev-data/
-
 # Page backups
 *.before-*
 
-# The two downloads, as built by dev-tools/make_downloads.ps1. They are published as a release, not kept here.
+# The two downloads, once built. They are published as a release, not kept here.
 dist/
 
 # Left over from building the Windows setup program

@@ -2,6 +2,5 @@
 # server scripts are copied straight to Linux, so no line-ending conversion.
 * -text
 
-# Kept out of the "Source code" archives GitHub makes for a download: the test tools and the README's pictures.
-dev-tools export-ignore
+# Kept out of the "Source code" archives GitHub makes for a download: the README's pictures.
 docs export-ignore
