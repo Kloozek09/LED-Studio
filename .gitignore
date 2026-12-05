@@ -1,0 +1,34 @@
+# What each installation makes for itself: its lights, its map, its effects' rendered copies, its settings
+led-studio/config.json
+led-studio/layout.json
+led-studio/layout-backups/
+led-studio/setup-backups/
+led-studio/previews/
+led-studio/library/
+led-studio/scenes/
+led-studio/scenes.json
+led-studio/remote-state.json
+led-studio/server-settings.json
+led-studio/categories.json
+led-studio/server.pid
+led-studio/server.log
+led-studio/server.log.old
+led-studio/logs/
+*.tmp
+
+# Python leftovers
+__pycache__/
+*.pyc
+
+# Scratch data for running the server on a PC against the pretend controller
+dev-tools/dev-data/
+
+# Page backups
+*.before-*
+
+# The two downloads, as built by dev-tools/make_downloads.ps1. They are published as a release, not kept here.
+dist/
+
+# Left over from building the Windows setup program
+windows/setup/payload.zip
+windows/setup/icon-preview.png

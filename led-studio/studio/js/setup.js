@@ -1,0 +1,340 @@
+// The setup wizard: finds the lights on the network, lets the user choose a group (or one set), reads its
+// 3D map from the lights and stores the result as this server's setup. It opens by itself the first time LED Studio
+// is used and can be opened again from "Set up lights…". It only reads from the lights; nothing on them changes.
+import { TreeViewer } from './viewer.js';
+
+const SET_COLOURS = [[255, 70, 60], [70, 220, 110], [70, 140, 255], [255, 200, 40], [255, 90, 190], [60, 220, 220], [190, 130, 255], [255, 150, 60]];
+
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const k of kids) { if (k !== null && k !== undefined && k !== false) { node.append(k); } }
+  return node;
+}
+const lights = (n) => Number(n).toLocaleString() + (n === 1 ? ' light' : ' lights');
+
+async function ask(path, body) {
+  const res = await fetch('api/setup/' + path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const text = await res.text();
+  if (!res.ok) { throw new Error(text || 'The server did not answer.'); }
+  return JSON.parse(text);
+}
+
+// Every scene with its devices, so "Previously added" can show all the lights that are set up, not only the
+// ones in the scene that is open.
+async function fetchScenes(w) {
+  try { w.scenes = ((await (await fetch('api/scenes')).json()).scenes || []).filter((s) => s.setup); } catch (err) { /* keeps what it had */ }
+}
+
+let open = null;      // the wizard that is showing, if any
+
+// status: what the server says about its setup now. firstRun: nothing is set up, so the wizard cannot be closed.
+export function openSetup(status, firstRun) {
+  if (open) { return; }
+  const w = { status, firstRun, found: null, extra: [], choice: null, read: null, viewer: null, alive: true, frame: 0, scenes: null, at: '', into: '' };
+  open = w;
+  w.body = el('div', { className: 'setup-body' });
+  w.steps = el('p', { className: 'setup-steps' });
+  w.card = el('section', { className: 'setup-card' }, w.steps, w.body);
+  w.root = el('div', { className: 'setup', id: 'setup' }, w.card);
+  w.root.setAttribute('role', 'dialog');
+  w.root.setAttribute('aria-modal', 'true');
+  w.root.setAttribute('aria-label', 'Set up your lights');
+  document.body.append(w.root);
+  w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.firstRun) { close(w); } });
+  welcome(w);
+  fetchScenes(w).then(() => { if (w.alive && w.at === 'welcome') { welcome(w); } });
+}
+
+function close(w) {
+  w.alive = false;
+  cancelAnimationFrame(w.frame);
+  w.root.remove();
+  open = null;
+}
+
+// Replaces what the card shows. buttons: [label, handler, 'primary' | 'quiet' | undefined, disabled]
+function show(w, step, title, parts, buttons) {
+  cancelAnimationFrame(w.frame);
+  w.viewer = null;
+  w.steps.textContent = step ? `Step ${step} of 4` : '';
+  w.body.textContent = '';
+  const heading = el('h2', { textContent: title, tabIndex: -1 });
+  const row = el('div', { className: 'setup-buttons' });
+  for (const [label, handler, kind, disabled] of buttons) {
+    const b = el('button', { type: 'button', textContent: label, className: kind || '', disabled: !!disabled });
+    b.addEventListener('click', handler);
+    row.append(b);
+  }
+  w.body.append(heading, ...parts.filter(Boolean), row);
+  heading.focus();
+  return row;
+}
+
+// A fold-away card for the lights that are already set up, so they stay out of the way of new ones.
+function previouslyAdded(count, open, ...inside) {
+  inside = inside.filter(Boolean);
+  const summary = el('summary', {}, el('span', { textContent: 'Previously added' }), el('span', { className: 'pill', textContent: String(count) }));
+  return el('details', { className: 'setup-prev', open: !!open }, summary, el('div', { className: 'setup-prev-body' }, ...inside));
+}
+
+// ---------- 1: before you start ----------
+
+function welcome(w) {
+  w.at = 'welcome';
+  // every scene's devices; until that list has arrived, the open scene's
+  const scenes = w.scenes || (w.status && w.status.configured ? [{ name: w.status.name || 'This scene', leds: w.status.leds, devices: w.status.controllers }] : []);
+  const count = scenes.reduce((n, s) => n + s.devices.length, 0), total = scenes.reduce((n, s) => n + s.leds, 0);
+  const now = count ? previouslyAdded(count, false,
+    el('p', { className: 'setup-hint', textContent: `Already set up: ${lights(total)} in ${scenes.length === 1 ? 'one scene' : scenes.length + ' scenes'}. Close this to keep them as they are, or carry on to add lights or read a map again.` }),
+    ...scenes.map((s) => el('div', { className: 'setup-scene' }, el('strong', { textContent: s.name }),
+      ...s.devices.map((c) => el('span', { className: 'setup-device' }, el('b', { textContent: c.name }), ` · ${lights(c.leds)} · ${c.ip}`))))) : null;
+  const todo = el('ol', { className: 'setup-list' },
+    el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi.' }), ' Each set should show up in that app and change when you pick a colour there.'),
+    el('li', {}, el('b', { textContent: 'Group them, if you have more than one set.' }), ' Sets that make up one display should be joined into one group in that app.'),
+    el('li', {}, el('b', { textContent: 'Map them in 3D.' }), ' Use the app\'s 3D mapping on the group. The effects here are drawn in 3D, so the better the map, the better they look.'));
+  show(w, 1, 'Set up your lights', [
+    el('p', { textContent: 'LED Studio plays effects on smart lights you already own. Three things need doing first, in the app that came with your lights:' }),
+    todo,
+    el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
+    now
+  ], [
+    w.firstRun ? null : ['Close', () => close(w), 'quiet'],
+    ['Find my lights', () => find(w), 'primary']
+  ].filter(Boolean));
+}
+
+// ---------- 2: find and choose ----------
+
+async function find(w) {
+  w.at = 'find';
+  fetchScenes(w);
+  show(w, 2, 'Looking for your lights…', [el('p', { className: 'setup-hint', textContent: 'Asking every set of lights on the network to answer. This takes a few seconds.' })],
+    [['Back', () => welcome(w), 'quiet']]);
+  try {
+    w.found = await ask('find', { ips: w.extra });
+  } catch (err) {
+    if (!w.alive || w.at !== 'find') { return; }          // they went Back while it was searching
+    show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => find(w), 'primary']]);
+    return;
+  }
+  if (w.alive && w.at === 'find') { choose(w); }
+}
+
+function choose(w, problem) {
+  w.at = 'choose';
+  const f = w.found, byIp = new Map(f.devices.map((d) => [d.ip, d]));
+  const list = el('div', { className: 'setup-choices' }), all = [], old = [];
+  let next = null;
+  const pick = (choice, card) => {
+    w.choice = choice;
+    for (const c of all) { c.classList.toggle('on', c === card); c.setAttribute('aria-checked', String(c === card)); }
+    if (next) { next.disabled = false; }
+  };
+  const inUse = (choice) => choice.ips.every((ip) => byIp.get(ip) && byIp.get(ip).scene);      // every set is already in some scene
+  f.choices.forEach((choice) => {
+    const members = choice.ips.map((ip) => byIp.get(ip));
+    const title = choice.kind === 'group' ? `Group of ${members.length} · ${lights(choice.leds)}` : `${members[0].name} · ${lights(choice.leds)}`;
+    const card = el('button', { type: 'button', className: 'setup-choice' }, el('strong', { textContent: title }));
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', 'false');
+    for (const d of members) {
+      const what = [lights(d.leds), d.profile, d.product, d.ip];
+      if (choice.kind === 'group' && d.group.leader) { what.unshift('leads the group'); }
+      if (choice.kind === 'single') { what.unshift('not in a group'); }
+      card.append(el('span', { className: 'setup-device' }, choice.kind === 'group' ? el('b', { textContent: d.name }) : null, (choice.kind === 'group' ? ' · ' : '') + what.filter(Boolean).join(' · ')));
+    }
+    if (!choice.complete) {
+      card.append(el('span', { className: 'setup-warn', textContent: `This group has ${lights(choice.expected)} in the lights' own app, but only ${lights(choice.leds)} answered. A set may be switched off or out of Wi-Fi range.` }));
+    }
+    if (choice.kind === 'group' && !choice.hasLeader) {
+      card.append(el('span', { className: 'setup-warn', textContent: 'The set that leads this group did not answer.' }));
+    }
+    if (members.some((d) => !d.signedIn)) {
+      card.append(el('span', { className: 'setup-warn', textContent: 'One of these would not let the server sign in, so its group could not be checked.' }));
+    }
+    const owners = [...new Set(members.map((d) => d.scene).filter(Boolean))];
+    if (owners.length) { card.append(el('span', { className: 'setup-tag', textContent: 'Scene: ' + owners.join(', ') })); }
+    card.addEventListener('click', () => pick(choice, card));
+    all.push(card);
+    if (inUse(choice)) { old.push(card); } else { list.append(card); }
+  });
+  list.setAttribute('role', 'radiogroup');
+  const fresh = all.length - old.length;
+  // lights that are set up but did not answer this search (switched off, say) are still listed
+  const away = [];
+  for (const sc of w.scenes || []) {
+    for (const d of sc.devices) {
+      if (!byIp.has(d.ip)) { away.push(el('span', { className: 'setup-device' }, el('b', { textContent: d.name }), ` · ${sc.name} · ${lights(d.leds)} · ${d.ip} · did not answer just now`)); }
+    }
+  }
+  const previous = old.length + away.length ? previouslyAdded(old.length + away.length, !fresh,
+    old.length ? el('p', { className: 'setup-hint', textContent: 'Already set up. Choose one to read its map again, for example after re-mapping it in the lights\' own app.' }) : null, ...old,
+    away.length ? el('div', { className: 'setup-scene' }, ...away) : null) : null;
+
+  const address = el('input', { type: 'text', placeholder: '192.168.1.50', inputMode: 'decimal', autocomplete: 'off' });
+  address.setAttribute('aria-label', 'Address of a set of lights');
+  const add = el('button', { type: 'button', textContent: 'Add' });
+  const addNow = () => {
+    const ip = address.value.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { choose(w, 'That does not look like an address. It should be four numbers, such as 192.168.1.50.'); return; }
+    if (!w.extra.includes(ip)) { w.extra.push(ip); }
+    find(w);
+  };
+  add.addEventListener('click', addNow);
+  address.addEventListener('keydown', (e) => { if (e.key === 'Enter') { addNow(); } });
+
+  const none = !f.choices.length;
+  const row = show(w, 2, none ? 'No lights answered' : fresh ? 'Choose your lights' : 'No new lights found', [
+    none
+      ? el('p', { textContent: 'Check the lights are switched on and on the same Wi-Fi as this server, then search again. Lights that have only just been plugged in can take a minute to join the Wi-Fi.' })
+      : !fresh ? el('p', { textContent: 'Everything that answered is already set up. If you were expecting new lights, check they are switched on and on the Wi-Fi, then search again.' })
+      : el('p', { textContent: fresh === 1 ? 'This is what answered. Select it to carry on.' : 'These answered. Choose the group (or the single set) you want LED Studio to play on.' }),
+    fresh ? list : null,
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
+    el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Lights missing from the list?' }),
+      el('p', { className: 'setup-hint', textContent: 'Type the address of one set. The lights\' own app shows it in that device\'s details, as "IP address".' }),
+      el('div', { className: 'setup-line' }, address, add)),
+    previous
+  ], [
+    ['Back', () => welcome(w), 'quiet'],
+    ['Search again', () => find(w)],
+    ['Read these lights', () => read(w), 'primary', true]
+  ]);
+  next = row.lastElementChild;
+  if (none) { next.hidden = true; }
+  w.choice = null;
+  const only = f.choices.filter((c) => !inUse(c));
+  if (only.length === 1 && only[0].complete) { pick(only[0], list.firstElementChild); }      // one new set: select it straight away
+}
+
+// ---------- 3: read the map and check it ----------
+
+async function read(w) {
+  if (!w.choice) { return; }
+  w.at = 'read';
+  show(w, 3, 'Reading the map…', [el('p', { className: 'setup-hint', textContent: 'Asking each set for its 3D map and how its string is split.' })], [['Back', () => choose(w), 'quiet']]);
+  try {
+    w.read = await ask('read', { ips: w.choice.ips });
+  } catch (err) {
+    if (!w.alive || w.at !== 'read') { return; }
+    show(w, 3, 'The map could not be read', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => choose(w), 'quiet'], ['Try again', () => read(w), 'primary']]);
+    return;
+  }
+  if (w.alive && w.at === 'read') { check(w); }
+}
+
+function check(w, problem) {
+  const r = w.read, L = r.layout, n = L.ledCount;
+  const canvas = el('canvas', { className: 'setup-view' });
+  const legend = el('div', { className: 'setup-legend' });
+  const rgb = new Uint8Array(n * 3);
+  L.devices.forEach((d, i) => {
+    const colour = SET_COLOURS[i % SET_COLOURS.length], info = r.report[i];
+    for (let k = d.offset; k < d.offset + d.leds; k++) { rgb.set(colour, k * 3); }
+    const sw = el('i'); sw.style.background = `rgb(${colour.join(',')})`;
+    legend.append(el('div', { className: 'legend-row' }, sw,
+      el('span', { textContent: `${d.name}: ${lights(d.leds)}, ${info.strands} strand${info.strands === 1 ? '' : 's'}, ${info.mapped3d ? 'mapped in 3D' : 'not mapped in 3D'}` })));
+  });
+  // The scene's name: the one these lights already have, else this scene's if it has no lights yet, else a new one.
+  const known = w.found ? w.found.devices.filter((d) => w.choice.ips.includes(d.ip) && d.scene).map((d) => d.scene)[0] : null;
+  const firstScene = !(w.status && w.status.configured);
+  const suggested = w.name || known || (firstScene && w.status && w.status.name) || L.devices[0].name;
+  const nameInput = el('input', { type: 'text', value: suggested, maxLength: 40, id: 'setup-scene-name' });
+  nameInput.addEventListener('input', () => { w.name = nameInput.value; });
+  const nameRow = el('div', { className: 'setup-name' }, el('label', { htmlFor: 'setup-scene-name', textContent: 'Scene name' }), nameInput);
+  const adding = !known && !firstScene;
+  // New lights can be a scene of their own, or join one that is already there (a topper joining its tree, say).
+  const others = adding ? (w.scenes || []).filter((sc) => sc.setup && sc.devices.length) : [];
+  if (!others.some((sc) => sc.id === w.into)) { w.into = ''; }
+  const where = el('select', { id: 'setup-into' });
+  where.append(new Option('A new scene', '', false, !w.into));
+  for (const sc of others) { where.append(new Option(`${sc.name} (${lights(sc.leds)})`, sc.id, false, sc.id === w.into)); }
+  const whereRow = others.length ? el('div', { className: 'setup-name' }, el('label', { htmlFor: 'setup-into', textContent: 'Add them to' }), where) : null;
+  const whereHint = el('p', { className: 'setup-hint' });
+  const showWhere = () => {
+    const target = others.find((sc) => sc.id === w.into);
+    nameRow.hidden = !!target;
+    whereHint.textContent = target
+      ? `They will become part of "${target.name}" and play together with it as one. Their place in the picture comes from their own map; if they sit in among those lights, grouping and mapping them together in the lights' own app gives a truer picture.`
+      : 'They will be a scene of their own. Your other scenes stay as they are.';
+  };
+  where.addEventListener('change', () => { w.into = where.value; showWhere(); });
+  showWhere();
+  const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
+  const changing = w.status && w.status.configured;
+  show(w, 3, 'Does this look like your lights?', [
+    el('p', { textContent: `${lights(n)} on ${L.devices.length} controller${L.devices.length === 1 ? '' : 's'}. Each set is shown in its own colour. Drag to turn it.` }),
+    canvas, legend, whereRow, nameRow,
+    adding ? whereHint : null,
+    flat.length ? el('p', { className: 'setup-warn', textContent: `${flat.join(' and ')} ${flat.length === 1 ? 'has' : 'have'} not been mapped in 3D in the lights' own app, so effects will not look right there. Map ${flat.length === 1 ? 'it' : 'them'} in the app, then press "Read again".` }) : null,
+    changing && !adding && w.status.designs ? el('p', { className: 'setup-hint', textContent: `This replaces the current setup. The ${w.status.designs} design${w.status.designs === 1 ? '' : 's'} on the mobile view were made for the lights as they are set up now: if the lights are different, those designs drop off it until they are sent again from here.` }) : null,
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
+  ], [
+    ['Back', () => choose(w), 'quiet'],
+    ['Read again', () => read(w)],
+    ['Use these lights', () => save(w), 'primary']
+  ]);
+  w.viewer = new TreeViewer(canvas);
+  w.viewer.setLayout(Float64Array.from(L.coords), L.strings);
+  w.viewer.setOption('hideFar', false);
+  w.viewer.resetCamera();
+  w.viewer.dist *= 0.82;      // a little closer than the main view: this picture is small
+  w.viewer.setColors(rgb);
+  let last = performance.now();
+  const turn = (now) => {
+    if (!w.alive || !w.viewer || !canvas.isConnected) { return; }
+    w.viewer.render(Math.min(0.1, (now - last) / 1000));
+    last = now;
+    w.frame = requestAnimationFrame(turn);
+  };
+  w.frame = requestAnimationFrame(turn);
+}
+
+// ---------- 4: save ----------
+
+async function save(w) {
+  const r = w.read;
+  w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
+  show(w, 4, 'Saving…', [], []);
+  try {
+    let body = { controllers: r.controllers, layout: r.layout, name: w.name };
+    const target = w.into ? (w.scenes || []).find((sc) => sc.id === w.into) : null;
+    if (target) {
+      // Joining a scene: its lights as they are now (with any corrections made to their map), then the new ones.
+      const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': target.id } });
+      const old = res.ok ? await res.json() : null;
+      if (!old || !Array.isArray(old.devices) || old.devices.length !== target.devices.length) { throw new Error(`the map of "${target.name}" could not be read to add to.`); }
+      const shift = old.ledCount;
+      body = {
+        name: target.name,
+        controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3 })).concat(r.controllers),
+        layout: {
+          ledCount: shift + r.layout.ledCount,
+          devices: old.devices.map((d, i) => Object.assign({}, d, { ip: target.devices[i].ip })).concat(r.layout.devices.map((d) => Object.assign({}, d, { offset: d.offset + shift }))),
+          strings: old.strings.concat(r.layout.strings.map((st) => [st[0] + shift, st[1]])),
+          coords: old.coords.concat(r.layout.coords)
+        }
+      };
+    }
+    const saved = await ask('save', body);
+    // LED Studio opens on the scene these lights went to (a new one, if they were new).
+    try { sessionStorage.setItem('led-republish', '1'); } catch (err) { /* no storage */ }      // new mapping: redraw every design for it
+    if (saved && saved.scene) { document.cookie = 'led_studio_scene=' + encodeURIComponent(saved.scene) + '; path=/; max-age=31536000; samesite=lax'; w.savedName = saved.name; }
+  } catch (err) {
+    if (w.alive) { check(w, 'Could not save: ' + err.message); }
+    return;
+  }
+  if (!w.alive) { return; }
+  const remote = location.origin + '/';
+  show(w, 4, 'Your lights are ready', [
+    el('p', { textContent: `${lights(r.layout.ledCount)} on ${r.layout.devices.length} controller${r.layout.devices.length === 1 ? '' : 's'} ${w.into && w.savedName ? 'have joined the scene "' + w.savedName + '"' : 'are set up' + (w.savedName ? ' as the scene "' + w.savedName + '"' : '')}. What to do next:` }),
+    el('ol', { className: 'setup-list' },
+      el('li', {}, el('b', { textContent: 'Pick an effect' }), ' from the list on the left to see it on the 3D picture of your lights.'),
+      el('li', {}, el('b', { textContent: 'Preview on lights' }), ' shows it on the real lights while you watch.'),
+      el('li', {}, 'Every effect is put on the ', el('b', { textContent: 'mobile view' }), ' for you, where anyone at home can play it from a phone: ', el('a', { href: remote, textContent: remote, target: '_blank', rel: 'noopener' })),
+      el('li', {}, 'If a few lights sit far from the rest in the picture, ', el('b', { textContent: 'Fix stray lights' }), ' under Tools puts them back in line.')),
+    el('p', { className: 'setup-hint', textContent: 'You can run this setup again at any time from "Set up lights…" at the top left, for example after re-mapping the lights or adding a set.' })
+  ], [['Open LED Studio', () => location.reload(), 'primary']]);
+  w.firstRun = true;      // the page behind is out of date now: the only way on is to reload
+}

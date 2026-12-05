@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<title>Enter PIN</title>
+<script>
+  // The light/dark choice of the page this keypad is standing in for, applied before anything is drawn.
+  try { document.documentElement.dataset.theme = (localStorage.getItem(location.pathname.indexOf('/studio') === 0 ? 'led-theme-studio' : 'led-theme-remote') || localStorage.getItem('led-theme')) === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --bg: #0b0c0e; --panel-2: #1c1f24; --fill: #2a2e35; --text: #f4f5f6; --muted: #9499a1; --bad: #ff9a8f; --line: #2a2e35; color-scheme: dark; }
+  :root[data-theme="light"] { --bg: #f5f6f7; --panel-2: #e9ebee; --fill: #d9dde2; --text: #15171a; --muted: #666c75; --bad: #c8372b; --line: #cdd1d6; color-scheme: light; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 Geist, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { min-height: 100%; display: grid; place-items: center; padding: 24px; }
+  .box { width: min(300px, 100%); text-align: center; }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+  p { margin: 6px 0 0; color: var(--muted); font-size: 14px; min-height: 20px; }
+  p.bad { color: var(--bad); }
+  .dots { display: flex; justify-content: center; gap: 14px; margin: 26px 0 8px; }
+  .dots i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--line); transition: background .12s, border-color .12s; }
+  .dots i.on { background: var(--text); border-color: var(--text); }
+  .dots.shake { animation: shake .32s; }
+  @keyframes shake { 25% { transform: translateX(-7px); } 75% { transform: translateX(7px); } }
+  .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 22px; }
+  button { height: 64px; border: 0; border-radius: 18px; background: var(--panel-2); color: inherit; font: inherit; font-size: 22px; font-weight: 500; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  button:active { background: var(--fill); }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  button.plain { background: none; font-size: 15px; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { .dots.shake { animation: none; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="box">
+    <h1>Enter PIN</h1>
+    <p id="note" aria-live="polite"></p>
+    <div class="dots" id="dots" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+    <div class="keys" id="keys">
+      <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+      <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+      <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+      <span></span><button type="button">0</button><button type="button" class="plain" id="back" aria-label="Delete the last digit">Delete</button>
+    </div>
+  </div>
+</main>
+<script>
+  const note = document.getElementById('note'), dots = document.getElementById('dots');
+  let pin = '', busy = false;
+  function draw() { [...dots.children].forEach((d, i) => d.classList.toggle('on', i < pin.length)); }
+  async function send() {
+    busy = true;
+    try {
+      const res = await fetch('/api/unlock', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) });
+      if (res.ok) { location.reload(); return; }
+      const reply = await res.json().catch(() => ({}));
+      note.textContent = reply.error || 'That PIN is not right.';
+    } catch (err) { note.textContent = 'Could not reach the server. Try again.'; }
+    note.className = 'bad';
+    dots.classList.remove('shake'); void dots.offsetWidth; dots.classList.add('shake');
+    pin = ''; draw(); busy = false;
+  }
+  function press(digit) {
+    if (busy || pin.length >= 4) { return; }
+    pin += digit; draw();
+    if (pin.length === 4) { send(); }
+  }
+  function erase() { if (!busy) { pin = pin.slice(0, -1); draw(); } }
+  document.getElementById('keys').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) { return; }
+    if (b.id === 'back') { erase(); } else { press(b.textContent); }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (/^\d$/.test(e.key)) { press(e.key); } else if (e.key === 'Backspace') { erase(); }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,1915 @@
+"""The engine for one scene: one group of lights, with its own designs, playlist, timers and settings.
+
+server.py loads this file once for every scene (each copy gets its own SCENE settings, so nothing is shared
+between scenes by accident) and passes each request on to the copy for the scene that phone or browser has chosen.
+A scene's engine serves two pages:
+  * the mobile view, where people tap a design to play;
+  * LED Studio (under /studio/), the 3D simulator and effect editor.
+
+Two kinds of design show up on the mobile view:
+  * library designs, sent here by LED Studio and kept in the scene's library folder. They are played by streaming
+    the frames to the lights, so nothing is stored on the controllers and switching is instant.
+  * effects already stored on the controllers (for example ones saved with the Twinkly app).
+
+Everything the lights show from here is a live feed: this program streams the frames, and they only play while it
+is running. It only uses everyday controller requests: log in, read the stored list and the 3D map, choose a
+stored effect, switch mode, set brightness, and send live frames. It never stores, deletes or changes anything on
+the controllers, and never touches firmware, network settings, grouping, names, the stored layout or LED driver
+settings.
+
+SCENE, set by server.py before this file runs:
+  id, config (path of this scene's controllers file), layout (path of its 3D mapping), data (folder for its library,
+  previews and settings), name() -> its name, scenes() -> every scene as [{id, name}], used_by(ip) -> the name of
+  another scene already using that address (or None), alive (False once the scene has been removed),
+  synced() -> True while this scene is playing in step with others, mirror(path, body) -> repeat an action on
+  the scenes in sync with this one, categories() -> {"categories": [names], "effects": {effect name: [names]}}.
+"""
+import base64
+import hashlib
+import io
+import ipaddress
+import json
+import math
+import os
+import random
+import re
+import secrets
+import shutil
+import socket
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+def note(text, detail=False):
+    """Adds to the server's log (log() in server.py), marked with this scene's name. detail=True is only kept
+    while "Detailed logging" is switched on in LED Studio."""
+    write = SCENE.get("log")                        # noqa: F821
+    if write:
+        write("[%s] %s" % (SCENE["name"](), text), detail)       # noqa: F821
+
+
+CONFIG_PATH = SCENE["config"]                      # noqa: F821  (SCENE is put here by server.py)
+try:
+    with open(CONFIG_PATH, encoding="utf-8") as f:
+        CONFIG = json.load(f)
+except (OSError, ValueError):
+    CONFIG = {}                                     # not set up yet: LED Studio's setup wizard writes this file
+if not isinstance(CONFIG, dict):
+    CONFIG = {}
+
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # always talk to the lights directly
+TIMEOUT = 6                 # seconds to wait for a device to answer
+RETRY_TIMEOUT = 2.5         # ...and for one that did not answer last time, when health() tries it again
+
+DATA = SCENE["data"]                               # noqa: F821
+STUDIO = os.path.join(HERE, "studio")               # LED Studio's page, its effects and the ones made in it
+MY_EFFECTS = os.path.join(STUDIO, "my-effects")
+LAYOUT = SCENE["layout"]                           # noqa: F821  the lights' 3D mapping: one copy, used by both pages
+LAYOUT_BACKUPS = os.path.join(os.path.dirname(os.path.abspath(LAYOUT)), "layout-backups")
+PREVIEWS = os.path.join(DATA, "previews")
+LIBRARY = os.path.join(DATA, "library")
+MEMORY = os.path.join(DATA, "remote-state.json")
+os.makedirs(PREVIEWS, exist_ok=True)
+os.makedirs(LIBRARY, exist_ok=True)
+DESIGN_ID = re.compile(r"^[0-9A-Fa-f-]{8,40}\Z")
+MAX_PREVIEW = 3 * 1024 * 1024
+MAX_SCRIPT = 300 * 1024
+MAX_BACKUP = 400 * 1024 * 1024
+
+# Files the page needs for editing a design on the phone: the effect runner (sent with the script library
+# joined on), and the lights' layout.
+STATIC = {
+    "/effect-worker.js": ("effect-worker.js", "text/javascript; charset=utf-8"),
+    "/runtime/Color.js": (os.path.join("runtime", "Color.js"), "text/javascript; charset=utf-8"),
+    "/runtime/Frame.js": (os.path.join("runtime", "Frame.js"), "text/javascript; charset=utf-8"),
+    "/runtime/Led.js": (os.path.join("runtime", "Led.js"), "text/javascript; charset=utf-8"),
+    "/runtime/Compose.js": (os.path.join("runtime", "Compose.js"), "text/javascript; charset=utf-8"),  # Effect Wizard effects
+    "/layout.json": ("layout.json", "application/json; charset=utf-8"),      # the same file LED Studio edits
+}
+MAX_DESIGN = 40 * 1024 * 1024
+# Sent with the effect runner (effect-worker.js), where effect scripts are run. The browser then lets that
+# worker load nothing and connect to nothing: no requests to this server, the lights or the internet.
+# 'unsafe-eval' is what lets it run an effect script at all.
+WORKER_POLICY = "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'"
+WORKER_LIBRARY = ("Color.js", "Frame.js", "Led.js", "Compose.js")
+
+
+def effect_runner(path):
+    """effect-worker.js with the script library in front of it, as one file."""
+    parts = []
+    for name in WORKER_LIBRARY:
+        with open(os.path.join(HERE, "runtime", name), "rb") as f:
+            parts.append(f.read())
+    with open(path, "rb") as f:
+        parts.append(f.read())
+    return b"\n;\n".join(parts)
+
+
+def preview_version(uid):
+    """A number that changes when the design's preview changes, or None if it has none."""
+    if not uid or not DESIGN_ID.match(uid):
+        return None
+    try:
+        return int(os.path.getmtime(os.path.join(PREVIEWS, uid.upper() + ".json")))
+    except OSError:
+        return None
+
+
+class ControllerError(Exception):
+    pass
+
+
+class Controller:
+    def __init__(self, name, ip, leds=0, bytes_per_led=3):
+        self.name, self.ip, self.leds, self.bytes_per_led = name, ip, leds, bytes_per_led
+        self.token = None
+        self.lock = threading.Lock()
+        self.down = False           # it did not answer last time; health() keeps trying it in the background
+        self.wait = TIMEOUT
+
+    def _http(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        req = urllib.request.Request("http://%s/xled/v1/%s" % (self.ip, path), data=data, method=method)
+        if data is not None:
+            req.add_header("Content-Type", "application/json")
+        if self.token:
+            req.add_header("X-Auth-Token", self.token)
+        with OPENER.open(req, timeout=self.wait) as resp:
+            reply = json.loads(resp.read().decode() or "{}")
+        if reply.get("code") != 1000:
+            note("%s (%s) answered %s %s with code %s" % (self.name, self.ip, method, path, reply.get("code")))
+            raise ControllerError("%s refused %s" % (self.name, path))
+        return reply
+
+    def _login(self):
+        self.token = None
+        challenge = base64.b64encode(secrets.token_bytes(32)).decode()
+        reply = self._http("POST", "login", {"challenge": challenge})
+        self.token = reply["authentication_token"]
+        self._http("POST", "verify", {"challenge-response": reply.get("challenge-response", "")})
+
+    def call(self, method, path, body=None, fresh=False, probe=False):
+        """One request, logging in first if needed and once more if the session has expired.
+
+        A device that did not answer last time (unplugged, out of range) is not asked again from here: the call
+        fails at once, so the devices that are there carry on and nobody waits. health() tries it again in the
+        background (probe=True) and clears the flag as soon as it answers."""
+        if self.down and not probe:
+            raise ControllerError("%s is not answering" % self.name)
+        with self.lock:
+            if self.down and not probe:                 # someone else found out while this call was waiting its turn
+                raise ControllerError("%s is not answering" % self.name)
+            self.wait = RETRY_TIMEOUT if probe else TIMEOUT
+            began = time.monotonic()
+            try:
+                if fresh or not self.token:
+                    self._login()
+                try:
+                    reply = self._http(method, path, body)
+                except urllib.error.HTTPError as e:
+                    if e.code != 401:
+                        raise
+                    self._login()
+                    reply = self._http(method, path, body)
+                if self.down:
+                    note("%s (%s) is answering again" % (self.name, self.ip))
+                self.down = False
+                note("%s (%s): %s %s took %d ms" % (self.name, self.ip, method, path, (time.monotonic() - began) * 1000), detail=True)
+                return reply
+            except ControllerError:
+                self.down = False                       # it answered, even if it said no (noted in _http)
+                raise
+            except urllib.error.HTTPError as e:
+                self.down = False
+                note("%s (%s) answered %s %s with HTTP %s" % (self.name, self.ip, method, path, e.code))
+                raise ControllerError("%s refused %s" % (self.name, path))
+            except Exception as e:      # unreachable, timed out, bad reply
+                self.token = None
+                if not self.down:       # said once, not every time it is tried again
+                    note("%s (%s) has stopped answering: %s %s failed after %d ms with %s: %s" % (
+                        self.name, self.ip, method, path, (time.monotonic() - began) * 1000, e.__class__.__name__, e))
+                self.down = True
+                raise ControllerError("%s is not answering" % self.name)
+
+
+
+
+def controllers_in(config):
+    """The controllers a config file lists. An entry that makes no sense is left out, not allowed to stop the server."""
+    out = []
+    listed = config.get("controllers")
+    for c in listed if isinstance(listed, list) else []:
+        try:
+            out.append(Controller(str(c["name"]), str(c["ip"]), int(c.get("leds", 0)), 4 if int(c.get("bytes", 3)) == 4 else 3))
+        except (KeyError, ValueError, TypeError, AttributeError):
+            sys.stderr.write("config.json: left out a controller that could not be read: %r%s" % (c, chr(10)))
+    return out
+
+
+CONTROLLERS = controllers_in(CONFIG)
+FRAME_SIZES = [c.leds * c.bytes_per_led for c in CONTROLLERS]      # the group's leader comes first
+ACTION = threading.Lock()                 # one change at a time, even if two phones tap together
+POOL = ThreadPoolExecutor(max_workers=8)
+
+# ---------- ways of changing from one design to the next ----------
+TRANSITIONS = ["fade", "rise", "fall", "spin", "spiral", "sparkle", "random"]
+
+
+def transition_queues():
+    """For each kind of wipe: every LED's place in the queue (0 changes first, 1 last), one list per controller.
+    Worked out from the tree's layout; without it only the plain fade is available."""
+    try:
+        with open(LAYOUT, encoding="utf-8") as f:
+            layout = json.load(f)
+        coords, devices = layout["coords"], layout["devices"]
+        if len(devices) != len(CONTROLLERS):
+            return {}
+        xs, ys, zs = sorted(coords[0::3]), sorted(coords[1::3]), sorted(coords[2::3])
+        cx, cz = xs[len(xs) // 2], zs[len(zs) // 2]                       # the trunk
+        lo, hi = ys[int(len(ys) * 0.01)], ys[int(len(ys) * 0.99)]
+        rng = random.Random(2512)
+        queues = {"rise": [], "fall": [], "spin": [], "spiral": [], "sparkle": []}
+        for c, d in zip(CONTROLLERS, devices):          # same controllers, in the same order, as the layout
+            if int(d["leds"]) != c.leds:
+                return {}
+            rise, spin = [], []
+            for j in range(c.leds):
+                i = int(d["offset"]) + j
+                rise.append(min(1.0, max(0.0, (coords[3 * i + 1] - lo) / ((hi - lo) or 1))))
+                spin.append((math.atan2(coords[3 * i + 2] - cz, coords[3 * i] - cx) / (2 * math.pi)) % 1.0)
+            queues["rise"].append(rise)
+            queues["fall"].append([1 - h for h in rise])
+            queues["spin"].append(spin)
+            queues["spiral"].append([(a + 2 * h) % 1.0 for a, h in zip(spin, rise)])
+            queues["sparkle"].append([rng.random() for _ in rise])
+        return queues
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        return {}
+
+
+QUEUES = transition_queues()
+
+
+def wipe(old, new, queue, part, per, sparkle):
+    """Blends two designs LED by LED: each LED changes when the wipe reaches its place in the queue, with a
+    bright edge where the change is happening."""
+    soft = 0.14 if sparkle else 0.22
+    edge = part * (1 + soft)
+    glow = 120 if sparkle else 45
+    out = bytearray(old)
+    for j, place in enumerate(queue):
+        w = (edge - place) / soft
+        if w <= 0:
+            continue
+        o = j * per
+        if w >= 1:
+            out[o:o + per] = new[o:o + per]
+            continue
+        wi = int(w * 256)
+        keep, flash = 256 - wi, int(math.sin(math.pi * w) * glow)
+        for k in range(o, o + per):
+            v = ((old[k] * keep + new[k] * wi) >> 8) + flash
+            out[k] = 255 if v > 255 else v
+    return bytes(out)
+
+
+def on_all(fn, controllers=None):
+    """Runs fn(controller) on several controllers at once; returns (results, list of error messages)."""
+    controllers = CONTROLLERS if controllers is None else controllers
+    futures = [(c, POOL.submit(fn, c)) for c in controllers]
+    results, errors = {}, []
+    for c, fut in futures:
+        try:
+            results[c.name] = fut.result()
+        except ControllerError as e:
+            errors.append(str(e))
+    return results, errors
+
+
+# ---------- what the tree is made of, and finding the ends of its strings ----------
+ENDS_ID = "ENDS"            # not a design id, so it can never be mistaken for one in the library
+PREVIEW_ID = "PREVIEW"      # what LED Studio is trying out on the tree; held in memory, never in the library
+PREVIEW = {"design": None, "beat": 0.0, "since": 0.0}
+END_LEDS = 3                # how many lights to light at the far end of each strand
+# name, the colour as the page shows it, and the values sent to the lights for it
+END_COLOURS = [("red", "#ff3b30", (255, 0, 0)), ("green", "#30d158", (0, 255, 0)), ("blue", "#3b82ff", (0, 19, 255)),
+               ("yellow", "#ffc400", (255, 122, 0)), ("pink", "#ff4fb0", (255, 0, 93)), ("cyan", "#32d7d7", (0, 176, 176))]
+
+
+def tree_devices():
+    """Each controller: what it is and how its string is split into strands (from the tree's layout).
+    A controller with two or more strands gets a colour for finding its ends; a single piece such as the
+    star does not need one."""
+    try:
+        with open(LAYOUT, encoding="utf-8") as f:
+            layout = json.load(f)
+        described, strings = layout.get("devices") or [], layout.get("strings") or []
+    except (OSError, ValueError, AttributeError, TypeError):
+        described, strings = [], []
+    out, offset, used = [], 0, 0
+    for i, c in enumerate(CONTROLLERS):
+        try:
+            d = described[i] if len(described) == len(CONTROLLERS) and int(described[i]["leds"]) == c.leds else None
+            strands = [(int(a) - offset, int(n)) for a, n in strings if offset <= int(a) < offset + c.leds] if d else []
+            strands = [(a, n) for a, n in strands if n > 0 and a + n <= c.leds]
+        except (KeyError, ValueError, TypeError):
+            d, strands = None, []
+        item = {"name": c.name, "product": str((d or {}).get("product") or ""), "leds": c.leds,
+                "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "strands": strands, "colour": None}
+        if len(strands) >= 2:
+            item["colour"] = END_COLOURS[used % len(END_COLOURS)]
+            used += 1
+        out.append(item)
+        offset += c.leds
+    return out
+
+
+TREE = tree_devices()
+
+
+def ends_design():
+    """A still picture: everything dark except the last few lights of each strand, one colour per string."""
+    data, starts = bytearray(), []
+    for c, d in zip(CONTROLLERS, TREE):
+        block = bytearray(c.leds * c.bytes_per_led)
+        if d["colour"]:
+            for first, count in d["strands"]:
+                for j in range(max(first, first + count - END_LEDS), first + count):
+                    o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)     # four-colour strings take white first
+                    block[o:o + 3] = bytes(d["colour"][2])
+        starts.append(len(data))
+        data += block
+    return {"id": ENDS_ID, "frames": 1, "fps": 4.0, "data": bytes(data), "starts": starts}
+
+
+# ---------- the library: designs kept here and played by streaming ----------
+
+def library_designs():
+    out = []
+    for name in os.listdir(LIBRARY):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(LIBRARY, name), encoding="utf-8") as f:
+                meta = json.load(f)
+            # a design made for a different set of lights (before the setup was changed) is left out: it cannot play here
+            if os.path.getsize(os.path.join(LIBRARY, meta["id"] + ".bin")) == int(meta["frames"]) * sum(FRAME_SIZES) > 0:
+                out.append(meta)
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return sorted(out, key=lambda m: m.get("name", "").lower())
+
+
+MEMORY_LOCK = threading.RLock()       # several phones can change things at the same moment
+
+
+def swap_in(fresh, path):
+    """Puts a freshly written file in place of the old one. On Windows that fails while another request has the
+    old file open to read, so it is tried a few times."""
+    for attempt in range(6):
+        try:
+            os.replace(fresh, path)
+            return
+        except PermissionError:
+            if attempt == 5:
+                raise
+            time.sleep(0.03)
+
+
+def number(value, default, low, high):
+    """A setting that should be a number, kept within its limits; the default if it is anything else."""
+    try:
+        return min(high, max(low, float(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def remember(**changes):
+    with MEMORY_LOCK:
+        memory = recall()
+        memory.update(changes)
+        try:
+            # write a fresh file and swap it in, so the settings are never seen half-written
+            with open(MEMORY + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(memory, f)
+            swap_in(MEMORY + ".tmp", MEMORY)
+        except OSError:
+            pass
+
+
+def recall():
+    with MEMORY_LOCK:
+        try:
+            with open(MEMORY, encoding="utf-8") as f:
+                memory = json.load(f)
+            return memory if isinstance(memory, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+
+class Streamer:
+    """Plays library designs by sending their frames to every controller, over and over, until told to stop.
+    Changing design, or moving to the next scene of a playlist, cross-fades instead of cutting."""
+
+    FADE = 3.0          # seconds one design takes to melt into the next
+
+    def __init__(self):
+        self.thread = None
+        self.stop_flag = threading.Event()
+        self.started = threading.Event()
+        self.current = None
+        self.error = None
+        self.speed = number(recall().get("speed", 1.0), 1.0, 0.25, 2.0)
+        self.request = None         # a design to fade to next
+        self.playlist = None        # the scene ids, in order, while a playlist is running
+        self.seconds = 300          # how long each playlist scene plays
+        self.transition = recall().get("transition", "fade")
+        if self.transition not in TRANSITIONS:
+            self.transition = "fade"
+
+    @staticmethod
+    def load(uid):
+        if uid == ENDS_ID:
+            return ends_design()
+        if uid == PREVIEW_ID:
+            if not PREVIEW["design"]:
+                raise ValueError("nothing to preview")
+            return PREVIEW["design"]
+        with open(os.path.join(LIBRARY, uid + ".json"), encoding="utf-8") as f:
+            meta = json.load(f)
+        with open(os.path.join(LIBRARY, uid + ".bin"), "rb") as f:
+            data = f.read()
+        frames, starts, at = int(meta["frames"]), [], 0
+        for size in FRAME_SIZES:                # where each controller's frames begin in the file
+            starts.append(at)
+            at += size * frames
+        if frames <= 0 or len(data) < at:
+            raise ValueError("design does not match these lights")
+        return {"id": uid, "frames": frames, "fps": float(meta["fps"]), "data": data, "starts": starts}
+
+    @staticmethod
+    def block(design, ci, pos):
+        """One controller's LEDs at a (fractional) position in a design. Blending neighbouring frames keeps
+        slow speeds smooth instead of turning into a slide show."""
+        size, frames, base, data = FRAME_SIZES[ci], design["frames"], design["starts"][ci], design["data"]
+        first = int(pos) % frames
+        mix = int((pos - int(pos)) * 256)
+        a = data[base + first * size: base + (first + 1) * size]
+        if mix <= 4:
+            return a
+        second = (first + 1) % frames
+        b, keep = data[base + second * size: base + (second + 1) * size], 256 - mix
+        return bytes((x * keep + y * mix) >> 8 for x, y in zip(a, b))
+
+    def alive(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    def play(self, uid, playlist=None, seconds=None):
+        """Starts streaming a design, or fades to it if something is already streaming."""
+        if not CONTROLLERS:
+            return ["The lights have not been set up yet. Open LED Studio on a computer to set them up."]
+        self.playlist = list(playlist) if playlist else None
+        if seconds:
+            self.seconds = seconds
+        self.error = None
+        if self.alive():
+            self.request = uid
+            self.current = uid
+            return []
+        try:
+            design = self.load(uid)
+        except (OSError, ValueError, KeyError):
+            return ["That design could not be read."]
+        self.stop_flag = threading.Event()
+        self.started = threading.Event()
+        self.request = None
+        self.current = uid
+        note("Starting to play design %s" % uid)
+        self.thread = threading.Thread(target=self._run, args=(design, self.stop_flag, self.started), daemon=True)
+        self.thread.start()
+        self.started.wait(12)
+        return [self.error] if self.error else []
+
+    def stop(self):
+        thread = self.thread
+        if thread and thread.is_alive():
+            self.stop_flag.set()
+            thread.join(8)
+        self.thread = None
+        self.current = None
+        self.request = None
+        self.playlist = None
+
+    def _run(self, design, stop_flag, started):
+        cur, pos = design, 0.0
+        nxt, nxt_pos, fade_from = None, 0.0, 0.0
+        fade_mode, fade_len = "fade", self.FADE
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            def go_live(c):
+                c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+            _, errors = on_all(go_live)
+            if len(errors) == len(CONTROLLERS):
+                raise ControllerError(errors[0])
+            started.set()
+            now = time.monotonic()
+            due = scene_from = last_check = last_login = now
+            check = None                                # the answer to "is the leader still in live mode?", when it comes
+            while not stop_flag.is_set():
+                now = time.monotonic()
+                if nxt is None:
+                    # Is it time to move on? Either someone picked another design, or the playlist scene is up.
+                    want, self.request = self.request, None
+                    scenes = self.playlist
+                    synced = SCENE["synced"]()          # noqa: F821  playing in step with other scenes
+                    if want is None and scenes and len(scenes) > 1 and synced:
+                        # every synced scene works out the playlist's place from the clock, so they all change together
+                        slot = scenes[int(time.time() // self.seconds) % len(scenes)]
+                        want = slot if slot != cur["id"] else None
+                    elif want is None and scenes and len(scenes) > 1 and now - scene_from >= self.seconds:
+                        want = scenes[(scenes.index(cur["id"]) + 1) % len(scenes)] if cur["id"] in scenes else scenes[0]
+                    if want and (want != cur["id"] or want == PREVIEW_ID):       # a new preview replaces the one showing
+                        try:
+                            nxt, nxt_pos, fade_from = self.load(want), 0.0, now
+                            self.current = want
+                            fade_mode = self.transition
+                            if fade_mode == "random":
+                                dice = random.Random("%s %d" % (want, time.time() // 10)) if synced else random    # synced scenes roll the same
+                                fade_mode = dice.choice(["fade"] + sorted(QUEUES))
+                            fade_len = self.FADE if fade_mode in ("fade", "sparkle") or fade_mode not in QUEUES else 3.6
+                            if PREVIEW_ID in (want, cur["id"]):
+                                fade_mode, fade_len = "fade", 0.5               # the studio's preview switches at once, no show
+                        except (OSError, ValueError, KeyError):
+                            scene_from = now            # that design has gone; try the next one after another interval
+                    elif want:
+                        scene_from = now
+                weight, part = 0, 0.0
+                if nxt is not None:
+                    part = (now - fade_from) / fade_len
+                    if part >= 1:
+                        cur, pos, nxt, scene_from = nxt, nxt_pos, None, now
+                    else:
+                        weight = int(part * part * (3 - 2 * part) * 256)      # ease in and out
+                for ci, c in enumerate(CONTROLLERS):
+                    signed_in = c.token                 # read once: a sign-in going on elsewhere may clear it
+                    if not signed_in:
+                        continue
+                    token = base64.b64decode(signed_in)[:8]
+                    block = self.block(cur, ci, pos)
+                    if nxt is not None and weight > 0:
+                        other, queue = self.block(nxt, ci, nxt_pos), QUEUES.get(fade_mode)
+                        if queue:
+                            block = wipe(block, other, queue[ci], part, c.bytes_per_led, fade_mode == "sparkle")
+                        else:
+                            keep = 256 - weight
+                            block = bytes((x * keep + y * weight) >> 8 for x, y in zip(block, other))
+                    # realtime packet: 0x03, session token, two zero bytes, fragment number, up to 900 bytes
+                    try:
+                        for frag, off in enumerate(range(0, len(block), 900)):
+                            sock.sendto(b"\x03" + token + b"\x00\x00" + bytes([frag]) + block[off:off + 900], (c.ip, 7777))
+                    except OSError:
+                        pass                            # this machine's own network dropped for a moment: carry on
+                fps = cur["fps"]
+                pos = (pos + self.speed) % cur["frames"]
+                if nxt is not None:
+                    nxt_pos = (nxt_pos + self.speed * nxt["fps"] / fps) % nxt["frames"]
+                if SCENE["synced"]():                   # noqa: F821  in step: everyone reads their place from the same clock
+                    wall = time.time()
+                    pos = (wall * fps * self.speed) % cur["frames"]
+                    if nxt is not None:
+                        nxt_pos = (wall * nxt["fps"] * self.speed) % nxt["frames"]
+                # If someone picked an effect in the Twinkly app, the leader has left live mode: step aside.
+                # Asked in the background every few seconds, so a slow or missing leader never stalls the feed.
+                if check is not None and check.done():
+                    try:
+                        if check.result() != "rt":
+                            break
+                    except ControllerError:
+                        pass
+                    check = None
+                if check is None and now - last_check > 5:
+                    last_check = now
+                    lead = CONTROLLERS[0]
+                    if lead.token and not lead.down:
+                        check = POOL.submit(lambda c=lead: c.call("GET", "led/mode").get("mode"))
+                if now - last_login > 3000:        # sessions last four hours; renew well before that
+                    last_login = now
+                    on_all(go_live)
+                due += 1.0 / fps
+                wait = due - time.monotonic()
+                if wait > 0:
+                    stop_flag.wait(wait)
+                elif wait < -1:
+                    due = time.monotonic()
+        except Exception as e:
+            self.error = str(e) if isinstance(e, ControllerError) else "Streaming stopped (%s)" % e.__class__.__name__
+            note("Playing stopped: %s" % e if isinstance(e, ControllerError) else "Playing was stopped by an error:" + chr(10) + traceback.format_exc())
+        finally:
+            started.set()
+            sock.close()
+            if not stop_flag.is_set():
+                self.current = None
+                self.playlist = None
+
+
+STREAMER = Streamer()
+
+
+def save_design(uid, query, raw):
+    name = (query.get("name") or ["Design"])[0][:60]
+    try:
+        fps, frames = float(query["fps"][0]), int(query["frames"][0])
+    except (KeyError, ValueError, IndexError):
+        return "The design is missing its frame rate or frame count."
+    if not (0 < fps <= 60) or frames <= 0 or len(raw) != frames * sum(FRAME_SIZES):
+        return "The design does not match these lights (expected %d bytes per frame)." % sum(FRAME_SIZES)
+    was_playing = STREAMER.current == uid
+    with open(os.path.join(LIBRARY, uid + ".bin"), "wb") as f:
+        f.write(raw)
+    with open(os.path.join(LIBRARY, uid + ".json"), "w", encoding="utf-8") as f:
+        json.dump({"id": uid, "name": name, "fps": fps, "frames": frames}, f)
+    if was_playing:
+        with ACTION:                            # pick up the new version straight away
+            scenes, seconds = STREAMER.playlist, STREAMER.seconds
+            STREAMER.stop()
+            STREAMER.play(uid, scenes, seconds)
+    return None
+
+
+def saved_playlist():
+    """The playlist as last set up: only scenes that still exist in the library."""
+    pl = recall().get("playlist") or {}
+    have = {m["id"] for m in library_designs()}
+    ids = [i for i in pl.get("ids", []) if isinstance(i, str) and i in have]
+    seconds = pl.get("seconds", 300)
+    return {"ids": ids, "seconds": seconds if isinstance(seconds, int) and 10 <= seconds <= 86400 else 300, "on": bool(pl.get("on")) and bool(ids)}
+
+
+# ---------- what the page asks for ----------
+
+def get_state():
+    def read(c):
+        info = {"mode": c.call("GET", "led/mode"), "movies": c.call("GET", "movies").get("movies", [])}
+        if c is CONTROLLERS[0]:
+            info["brightness"] = c.call("GET", "led/out/brightness")
+        return info
+
+    results, errors = on_all(read)
+    errors = list(dict.fromkeys(errors))            # each problem once
+    lead = next((results[c.name] for c in CONTROLLERS if c.name in results), None)
+    # a design can be edited from the page when its script was sent along with it
+    sorted_into = SCENE["categories"]()             # noqa: F821  the categories made in LED Studio, and what is in each
+    effects = [{"id": m["id"], "name": m.get("name") or "Design", "preview": preview_version(m["id"]), "library": True,
+                "editable": os.path.exists(os.path.join(LIBRARY, m["id"] + ".js")),
+                "cats": sorted_into["effects"].get(m.get("name") or "", [])}
+               for m in library_designs()]
+    current, is_on, brightness = None, False, 100
+    hidden, on_lights = {h for h in recall().get("hidden", []) if isinstance(h, str)}, []
+    if lead:
+        mode = lead["mode"]
+        level = lead.get("brightness") or {}
+        if level.get("mode") != "disabled" and isinstance(level.get("value"), (int, float)):
+            brightness = int(level["value"])
+        is_on = mode.get("mode") != "off"
+        if STREAMER.current and mode.get("mode") == "rt":
+            current = STREAMER.current
+        elif mode.get("mode") == "movie":
+            current = mode.get("unique_id")
+        stored = [{"id": m.get("unique_id"), "name": m.get("name") or "Unnamed", "preview": preview_version(m.get("unique_id"))}
+                  for m in lead["movies"]]
+        effects += [e for e in stored if e["id"] not in hidden]       # ones hidden on the remote stay on the lights, unlisted
+        on_lights = [{"id": e["id"], "name": e["name"], "hidden": e["id"] in hidden} for e in stored]
+    finding, previewing = current == ENDS_ID, current == PREVIEW_ID
+    if finding or previewing:
+        current = None
+    devices = [{"name": d["name"], "product": d["product"], "leds": d["leds"], "kind": d["kind"], "strands": len(d["strands"]),
+                "colour": {"name": d["colour"][0], "css": d["colour"][1]} if d["colour"] else None, "online": d["name"] in results}
+               for d in TREE]
+    if STREAMER.error:
+        errors.append(STREAMER.error)
+    library_ids = {m["id"] for m in library_designs()}
+    playlist = saved_playlist()
+    playlist["on"] = bool(STREAMER.playlist) and STREAMER.alive() and current in library_ids
+    memory = recall()
+    sleep_left = max(0, int(memory.get("sleep_at", 0) - time.time())) if memory.get("sleep_at") else 0
+    return {"on": is_on, "current": current, "effects": effects, "problems": errors, "playlist": playlist,
+            "transition": STREAMER.transition, "transitions": [t for t in TRANSITIONS if t in ("fade", "random") or t in QUEUES],
+            "sleep": sleep_left, "schedule": saved_schedule(), "clock": time.strftime("%H:%M"),
+            "devices": devices, "leds": sum(d["leds"] for d in TREE), "finding": finding, "end_leds": END_LEDS,
+            "title": SCENE["name"](), "scene": SCENE["id"],        # this scene's name, shown at the top of the mobile view
+            "scenes": SCENE["scenes"](),                  # every scene, for the mobile view's switcher
+            "synced": SCENE["synced"](),                  # True while this scene plays in step with others
+            "categories": sorted_into["categories"],      # for the mobile view's filter
+            "setup": bool(CONTROLLERS),                   # False until LED Studio's wizard has been through
+            "previewing": previewing,                     # LED Studio is trying a design out on the tree
+            "stored": on_lights,                          # effects the Twinkly app put on the lights, and which are hidden here
+            "brightness": brightness, "speed": round(STREAMER.speed * 100),
+            "can_speed": current in library_ids,          # speed only applies to designs this program streams
+            "favorites": [f for f in recall().get("favorites", []) if isinstance(f, str)]}
+
+
+BORROWED = {}           # what the tree was doing before a tool (strand ends, the studio's preview) took it over
+TOOLS = (ENDS_ID, PREVIEW_ID)
+
+
+def borrow_tree():
+    """Notes what the tree is doing so it can be given back afterwards. Call with ACTION held."""
+    if STREAMER.alive() and STREAMER.current in TOOLS:
+        return                                      # one tool handing over to the other: keep the earlier note
+    before = {"id": None, "mode": "movie"}
+    if STREAMER.alive() and STREAMER.current:
+        before = {"id": STREAMER.current, "playlist": STREAMER.playlist, "seconds": STREAMER.seconds}
+    else:
+        try:
+            before["mode"] = CONTROLLERS[0].call("GET", "led/mode").get("mode") or "movie"
+        except ControllerError:
+            pass
+    BORROWED.clear()
+    BORROWED.update(before)
+
+
+def return_tree():
+    """Puts the tree back on what it was doing before a tool took it over. Call with ACTION held."""
+    before = dict(BORROWED)
+    if before.get("id") and os.path.exists(os.path.join(LIBRARY, before["id"] + ".bin")):
+        return STREAMER.play(before["id"], before.get("playlist"), before.get("seconds"))
+    STREAMER.stop()
+    mode = "off" if before.get("mode") == "off" else "movie"
+    _, errors = on_all(lambda c: c.call("POST", "led/mode", {"mode": mode}))
+    return errors
+
+
+def find_ends(on):
+    """Lights the far end of every strand, or goes back to what the tree was doing before."""
+    with ACTION:
+        finding = STREAMER.alive() and STREAMER.current == ENDS_ID
+        if on:
+            if finding:
+                return []
+            if not any(d["colour"] for d in TREE):
+                return ["The server does not know how these lights' strings are split, so it cannot find their ends."]
+            borrow_tree()
+            return STREAMER.play(ENDS_ID)
+        if not finding:
+            return []
+        return return_tree()
+
+
+def set_brightness(value):
+    with ACTION:
+        _, errors = on_all(lambda c: c.call("POST", "led/out/brightness", {"mode": "enabled", "type": "A", "value": value}))
+    return errors
+
+
+def set_speed(percent):
+    STREAMER.speed = percent / 100.0
+    remember(speed=STREAMER.speed)
+    return []
+
+
+def set_playlist(ids, seconds, on):
+    with ACTION:
+        have = {m["id"] for m in library_designs()}
+        ids = [i for i in dict.fromkeys(ids) if i in have]          # no repeats, only designs that exist
+        on = bool(on) and bool(ids)
+        remember(playlist={"ids": ids, "seconds": seconds, "on": on})
+        if on:
+            first = STREAMER.current if STREAMER.alive() and STREAMER.current in ids else ids[0]
+            remember(library=first)
+            return STREAMER.play(first, ids, seconds)
+        if STREAMER.alive():
+            STREAMER.playlist = None            # the scene that is showing carries on by itself
+        return []
+
+
+def set_transition(kind):
+    STREAMER.transition = kind
+    remember(transition=kind)
+    return []
+
+
+def set_sleep(minutes):
+    remember(sleep_at=(time.time() + minutes * 60) if minutes else 0)
+    return []
+
+
+def saved_schedule(entries=None):
+    out = []
+    for e in (recall().get("schedule", []) if entries is None else entries):
+        if isinstance(e, dict) and re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(e.get("time", ""))) and e.get("action") in ("on", "off"):
+            what = str(e.get("what") or "")
+            out.append({"time": e["time"], "action": e["action"], "what": what if what == "playlist" or DESIGN_ID.match(what) else ""})
+    return out[:20]
+
+
+def set_schedule(entries):
+    remember(schedule=saved_schedule(entries))    # keep only what is well-formed
+    return []
+
+
+def run_scheduled(entry):
+    """Does what one line of the daily schedule says (and the scenes in sync with this one do the same)."""
+    if entry["action"] == "off":
+        act = ("/api/power", {"on": False})
+    elif entry["what"] == "playlist" and saved_playlist()["ids"]:
+        pl = saved_playlist()
+        act = ("/api/playlist", {"ids": pl["ids"], "seconds": pl["seconds"], "on": True})
+    elif entry["what"] and entry["what"] != "playlist" and os.path.exists(os.path.join(LIBRARY, entry["what"] + ".bin")):
+        act = ("/api/play", {"id": entry["what"]})
+    else:
+        act = ("/api/power", {"on": True})
+    SCENE["mirror"](*act)                           # noqa: F821
+    apply_action(*act)
+
+
+def clockwork():
+    """Runs in the background: the sleep timer and the daily schedule."""
+    fired = None
+    while SCENE.get("alive", True):                 # noqa: F821
+        time.sleep(5)
+        try:
+            studio_watch()
+            memory = recall()
+            if memory.get("sleep_at") and time.time() >= memory["sleep_at"]:
+                remember(sleep_at=0)
+                SCENE["mirror"]("/api/power", {"on": False})        # noqa: F821
+                power(False)
+            minute = time.strftime("%Y-%m-%d %H:%M")
+            if minute != fired:
+                fired = minute
+                for entry in saved_schedule():
+                    if entry["time"] == minute[-5:]:
+                        run_scheduled(entry)
+        except Exception as e:                   # never let one bad moment stop the clock
+            note("The clock that runs timers hit an error:" + chr(10) + traceback.format_exc())
+
+
+def health():
+    """Runs in the background, so that one device going away never holds anything up.
+
+    A device that has stopped answering is marked (Controller.down) and left alone by everything else; this
+    tries it again every so often and, when it answers, puts it back to work: into the live feed if one is
+    running. It also notices a set that was switched off and on again while a design was playing (it comes back
+    showing its own thing) and brings it back into the feed."""
+    while SCENE.get("alive", True):                 # noqa: F821
+        time.sleep(15)
+        try:
+            for c in list(CONTROLLERS):
+                streaming = STREAMER.alive()
+                try:
+                    if c.down:
+                        c.call("GET", "led/mode", probe=True)           # still away: this raises and we move on
+                        if STREAMER.error and STREAMER.error.startswith(c.name + " "):
+                            STREAMER.error = None                       # the complaint about it no longer holds
+                        if streaming:
+                            c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+                    elif streaming and c is not CONTROLLERS[0]:
+                        lead = CONTROLLERS[0]
+                        if not lead.down and lead.call("GET", "led/mode").get("mode") != "rt":
+                            continue                # the lights are being run from their own app: the feed is about to step aside
+                        if not c.token or c.call("GET", "led/mode").get("mode") != "rt":
+                            c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+                except ControllerError:
+                    pass
+        except Exception as e:                   # never let one bad moment stop the checking
+            note("The check on the devices hit an error:" + chr(10) + traceback.format_exc())
+
+
+# ---------- backup and restore: everything this program keeps, in one file ----------
+BACKUP_NAME = re.compile(r"^(library/[0-9A-Fa-f-]{8,40}\.(bin|json|js|settings)|previews/[0-9A-Fa-f-]{8,40}\.json|remote-state\.json"
+                         r"|studio/my-effects/[A-Za-z0-9 _\-()']{1,60}\.js|layout\.json)$")
+
+
+def make_backup():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        for folder in ("library", "previews"):
+            base = os.path.join(DATA, folder)
+            for name in sorted(os.listdir(base)):
+                if BACKUP_NAME.match(folder + "/" + name):
+                    z.write(os.path.join(base, name), folder + "/" + name)
+        if os.path.exists(MEMORY):
+            z.write(MEMORY, "remote-state.json")
+        # LED Studio's side: the effects made in it, and the tree's mapping
+        for name in sorted(os.listdir(MY_EFFECTS)) if os.path.isdir(MY_EFFECTS) else []:
+            if BACKUP_NAME.match("studio/my-effects/" + name):
+                z.write(os.path.join(MY_EFFECTS, name), "studio/my-effects/" + name)
+        if os.path.exists(LAYOUT):
+            z.write(LAYOUT, "layout.json")
+    return buf.getvalue()
+
+
+def restore_backup(raw):
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        names = [i for i in z.infolist() if BACKUP_NAME.match(i.filename) and i.file_size <= MAX_DESIGN]
+    except zipfile.BadZipFile:
+        return None
+    if not names:
+        return None
+    files = []
+    try:
+        for info in names:
+            if info.filename == "layout.json":
+                continue                            # the mapping is kept in the backup, but only LED Studio changes it
+            content = z.read(info)
+            if info.filename == "remote-state.json" and not isinstance(json.loads(content), dict):
+                return None
+            files.append((info.filename, content))
+    except (zipfile.BadZipFile, RuntimeError, ValueError, OSError):
+        return None                                 # a damaged file: nothing has been touched
+    with ACTION:
+        playing, scenes, seconds = STREAMER.current, STREAMER.playlist, STREAMER.seconds
+        STREAMER.stop()
+        for name, content in files:
+            base = HERE if name.startswith("studio/") else DATA
+            os.makedirs(os.path.dirname(os.path.join(base, *name.split("/"))), exist_ok=True)
+            with open(os.path.join(base, *name.split("/")), "wb") as f:
+                f.write(content)
+        memory = recall()
+        memory["sleep_at"] = 0
+        remember(**memory)
+        STREAMER.speed = number(memory.get("speed", 1.0), 1.0, 0.25, 2.0)
+        STREAMER.transition = memory.get("transition", "fade") if memory.get("transition") in TRANSITIONS else "fade"
+        if playing and os.path.exists(os.path.join(LIBRARY, playing + ".bin")):
+            STREAMER.play(playing, scenes, seconds)
+    return sum(1 for i in names if i.filename.endswith(".bin"))
+
+
+def set_hidden(uid, on):
+    """Takes an effect that is stored on the lights off the remote's list, or puts it back. Nothing on the lights changes."""
+    with MEMORY_LOCK:
+        hidden = [h for h in recall().get("hidden", []) if isinstance(h, str) and h != uid]
+        if on:
+            hidden.append(uid)
+        remember(hidden=hidden[-200:])
+    return []
+
+
+def set_favorite(uid, on):
+    with MEMORY_LOCK:
+        favorites = [f for f in recall().get("favorites", []) if isinstance(f, str) and f != uid]
+        if on:
+            favorites.append(uid)
+        remember(favorites=favorites[-200:])
+    return []
+
+
+def play(uid):
+    with ACTION:
+        pl = saved_playlist()
+        pl["on"] = False                        # choosing a single design ends the playlist
+        if os.path.exists(os.path.join(LIBRARY, uid + ".bin")):
+            remember(library=uid, playlist=pl)
+            return STREAMER.play(uid)
+
+        def start(c):
+            movies = c.call("GET", "movies").get("movies", [])
+            match = next((m for m in movies if m.get("unique_id") == uid), None)
+            if match is None:
+                raise ControllerError("%s does not have that effect stored" % c.name)
+            c.call("POST", "movies/current", {"id": match["id"]})
+            c.call("POST", "led/mode", {"mode": "movie"})
+
+        STREAMER.stop()
+        remember(library=None, playlist=pl)
+        # followers first, then the leader, so the group starts together
+        _, errors = on_all(start, CONTROLLERS[1:])
+        _, lead_errors = on_all(start, CONTROLLERS[:1])
+        return errors + lead_errors
+
+
+def power(turn_on):
+    with ACTION:
+        last, pl = recall().get("library"), saved_playlist()
+        if turn_on and pl["on"]:
+            return STREAMER.play(pl["ids"][0], pl["ids"], pl["seconds"])
+        if turn_on and last and os.path.exists(os.path.join(LIBRARY, last + ".bin")):
+            return STREAMER.play(last)
+        STREAMER.stop()
+        mode = "movie" if turn_on else "off"
+        _, errors = on_all(lambda c: c.call("POST", "led/mode", {"mode": mode}))
+        return errors
+
+
+# ---------- LED Studio: the simulator and effect editor, served from /studio/ ----------
+# Its page asks for everything below under /studio/api/... . Trying a design out on the tree goes through the same
+# streamer the remote uses, so the two never fight over the lights, and stopping puts the tree back as it was.
+# The studio cannot store anything on the controllers: a design reaches the tree by live feed only.
+
+GAMMA = bytes(int((v / 255.0) ** 2.5 * 255.0) for v in range(256))     # the correction the Twinkly app applies before sending
+EFFECT_NAME = re.compile(r"^[A-Za-z0-9 _\-()']{1,60}$")
+MAX_FRAMES = 64 * 1024 * 1024
+MAX_EFFECT = 2 * 1024 * 1024
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+        ".json": "application/json; charset=utf-8", ".png": "image/png", ".jpg": "image/jpeg", ".gif": "image/gif",
+        ".svg": "image/svg+xml", ".ico": "image/x-icon", ".bin": "application/octet-stream"}
+
+
+class StudioError(Exception):
+    pass
+
+
+def split_frames(raw):
+    """Studio frames are red, green, blue, white per LED for the whole tree, as the eye should see them. This cuts
+    them into each controller's own frames, in the byte order its LEDs take, gamma-corrected for real LEDs.
+    Returns (one block of frames per controller, number of frames)."""
+    total = sum(c.leds for c in CONTROLLERS)
+    size = total * 4
+    if not raw or len(raw) % size:
+        raise StudioError("Frame data does not match the %d lights that are set up." % total)
+    frames, blocks, offset, view = len(raw) // size, [], 0, memoryview(raw)
+    for c in CONTROLLERS:
+        per = c.leds * c.bytes_per_led
+        block = bytearray(frames * per)
+        for f in range(frames):
+            start = (f * total + offset) * 4
+            led = bytes(view[start:start + c.leds * 4])
+            r, g, b, w = led[0::4], led[1::4], led[2::4], led[3::4]
+            o = f * per
+            if c.bytes_per_led == 4:                 # four-colour strings take white first
+                block[o:o + per:4], block[o + 1:o + per:4], block[o + 2:o + per:4], block[o + 3:o + per:4] = w, r, g, b
+            else:                                    # three-colour strings show white by adding it to each colour
+                if any(w):
+                    r, g, b = (bytes(min(255, x + y) for x, y in zip(ch, w)) for ch in (r, g, b))
+                block[o:o + per:3], block[o + 1:o + per:3], block[o + 2:o + per:3] = r, g, b
+        blocks.append(bytes(block).translate(GAMMA))
+        offset += c.leds
+    return blocks, frames
+
+
+def studio_preview(raw, fps):
+    """Shows a design from the studio on the tree by streaming it. Nothing is stored on the controllers."""
+    if not CONTROLLERS:
+        raise StudioError("The lights have not been set up yet.")
+    blocks, frames = split_frames(raw)
+    starts, at = [], 0
+    for block in blocks:
+        starts.append(at)
+        at += len(block)
+    with ACTION:
+        already = STREAMER.alive() and STREAMER.current == PREVIEW_ID
+        borrow_tree()
+        PREVIEW["design"] = {"id": PREVIEW_ID, "frames": frames, "fps": fps, "data": b"".join(blocks), "starts": starts}
+        PREVIEW["beat"] = time.time()
+        if not already:
+            PREVIEW["since"] = PREVIEW["beat"]
+        errors = STREAMER.play(PREVIEW_ID)
+    if errors:
+        raise StudioError(errors[0])
+    return {"running": True, "frames": frames, "fps": fps, "controllers": len(CONTROLLERS)}
+
+
+def studio_beat():
+    """The studio page checks in every few seconds while it is previewing; the preview ends if it stops."""
+    running = STREAMER.alive() and STREAMER.current == PREVIEW_ID
+    if running:
+        PREVIEW["beat"] = time.time()
+    return {"running": running, "error": "" if running else (STREAMER.error or ""), "sent": 0}
+
+
+def studio_stop():
+    with ACTION:
+        errors = return_tree() if STREAMER.alive() and STREAMER.current == PREVIEW_ID else []
+    return {"running": False, "error": errors[0] if errors else ""}
+
+
+def studio_watch():
+    """Ends a preview whose page has gone away, or that has run for twenty minutes; then forgets its frames."""
+    if STREAMER.alive() and STREAMER.current == PREVIEW_ID:
+        now = time.time()
+        if now - PREVIEW["beat"] > 15 or now - PREVIEW["since"] > 20 * 60:
+            studio_stop()
+    elif PREVIEW["design"] is not None:
+        with ACTION:
+            if STREAMER.current != PREVIEW_ID:
+                PREVIEW["design"] = None
+
+
+def studio_read_layout():
+    """The 3D map each controller keeps (the Twinkly app stores it there when the tree is mapped). Read-only:
+    nothing on the controllers changes. All of them must answer, or nothing is returned."""
+    coords, rows, offset = [], [], 0
+    for c in CONTROLLERS:
+        reply = c.call("GET", "led/layout/full")
+        points = reply.get("coordinates") or []
+        if len(points) != c.leds:
+            raise StudioError("%s gave a map for %d lights, but it has %d." % (c.name, len(points), c.leds))
+        for p in points:
+            coords += [round(float(p["x"]), 5), round(float(p["y"]), 5), round(float(p["z"]), 5)]
+        rows.append({"name": c.name, "leds": c.leds, "offset": offset, "source": str(reply.get("source") or "")})
+        offset += c.leds
+    return {"ledCount": offset, "devices": rows, "coords": coords}
+
+
+def design_id(name):
+    """A design's id comes from its name, so the same effect has the same id in every scene and sending it again
+    replaces the earlier version."""
+    h = hashlib.sha256(name.strip().lower().encode("utf-8")).hexdigest().upper()
+    return "%s-%s-%s-%s-%s" % (h[:8], h[8:12], h[12:16], h[16:20], h[20:32])
+
+
+def studio_publish_status():
+    """For every effect saved in LED Studio: is it on this scene's mobile view, and made from the script as it is now?
+    LED Studio uses this to put effects on the mobile view by itself. 'ok', 'changed' (the script has been edited
+    since) or 'missing'."""
+    out, fits = [], {m["id"] for m in library_designs()}
+    for file in sorted(os.listdir(MY_EFFECTS)) if os.path.isdir(MY_EFFECTS) else []:
+        if not file.endswith(".js") or not EFFECT_NAME.match(file[:-3]):
+            continue
+        uid, state = design_id(file[:-3]), "missing"
+        if uid in fits:
+            try:
+                with open(os.path.join(MY_EFFECTS, file), "rb") as a, open(os.path.join(LIBRARY, uid + ".js"), "rb") as b:
+                    state = "ok" if a.read() == b.read() else "changed"
+            except OSError:
+                state = "changed"
+        entry = {"name": file[:-3], "id": uid, "state": state}
+        if state != "missing":                         # the settings it was last saved with (perhaps chosen on a phone)
+            try:
+                with open(os.path.join(LIBRARY, uid + ".settings"), encoding="utf-8") as f:
+                    entry["settings"] = json.load(f)
+            except (OSError, ValueError):
+                pass
+        out.append(entry)
+    return out
+
+
+def studio_remove_design(name):
+    """Takes a design off this scene's mobile view (when its effect is deleted in LED Studio)."""
+    uid = design_id(name)
+    for path in [os.path.join(LIBRARY, uid + ext) for ext in (".bin", ".json", ".js", ".settings")] + [os.path.join(PREVIEWS, uid + ".json")]:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    return {"removed": uid}
+
+
+def studio_send_design(raw, name, fps):
+    """Adds a design from the studio to the remote's library. The same name always gets the same id, so sending
+    a design again replaces the earlier version. Nothing is written to the controllers."""
+    name = name.strip()[:60]
+    if not name:
+        raise StudioError("The design needs a name.")
+    if not CONTROLLERS:
+        raise StudioError("The lights have not been set up yet.")
+    blocks, frames = split_frames(raw)
+    uid = design_id(name)
+    problem = save_design(uid, {"name": [name], "fps": [repr(float(fps))], "frames": [str(frames)]}, b"".join(blocks))
+    if problem:
+        raise StudioError(problem)
+    return {"id": uid, "name": name, "frames": frames}
+
+
+def store_preview(uid, raw):
+    """Keeps a design's moving picture for the remote's page. Returns False if it is not a preview."""
+    try:
+        p = json.loads(raw) if raw else None
+        ok = isinstance(p["xy"], list) and isinstance(p["rgb"], str) and p["frames"] > 0 and p["count"] > 0
+    except (ValueError, TypeError, KeyError):
+        ok = False
+    if ok:
+        with open(os.path.join(PREVIEWS, uid + ".json"), "wb") as f:
+            f.write(raw)
+    return ok
+
+
+def studio_save_layout(raw):
+    """Replaces the tree's 3D mapping (raw is None to go back to the original). The first time, the mapping as it
+    was is kept as layout-backups/layout-original.json and never overwritten; every change also keeps a dated
+    copy of what it replaced. Only files here are touched: nothing is sent to the controllers."""
+    global QUEUES, TREE
+    original = os.path.join(LAYOUT_BACKUPS, "layout-original.json")
+    with ACTION:
+        if raw is None:
+            if not os.path.exists(original):
+                raise StudioError("There is no original mapping saved to go back to.")
+            with open(original, "rb") as f:
+                raw = f.read()
+            try:
+                fits = int(json.loads(raw)["ledCount"]) == sum(c.leds for c in CONTROLLERS)
+            except (ValueError, KeyError, TypeError):
+                fits = False
+            if not fits:
+                raise StudioError("The original mapping was made for different lights than are set up now, so it cannot be brought back.")
+        else:
+            try:
+                with open(LAYOUT, "rb") as f:
+                    new, old = json.loads(raw), json.loads(f.read())
+                ok = (int(new["ledCount"]) == int(old["ledCount"]) and len(new["coords"]) == 3 * int(old["ledCount"])
+                      and len(new["devices"]) == len(old["devices"]) and len(new["strings"]) == len(old["strings"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                ok = False
+            if not ok:
+                raise StudioError("That mapping does not match these lights.")
+        os.makedirs(LAYOUT_BACKUPS, exist_ok=True)
+        if not os.path.exists(original):
+            shutil.copyfile(LAYOUT, original)
+        dated = "layout-" + time.strftime("%Y%m%d-%H%M%S") + ".json"
+        shutil.copyfile(LAYOUT, os.path.join(LAYOUT_BACKUPS, dated))
+        with open(LAYOUT + ".tmp", "wb") as f:
+            f.write(raw)
+        swap_in(LAYOUT + ".tmp", LAYOUT)
+        QUEUES, TREE = transition_queues(), tree_devices()      # the remote's wipes and strand ends follow the new mapping
+    return {"saved": True, "backup": "layout-backups/" + dated, "remoteCopy": False}
+
+
+# ---------- setting up: finding the lights on the network and reading what they are ----------
+# LED Studio's first-run wizard uses these. Everything here only asks the lights about themselves, the way the
+# Twinkly app does when it looks for them; the one thing that changes is this server's own config.json and layout.json.
+
+SETUP_SIGNINS = {}          # controllers the wizard has signed in to, by address, so each is only signed in to once
+CONFIG_BACKUPS = os.path.join(os.path.dirname(os.path.abspath(CONFIG_PATH)), "setup-backups")
+
+
+def home_address(ip):
+    """True for an address on a home network (or this machine). The wizard will not talk to anything else."""
+    try:
+        return isinstance(ip, str) and ipaddress.IPv4Address(ip).is_private
+    except ValueError:
+        return False
+
+
+def setup_controller(ip, name="", leds=0, bytes_per_led=3):
+    """The controller object for an address: the one already in use if there is one, so no new sign-in is needed."""
+    for c in CONTROLLERS:
+        if c.ip == ip:
+            return c
+    if ip not in SETUP_SIGNINS:
+        SETUP_SIGNINS[ip] = Controller(name or ip, ip, leds, bytes_per_led)
+    SETUP_SIGNINS[ip].down = False                      # nothing in the background retries these: the wizard does
+    return SETUP_SIGNINS[ip]
+
+
+def setup_broadcast(seconds=2.5):
+    """Asks every Twinkly device on the network to answer, as the Twinkly app does. Returns their addresses."""
+    found, targets = set(), {("255.255.255.255", 5555)}
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("10.255.255.255", 1))                # sends nothing: just learns this machine's own address
+        mine = probe.getsockname()[0]
+        probe.close()
+        targets.add((mine.rsplit(".", 1)[0] + ".255", 5555))
+    except OSError:
+        pass
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.bind(("", 0))
+        end = time.monotonic() + seconds
+        sent = 0.0
+        while time.monotonic() < end:
+            if time.monotonic() - sent > 0.8:               # ask a few times; a busy device can miss one
+                sent = time.monotonic()
+                for target in targets:
+                    try:
+                        sock.sendto(b"\x01discover", target)
+                    except OSError:
+                        pass
+            sock.settimeout(0.25)
+            try:
+                data, sender = sock.recvfrom(1024)
+            except OSError:
+                continue
+            if b"OK" in data and home_address(sender[0]):
+                found.add(sender[0])
+    except OSError:
+        pass
+    finally:
+        sock.close()
+    return found
+
+
+def setup_describe(ip):
+    """What one device says about itself, or None if nothing Twinkly answers at that address."""
+    c = setup_controller(ip)
+    try:
+        g = c._http("GET", "gestalt")                       # needs no sign-in
+    except Exception:
+        return None
+    c.down = False                                          # it has just answered
+    info = {"ip": ip, "name": str(g.get("device_name") or ip)[:60], "product": str(g.get("product_code") or ""),
+            "leds": int(g.get("number_of_led") or 0), "bytes": 4 if int(g.get("bytes_per_led") or 3) == 4 else 3,
+            "profile": str(g.get("led_profile") or "RGB"), "frameRate": float(g.get("frame_rate") or 12),
+            "movieCapacity": int(g.get("movie_capacity") or 0), "inUse": any(k.ip == ip for k in CONTROLLERS),
+            "scene": SCENE["name"]() if any(k.ip == ip for k in CONTROLLERS) else SCENE["used_by"](ip),      # noqa: F821
+            "group": None, "signedIn": False}
+    if info["leds"] <= 0:
+        return None
+    try:
+        group = c.call("GET", "summary").get("group") or {}  # which group it belongs to, as set up in the Twinkly app
+        info["signedIn"] = True
+        if group.get("mode") in ("master", "slave") and group.get("uid"):
+            info["group"] = {"uid": str(group["uid"]), "leader": group["mode"] == "master",
+                             "offset": int(group.get("offset") or 0), "size": int(group.get("size") or 0)}
+    except (ControllerError, ValueError, TypeError):
+        pass
+    return info
+
+
+def setup_find(extra):
+    """Looks for lights: everything that answers the broadcast, the ones already in use, and any addresses typed in.
+    Returns the devices and the ways they can be used: each group made in the Twinkly app, and each device alone."""
+    ips = setup_broadcast() | {c.ip for c in CONTROLLERS} | {ip for ip in extra if home_address(ip)}
+    futures = [POOL.submit(setup_describe, ip) for ip in sorted(ips)]
+    devices = [d for d in (f.result() for f in futures) if d]
+    note("Looking for lights: tried %d addresses (%s), %d answered: %s" % (
+        len(ips), ", ".join(sorted(ips)) or "none", len(devices),
+        "; ".join("%s at %s, %s lights, %s, %s" % (d["name"], d["ip"], d["leds"], d["profile"], d["product"] or "no product code") for d in devices) or "none"))
+    choices, groups = [], {}
+    for d in devices:
+        if d["group"]:
+            groups.setdefault(d["group"]["uid"], []).append(d)
+    for uid, members in groups.items():
+        members.sort(key=lambda d: (not d["group"]["leader"], d["group"]["offset"]))     # the leader first, then in the group's own order
+        size = max(d["group"]["size"] for d in members)
+        choices.append({"kind": "group", "ips": [d["ip"] for d in members], "leds": sum(d["leds"] for d in members),
+                        "expected": size, "complete": size == 0 or sum(d["leds"] for d in members) == size,
+                        "hasLeader": members[0]["group"]["leader"]})
+    for d in devices:
+        if not d["group"]:
+            choices.append({"kind": "single", "ips": [d["ip"]], "leds": d["leds"], "expected": d["leds"], "complete": True, "hasLeader": True})
+    choices.sort(key=lambda ch: -ch["leds"])
+    return {"devices": devices, "choices": choices, "inUse": [c.ip for c in CONTROLLERS]}
+
+
+def setup_read(ips):
+    """Reads everything needed to use these devices, in this order: what each is, its 3D map and how its string is
+    split. Read-only. Returns the settings and mapping that setup_save would store, plus a short report."""
+    if not ips or len(ips) > 16 or len(set(ips)) != len(ips) or not all(home_address(ip) for ip in ips):
+        raise StudioError("Choose the lights to set up first.")
+    controllers, devices, strings, coords, report, offset = [], [], [], [], [], 0
+    for ip in ips:
+        d = setup_describe(ip)
+        if not d:
+            raise StudioError("Nothing answered at %s. Check the lights are on and on the Wi-Fi." % ip)
+        c = setup_controller(ip)
+        try:
+            layout = c.call("GET", "led/layout/full")
+        except ControllerError as e:
+            raise StudioError("%s would not give its map (%s)." % (d["name"], e))
+        points = layout.get("coordinates") or []
+        if len(points) != d["leds"]:
+            raise StudioError("%s gave a map for %d lights, but it has %d." % (d["name"], len(points), d["leds"]))
+        for p in points:
+            coords += [round(float(p.get("x", 0)), 5), round(float(p.get("y", 0)), 5), round(float(p.get("z", 0)), 5)]
+        try:
+            parts = [(int(s["first_led_id"]), int(s["length"])) for s in c.call("GET", "led/config").get("strings", [])]
+            parts = [(a, n) for a, n in parts if n > 0 and 0 <= a and a + n <= d["leds"]]
+        except (ControllerError, KeyError, ValueError, TypeError):
+            parts = []
+        if sum(n for _, n in parts) != d["leds"]:
+            parts = [(0, d["leds"])]                        # the device did not say: treat it as one piece
+        strings += [[offset + a, n] for a, n in parts]
+        controllers.append({"name": d["name"], "ip": ip, "leds": d["leds"], "bytes": d["bytes"]})
+        devices.append({"name": d["name"], "ip": ip, "product": d["product"], "leds": d["leds"], "offset": offset,
+                        "profile": "RGBW" if d["bytes"] == 4 else "RGB", "frameRate": d["frameRate"], "movieCapacity": d["movieCapacity"]})
+        source = str(layout.get("source") or "")
+        report.append({"name": d["name"], "leds": d["leds"], "strands": len(parts), "source": source,
+                       "mapped3d": source == "3d" and not layout.get("synthesized")})
+        offset += d["leds"]
+    return {"controllers": controllers, "report": report,
+            "layout": {"devices": devices, "ledCount": offset, "strings": strings, "coords": coords}}
+
+
+def setup_parts(body):
+    """The controllers and the layout in what the wizard wants saved, or None if it does not hold together."""
+    try:
+        wanted, layout = body["controllers"], body["layout"]
+        controllers = [{"name": str(c["name"])[:60] or c["ip"], "ip": c["ip"], "leds": int(c["leds"]), "bytes": int(c["bytes"])} for c in wanted]
+        total = sum(c["leds"] for c in controllers)
+        ok = (1 <= len(controllers) <= 16 and len({c["ip"] for c in controllers}) == len(controllers)
+              and all(home_address(c["ip"]) and 1 <= c["leds"] <= 5000 and c["bytes"] in (3, 4) for c in controllers)
+              and int(layout["ledCount"]) == total and len(layout["coords"]) == 3 * total
+              and all(isinstance(v, (int, float)) and math.isfinite(v) for v in layout["coords"])
+              and len(layout["devices"]) == len(controllers)
+              and all(d["ip"] == c["ip"] and int(d["leds"]) == c["leds"] for d, c in zip(layout["devices"], controllers))
+              and all(len(s) == 2 and 0 <= int(s[0]) and int(s[1]) > 0 and int(s[0]) + int(s[1]) <= total for s in layout["strings"]))
+    except (KeyError, ValueError, TypeError):
+        ok = False
+    return (controllers, layout, total) if ok else None
+
+
+def setup_save(body):
+    """Stores the chosen lights and their mapping as this server's setup, and starts using them straight away.
+    The files it replaces are kept in setup-backups/ and layout-backups/. Nothing is sent to the lights."""
+    global CONFIG, CONTROLLERS, FRAME_SIZES, QUEUES, TREE
+    parts = setup_parts(body)
+    if parts is None:
+        raise StudioError("That setup is not complete. Read the lights again and try once more.")
+    controllers, layout, total = parts
+    clean = {"devices": [{"name": str(d.get("name", ""))[:60], "ip": d["ip"], "product": str(d.get("product", ""))[:40], "leds": int(d["leds"]),
+                          "offset": int(d.get("offset", 0)), "profile": "RGBW" if str(d.get("profile")) == "RGBW" else "RGB",
+                          "frameRate": float(d.get("frameRate") or 12), "movieCapacity": int(d.get("movieCapacity") or 0)} for d in layout["devices"]],
+             "ledCount": total, "strings": [[int(s[0]), int(s[1])] for s in layout["strings"]], "coords": layout["coords"]}
+    with ACTION:
+        STREAMER.stop()                                     # whatever was streaming was made for the old setup
+        PREVIEW["design"] = None
+        BORROWED.clear()
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        if os.path.exists(CONFIG_PATH):
+            os.makedirs(CONFIG_BACKUPS, exist_ok=True)
+            shutil.copyfile(CONFIG_PATH, os.path.join(CONFIG_BACKUPS, "config-%s.json" % stamp))
+        if os.path.exists(LAYOUT):
+            os.makedirs(LAYOUT_BACKUPS, exist_ok=True)
+            if not os.path.exists(os.path.join(LAYOUT_BACKUPS, "layout-original.json")):
+                shutil.copyfile(LAYOUT, os.path.join(LAYOUT_BACKUPS, "layout-original.json"))
+            shutil.copyfile(LAYOUT, os.path.join(LAYOUT_BACKUPS, "layout-%s.json" % stamp))
+        config = dict(CONFIG)
+        config["controllers"] = controllers
+        config.setdefault("port", 8080)
+        for path, content in ((CONFIG_PATH, json.dumps(config, indent=2)), (LAYOUT, json.dumps(clean, separators=(",", ":")))):
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(content)
+            swap_in(path + ".tmp", path)
+        CONFIG = config
+        old = {c.ip: c for c in CONTROLLERS}
+        old.update({ip: c for ip, c in SETUP_SIGNINS.items() if ip not in old})
+        fresh = []
+        for c in controllers:                               # keep the sign-in each device already has
+            k = Controller(c["name"], c["ip"], c["leds"], c["bytes"])
+            if c["ip"] in old:
+                k.token = old[c["ip"]].token
+            fresh.append(k)
+        CONTROLLERS = fresh
+        FRAME_SIZES = [c.leds * c.bytes_per_led for c in CONTROLLERS]
+        QUEUES, TREE = transition_queues(), tree_devices()
+        SETUP_SIGNINS.clear()
+    note("Setup saved: %s" % "; ".join("%s at %s, %d lights of %d bytes" % (c.name, c.ip, c.leds, c.bytes_per_led) for c in CONTROLLERS))
+    return setup_status()
+
+
+def rename_device(body):
+    """Gives one of this scene's devices a name of your own, which LED Studio and the Remote then show.
+    Only this server's own files change (config.json, and the name kept beside the map in layout.json).
+    Nothing is sent to the device: it keeps whatever name it has in its own app."""
+    global CONFIG, TREE
+    ip, name = str(body.get("ip") or ""), " ".join(str(body.get("name") or "").split())[:40]
+    if not name:
+        raise StudioError("Give the device a name.")
+    with ACTION:
+        target = next((c for c in CONTROLLERS if c.ip == ip), None)
+        if target is None:
+            raise StudioError("That device is not part of this scene any more.")
+        if any(c is not target and c.name.lower() == name.lower() for c in CONTROLLERS):
+            raise StudioError('Another device in this scene is already called "%s".' % name)
+        config = dict(CONFIG)
+        config["controllers"] = [dict(c, name=name) if c.get("ip") == ip else c for c in CONFIG.get("controllers", [])]
+        files = [(CONFIG_PATH, json.dumps(config, indent=2))]
+        try:
+            with open(LAYOUT, encoding="utf-8") as f:
+                layout = json.load(f)
+            at = [c.ip for c in CONTROLLERS].index(ip)
+            if len(layout.get("devices") or []) == len(CONTROLLERS):
+                layout["devices"][at]["name"] = name
+                files.append((LAYOUT, json.dumps(layout, separators=(",", ":"))))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass                                            # no map yet: the name is still kept in config.json
+        for path, content in files:
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(content)
+            swap_in(path + ".tmp", path)
+        CONFIG = config
+        target.name = name
+        TREE = tree_devices()
+    return {"renamed": ip, "name": name}
+
+
+def report():
+    """This scene, for the problem report: its devices as they were set up and as they describe themselves just
+    now, and what it is doing. It only asks each device what it is, the same question the Setup Wizard asks."""
+    def says(c):
+        if c.down:
+            return "NOT answering"
+        try:
+            g = Controller(c.name, c.ip)._http("GET", "gestalt")
+        except Exception as e:
+            return "did not say what it is (%s: %s)" % (e.__class__.__name__, e)
+        return ("answering. It says: product %s, family %s, hardware %s, %s lights, %s, %s bytes a light, %s frames a second, room for %s frames"
+                % tuple(str(g.get(k, "?"))[:40] for k in ("product_code", "fw_family", "hardware_version", "number_of_led", "led_profile",
+                                                           "bytes_per_led", "frame_rate", "movie_capacity")))
+    jobs = [(c, POOL.submit(says, c)) for c in list(CONTROLLERS)]
+    try:
+        mapped = "%d bytes" % os.path.getsize(LAYOUT)
+    except OSError:
+        mapped = "missing"
+    try:
+        designs = len(library_designs())
+    except Exception:
+        designs = 0
+    lines = ['"%s" (%s): %d devices, %d lights; 3D map: %s; designs in its library: %d'
+             % (SCENE["name"](), SCENE["id"], len(CONTROLLERS), sum(c.leds for c in CONTROLLERS), mapped, designs),      # noqa: F821
+             "  now: %s%s" % ("playing design %s" % STREAMER.current if STREAMER.alive() else "not playing",
+                              "; last problem: %s" % STREAMER.error if STREAMER.error else "")]
+    for c, job in jobs:
+        try:
+            said = job.result(timeout=TIMEOUT + 2)
+        except Exception as e:
+            said = "could not be asked (%s)" % e.__class__.__name__
+        lines.append("  - %s at %s, set up as %d lights of %d bytes: %s" % (c.name, c.ip, c.leds, c.bytes_per_led, said))
+    return lines
+
+
+def setup_status():
+    return {"configured": bool(CONTROLLERS) and os.path.exists(LAYOUT), "scene": SCENE["id"], "name": SCENE["name"](),      # noqa: F821
+            "controllers": [{"name": c.name, "ip": c.ip, "leds": c.leds} for c in CONTROLLERS],
+            "leds": sum(c.leds for c in CONTROLLERS), "designs": len(library_designs())}
+
+
+def apply_action(path, body):
+    """Does what one request from the mobile view asks. Returns the problems it met (usually none), or None if
+    the request makes no sense. Timers use it too, and server.py calls it to repeat an action on synced scenes."""
+    if path == "/api/play" and isinstance(body.get("id"), str) and DESIGN_ID.match(body["id"]):
+        return play(body["id"])
+    if path == "/api/power" and isinstance(body.get("on"), bool):
+        return power(body["on"])
+    if path == "/api/brightness" and isinstance(body.get("value"), (int, float)) and 1 <= body["value"] <= 100:
+        return set_brightness(int(body["value"]))
+    if path == "/api/speed" and isinstance(body.get("value"), (int, float)) and 25 <= body["value"] <= 200:
+        return set_speed(int(body["value"]))
+    if (path == "/api/playlist" and isinstance(body.get("ids"), list) and len(body["ids"]) <= 100
+            and all(isinstance(i, str) and DESIGN_ID.match(i) for i in body["ids"])
+            and isinstance(body.get("seconds"), int) and 10 <= body["seconds"] <= 86400 and isinstance(body.get("on"), bool)):
+        return set_playlist([i.upper() for i in body["ids"]], body["seconds"], body["on"])
+    if path == "/api/transition" and body.get("type") in TRANSITIONS:
+        return set_transition(body["type"])
+    if path == "/api/sleep" and isinstance(body.get("minutes"), int) and 0 <= body["minutes"] <= 720:
+        return set_sleep(body["minutes"])
+    if path == "/api/schedule" and isinstance(body.get("entries"), list) and len(body["entries"]) <= 20:
+        return set_schedule(body["entries"])
+    if path == "/api/ends" and isinstance(body.get("on"), bool):
+        return find_ends(body["on"])
+    if path == "/api/hide" and isinstance(body.get("id"), str) and DESIGN_ID.match(body["id"]) and isinstance(body.get("on"), bool):
+        return set_hidden(body["id"], body["on"])
+    if path == "/api/favorite" and isinstance(body.get("id"), str) and DESIGN_ID.match(body["id"]) and isinstance(body.get("on"), bool):
+        return set_favorite(body["id"], body["on"])
+    return None
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "Remote/19"
+
+    def _send(self, status, body, content_type="application/json; charset=utf-8", cache="no-store", policy=None):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        if status >= 400:                               # a refusal or a failure: note it, with the words that were sent
+            note("Answered %d to %s %s from %s: %s" % (status, self.command, re.sub(r"[^ -~]+", " ", self.path)[:200], self.client_address[0],
+                                                       re.sub(r"[^ -~]+", " ", data[:300].decode("utf-8", "replace"))), detail=status == 404 and self.command == "GET")
+        self.send_response(status)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        if policy:
+            self.send_header("Content-Security-Policy", policy)
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _target(self, prefix):
+        """The design id in an address such as /api/preview/<id>?..., and its query, or (None, {})."""
+        parts = urllib.parse.urlsplit(self.path)
+        uid = parts.path[len(prefix):]
+        if not DESIGN_ID.match(uid):
+            return None, {}
+        return uid.upper(), urllib.parse.parse_qs(parts.query)
+
+    # ----- LED Studio, under /studio/ -----
+
+    def _text(self, status, text):
+        self._send(status, text.encode("utf-8"), "text/plain; charset=utf-8")
+
+    def _studio(self):
+        """The part of the address after /studio/, and its query."""
+        parts = urllib.parse.urlsplit(self.path)
+        return urllib.parse.unquote(parts.path)[len("/studio/"):], urllib.parse.parse_qs(parts.query)
+
+    def _studio_file(self, sub):
+        if sub == "data/layout.json":                   # the studio and the remote share one mapping
+            base, full = os.path.dirname(os.path.abspath(LAYOUT)), LAYOUT
+        elif sub.startswith("runtime/"):                # and one copy of the script library
+            base, full = os.path.join(HERE, "runtime"), os.path.join(HERE, *sub.split("/"))
+        else:
+            base, full = STUDIO, os.path.join(STUDIO, *(sub or "index.html").split("/"))
+        base, full = os.path.realpath(base), os.path.realpath(full)
+        if not full.startswith(base + os.sep) or not os.path.isfile(full):
+            self._text(404, "Not found")
+            return
+        if os.path.basename(full) == "effect-worker.js":
+            self._send(200, effect_runner(full), MIME[".js"], policy=WORKER_POLICY)
+            return
+        with open(full, "rb") as f:
+            self._send(200, f.read(), MIME.get(os.path.splitext(full)[1].lower(), "application/octet-stream"))
+
+    def studio_get(self):
+        if urllib.parse.urlsplit(self.path).path == "/studio":      # the page's own addresses need the closing slash
+            self.send_response(301)
+            self.send_header("Location", "/studio/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        sub, _ = self._studio()
+        try:
+            if sub == "api/my-effects":
+                names = [n[:-3] for n in os.listdir(MY_EFFECTS) if n.endswith(".js")] if os.path.isdir(MY_EFFECTS) else []
+                self._send(200, sorted(names, key=str.lower))
+            elif sub == "api/remote/status":
+                self._send(200, studio_publish_status())
+            elif sub == "api/tree/layout":
+                self._send(200, studio_read_layout())
+            elif sub == "api/setup/status":
+                self._send(200, setup_status())
+            elif sub == "api/layout/backup":
+                self._send(200, {"original": os.path.exists(os.path.join(LAYOUT_BACKUPS, "layout-original.json"))})
+            elif sub.startswith("api/"):
+                self._text(404, "Not found")
+            else:
+                self._studio_file(sub)
+        except (StudioError, ControllerError) as e:
+            self._text(502, str(e))
+
+    def studio_write(self):
+        origin = self.headers.get("Origin")             # changes are only accepted from the studio's own page
+        if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+            self._text(403, "Forbidden")
+            return
+        sub, query = self._studio()
+        first = lambda key, default="": (query.get(key) or [default])[0]
+        try:
+            fps = float(first("fps", "12"))
+        except ValueError:
+            fps = 12.0
+        if not 0 < fps <= 60:
+            fps = 12.0
+        try:
+            if sub.startswith("api/my-effects/") and self.command in ("PUT", "DELETE"):
+                name = sub[len("api/my-effects/"):]
+                if not EFFECT_NAME.match(name):
+                    self._text(400, "Use letters, numbers, spaces, - _ ( ) ' only (max 60).")
+                    return
+                path = os.path.join(MY_EFFECTS, name.strip() + ".js")
+                if self.command == "PUT":
+                    raw = self._upload(MAX_EFFECT)
+                    if raw is None:
+                        self._text(413, "Too large")
+                        return
+                    os.makedirs(MY_EFFECTS, exist_ok=True)
+                    with open(path, "wb") as f:
+                        f.write(raw)
+                    self._text(200, "saved")
+                else:
+                    if os.path.exists(path):
+                        os.remove(path)
+                    self._text(200, "deleted")
+            elif self.command != "POST":
+                self._text(405, "Method not allowed")
+            elif sub == "api/tree/preview":
+                self._send(200, studio_preview(self._upload(MAX_FRAMES), fps))
+            elif sub == "api/tree/beat":
+                self._send(200, studio_beat())
+            elif sub == "api/tree/stop":
+                self._send(200, studio_stop())
+            elif sub == "api/remote/design":
+                self._send(200, studio_send_design(self._upload(MAX_FRAMES), first("name"), fps))
+            elif sub == "api/remote/remove":
+                self._send(200, studio_remove_design(first("name")))
+            elif sub == "api/remote/put":
+                uid, kind, raw = first("uid").upper(), first("kind"), self._upload(MAX_SCRIPT)
+                ok = bool(DESIGN_ID.match(uid)) and kind in ("script", "settings") and raw is not None
+                if ok and kind == "settings":
+                    try:
+                        ok = isinstance(json.loads(raw), list)
+                    except ValueError:
+                        ok = False
+                if not ok:
+                    raise StudioError("Bad request.")
+                with open(os.path.join(LIBRARY, uid + (".js" if kind == "script" else ".settings")), "wb") as f:
+                    f.write(raw)
+                self._send(200, {"saved": uid})
+            elif sub == "api/remote/preview":
+                uid = first("uid").upper()
+                if not DESIGN_ID.match(uid) or not store_preview(uid, self._upload(MAX_PREVIEW)):
+                    raise StudioError("That is not a valid effect id or picture.")
+                self._send(200, {"saved": uid})
+            elif sub.startswith("api/setup/"):
+                try:
+                    body = json.loads(self._upload(4 * 1024 * 1024) or b"{}")
+                except ValueError:
+                    body = None
+                if not isinstance(body, dict):
+                    raise StudioError("Bad request.")
+                ips = [ip for ip in body.get("ips", []) if isinstance(ip, str)][:32] if isinstance(body.get("ips", []), list) else []
+                if sub == "api/setup/find":
+                    self._send(200, setup_find(ips))
+                elif sub == "api/setup/read":
+                    self._send(200, setup_read(ips))
+                elif sub == "api/setup/save":
+                    self._send(200, setup_save(body))
+                else:
+                    self._text(404, "Not found")
+            elif sub == "api/device/rename":
+                try:
+                    body = json.loads((self._upload(4000) or b"").decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    body = None
+                if not isinstance(body, dict):
+                    raise StudioError("Bad request.")
+                self._send(200, rename_device(body))
+            elif sub == "api/layout/save":
+                self._send(200, studio_save_layout(self._upload(2 * 1024 * 1024) or b""))
+            elif sub == "api/layout/restore":
+                self._send(200, studio_save_layout(None))
+            else:
+                self._text(404, "Not found")
+        except (StudioError, ControllerError) as e:
+            if sub.startswith("api/layout/"):
+                self._send(400, {"error": str(e)})          # the mapping tools read their errors this way
+            else:
+                self._text(502, str(e))
+
+    def do_PUT(self):
+        if self.path.startswith("/studio/"):
+            self.studio_write()
+        else:
+            self._send(404, {"error": "Not found"})
+
+    do_DELETE = do_PUT
+
+    def do_GET(self):
+        if self.path == "/studio" or self.path.startswith("/studio/") or self.path.startswith("/studio?"):
+            self.studio_get()
+        elif self.path in ("/", "/index.html"):
+            with open(os.path.join(HERE, "index.html"), "rb") as f:
+                self._send(200, f.read(), "text/html; charset=utf-8")
+        elif self.path == "/api/state":
+            self._send(200, get_state())
+        elif self.path == "/api/backup":
+            data = make_backup()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/zip")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition", 'attachment; filename="remote-backup-%s.zip"' % time.strftime("%Y-%m-%d"))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+        elif self.path.split("?")[0] in STATIC:
+            name, kind = STATIC[self.path.split("?")[0]]
+            try:
+                if name == "effect-worker.js":
+                    self._send(200, effect_runner(os.path.join(HERE, name)), kind, policy=WORKER_POLICY)
+                    return
+                with open(LAYOUT if name == "layout.json" else os.path.join(HERE, name), "rb") as f:
+                    self._send(200, f.read(), kind)
+            except OSError:
+                self._send(404, {"error": "Not found"})
+        elif self.path.startswith("/api/design/"):
+            # everything the page needs to edit one design: its script and the settings it was last saved with
+            uid, _ = self._target("/api/design/")
+            meta = next((m for m in library_designs() if m["id"] == uid), None) if uid else None
+            try:
+                with open(os.path.join(LIBRARY, uid + ".js"), encoding="utf-8") as f:
+                    script = f.read()
+            except (OSError, TypeError):
+                script = None
+            if not meta or script is None:
+                self._send(404, {"error": "That design cannot be edited here."})
+                return
+            try:
+                with open(os.path.join(LIBRARY, uid + ".settings"), encoding="utf-8") as f:
+                    saved = json.load(f)
+            except (OSError, ValueError):
+                saved = None
+            self._send(200, {"id": uid, "name": meta.get("name"), "fps": meta.get("fps", 12), "script": script, "settings": saved})
+        elif self.path.startswith("/api/preview/"):
+            uid, _ = self._target("/api/preview/")
+            path = os.path.join(PREVIEWS, uid + ".json") if uid else ""
+            if not uid or not os.path.exists(path):
+                self._send(404, {"error": "No preview"})
+                return
+            with open(path, "rb") as f:
+                # the page asks with ?v=<version>, so a changed preview gets a new address
+                self._send(200, f.read(), cache="public, max-age=604800")
+        else:
+            self._send(404, {"error": "Not found"})
+
+    def _upload(self, limit):
+        ready = getattr(self, "body_read", None)          # server.py read it already, to decide which scene it is for
+        if ready is not None:
+            self.body_read = None
+            return ready if 0 < len(ready) <= limit else None
+        length = int(self.headers.get("Content-Length") or 0)
+        if length <= 0 or length > limit:
+            return None
+        return self.rfile.read(length)
+
+    def do_POST(self):
+        if self.path.startswith("/studio/"):
+            self.studio_write()
+            return
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlsplit(origin).netloc != self.headers.get("Host"):
+            self._send(403, {"error": "Forbidden"})
+            return
+        if self.path.startswith("/api/preview/"):
+            uid, _ = self._target("/api/preview/")
+            if not uid or not store_preview(uid, self._upload(MAX_PREVIEW)):
+                self._send(400, {"error": "Bad preview"})
+                return
+            self._send(200, {"saved": uid})
+            return
+        if self.path == "/api/restore":
+            raw = self._upload(MAX_BACKUP)
+            count = restore_backup(raw) if raw else None
+            if count is None:
+                self._send(400, {"error": "That file is not a backup from the Remote."})
+            else:
+                self._send(200, {"restored": count})
+            return
+        if self.path.startswith("/api/script/") or self.path.startswith("/api/settings/"):
+            is_script = self.path.startswith("/api/script/")
+            uid, _ = self._target("/api/script/" if is_script else "/api/settings/")
+            raw = self._upload(MAX_SCRIPT) if uid else None
+            ok = raw is not None
+            if ok and not is_script:
+                try:
+                    ok = isinstance(json.loads(raw), list)
+                except ValueError:
+                    ok = False
+            if not ok:
+                self._send(400, {"error": "Bad request"})
+                return
+            with open(os.path.join(LIBRARY, uid + (".js" if is_script else ".settings")), "wb") as f:
+                f.write(raw)
+            self._send(200, {"saved": uid})
+            return
+        if self.path.startswith("/api/library/"):
+            uid, query = self._target("/api/library/")
+            raw = self._upload(MAX_DESIGN) if uid else None
+            problem = "Bad design" if raw is None else save_design(uid, query, raw)
+            if problem:
+                self._send(400, {"error": problem})
+            else:
+                self._send(200, {"saved": uid})
+            return
+        try:
+            ready = getattr(self, "body_read", None)    # server.py read it already, to pass it to the scenes in sync
+            body = json.loads((ready if ready is not None else self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 16384))) or b"{}")
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            self._send(400, {"error": "Bad request"})
+            return
+        problems = apply_action(self.path, body)
+        if problems is None:
+            self._send(404, {"error": "Not found"})
+            return
+        state = get_state()
+        state["problems"] = problems + [p for p in state["problems"] if p not in problems]
+        self._send(200, state)
+
+    def log_message(self, fmt, *args):
+        # Every change asked of the scene is noted (never what was sent with it); plain reads only in detail.
+        note("%s %s" % (self.client_address[0], re.sub(r"[^ -~]+", " ", fmt % args)[:300]), detail=self.command not in ("POST", "PUT", "DELETE"))
+
+
+def resume():
+    """After a restart, carry on streaming the design that was playing, if the lights are still in live mode."""
+    last, pl = recall().get("library"), saved_playlist()
+    if not CONTROLLERS:
+        return
+    if not pl["on"] and (not last or not os.path.exists(os.path.join(LIBRARY, last + ".bin"))):
+        return
+    time.sleep(3)
+    try:
+        if CONTROLLERS[0].call("GET", "led/mode").get("mode") in ("rt", "movie"):
+            with ACTION:
+                if pl["on"]:
+                    STREAMER.play(last if last in pl["ids"] else pl["ids"][0], pl["ids"], pl["seconds"])
+                else:
+                    STREAMER.play(last)
+    except ControllerError:
+        pass
+
+
+def start():
+    """Called by server.py once this scene's engine is loaded."""
+    threading.Thread(target=resume, daemon=True).start()
+    threading.Thread(target=clockwork, daemon=True).start()
+    threading.Thread(target=health, daemon=True).start()
+
+
+def stop():
+    """Called by server.py when the scene is removed: stop streaming and let the lights go back to themselves."""
+    SCENE["alive"] = False                          # noqa: F821
+    with ACTION:
+        if STREAMER.alive():
+            STREAMER.stop()
+            on_all(lambda c: c.call("POST", "led/mode", {"mode": "movie"}))

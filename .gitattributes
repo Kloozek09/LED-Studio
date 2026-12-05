@@ -1,0 +1,7 @@
+# Keep every file byte-for-byte as it is: the mapping files are compared by checksum and the
+# server scripts are copied straight to Linux, so no line-ending conversion.
+* -text
+
+# Kept out of the "Source code" archives GitHub makes for a download: the test tools and the README's pictures.
+dev-tools export-ignore
+docs export-ignore

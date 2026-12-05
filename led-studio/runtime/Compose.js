@@ -1,0 +1,772 @@
+// Compose: the engine behind LED Studio's Effect Wizard.
+//
+// An effect made in the wizard is a "composition": a loop length, a base colour, a shape, and a stack of layers.
+// Each layer is one kind of movement (stripes, sparkle, comets, snow...) with its own colours and settings, a
+// place on the timeline (when in the loop it is showing, and how it fades in and out) and a way of mixing with
+// what is underneath. This file turns a composition into frames for whatever lights it is given, and describes
+// the kinds of layer and shape so the wizard can offer them.
+//
+// It is loaded by the effect runner (so a saved wizard effect is only a few lines: its composition and a call
+// to Compose.animation) and by the wizard's page (for the lists below). It uses Color, Frame and
+// Animation only inside animation().
+var Compose = (function () {
+  var TAU = Math.PI * 2;
+  function frac(v) { return v - Math.floor(v); }
+  function wrap(v) { return v - Math.round(v); }                       // signed distance round a loop: -0.5..0.5
+  function clamp(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function smooth(a, b, v) { var s = clamp((v - a) / (b - a)); return s * s * (3 - 2 * s); }
+  function tri(v) { return 1 - Math.abs(2 * frac(v) - 1); }            // 0 up to 1 and back, once per whole number
+  function lcg(seed) { return function () { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }; }
+  function rgb(hex) {
+    var h = String(hex || '#000000').replace('#', '');
+    if (h.length === 3) { h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2]; }
+    var v = parseInt(h, 16);
+    if (isNaN(v)) { v = 0; }
+    return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
+  }
+  function hsv(h, s, v, o) {
+    var i = Math.floor(frac(h) * 6), f = frac(h) * 6 - i, p = v * (1 - s), q = v * (1 - f * s), u = v * (1 - (1 - f) * s);
+    var c = [[v, u, p], [q, v, p], [p, v, u], [p, q, v], [u, p, v], [v, p, q]][i % 6];
+    o[0] = c[0]; o[1] = c[1]; o[2] = c[2];
+  }
+  function percentile(values, q) {
+    var s = Array.prototype.slice.call(values).sort(function (a, b) { return a - b; });
+    return s[Math.min(s.length - 1, Math.max(0, Math.round(q * (s.length - 1))))];
+  }
+  // How many times something goes round in one loop: a whole number, so the loop joins up. speed 0 means still.
+  function cycles(c, speed, secondsEach) {
+    return speed <= 0 ? 0 : Math.max(1, Math.round(c.seconds * speed / (5 * secondsEach)));
+  }
+
+  // ---------- shapes: what the lights are on ----------
+  // Picking a shape does two things. It decides how patterns are laid onto the lights ("lay": round a cone,
+  // across a flat area, along a line, or round a ring). And it gives the Effect Wizard a stand-in set of lights
+  // in that shape to design on (model), for when the real ones are not set up yet.
+  var SHAPES = [
+    { id: 'cone', name: 'Tree or cone', lay: 'cone', lights: 420, about: 'Lights wound round something upright: a tree, a bush, a column.' },
+    { id: 'cane', name: 'Candy cane', lay: 'line', lights: 140, about: 'A cane or any hooked outline: patterns run along it from end to end.' },
+    { id: 'window', name: 'Window frame', lay: 'flat', lights: 220, about: 'Lights round the edge of a window or a door.' },
+    { id: 'wall', name: 'Wall, curtain or net', lay: 'flat', lights: 400, about: 'Lights spread over a flat area.' },
+    { id: 'line', name: 'Garland or roofline', lay: 'line', lights: 160, about: 'One long run of lights.' },
+    { id: 'ring', name: 'Wreath or ring', lay: 'ring', lights: 150, about: 'Lights going round a centre.' },
+    { id: 'star', name: 'Star', lay: 'ring', lights: 120, about: 'A star outline: patterns go round it and out from its middle.' }
+  ];
+  var SHAPE_BY_ID = Object.create(null);         // no inherited names: "constructor" is not a shape
+  SHAPES.forEach(function (s) { SHAPE_BY_ID[s.id] = s; });
+
+  // A point a fraction s (0..1) of the way along a path of straight pieces.
+  function along(points, s) {
+    var total = 0, lens = [], k;
+    for (k = 1; k < points.length; k++) { lens.push(Math.hypot(points[k][0] - points[k - 1][0], points[k][1] - points[k - 1][1])); total += lens[k - 1]; }
+    var want = s * total;
+    for (k = 0; k < lens.length; k++) {
+      if (want <= lens[k] || k === lens.length - 1) { var f = lens[k] ? want / lens[k] : 0; return [points[k][0] + (points[k + 1][0] - points[k][0]) * f, points[k][1] + (points[k + 1][1] - points[k][1]) * f]; }
+      want -= lens[k];
+    }
+    return points[0];
+  }
+
+  // The stand-in lights for a shape, in the same form as a map read from real lights: x and z from -1 to 1,
+  // y from 0 (bottom) to 1 (top), where the full height is drawn about 2.6 units tall.
+  function model(id) {
+    var sh = SHAPE_BY_ID[id] || SHAPES[0], n = sh.lights, coords = [], i, s, p, path = [], k, TALL = 2.6;
+    if (sh.id === 'cane') {
+      path.push([0.32, 0.08], [0.32, 1.85]);
+      for (k = 1; k <= 24; k++) { path.push([-0.1 + 0.42 * Math.cos(Math.PI * k / 24), 1.85 + 0.42 * Math.sin(Math.PI * k / 24)]); }
+      path.push([-0.52, 1.55]);
+    } else if (sh.id === 'window') {
+      path.push([-0.8, 0.2], [-0.8, 2.4], [0.8, 2.4], [0.8, 0.2], [-0.8, 0.2]);
+    } else if (sh.id === 'line') {
+      for (k = 0; k <= 90; k++) { path.push([-1 + 2 * k / 90, 1.55 - 0.24 * Math.abs(Math.sin(Math.PI * 3 * k / 90))]); }
+    } else if (sh.id === 'star') {
+      for (k = 0; k <= 10; k++) { var rad = k % 2 ? 0.42 : 1, an = Math.PI / 2 + Math.PI * k / 5; path.push([rad * 0.95 * Math.cos(an), 1.3 + rad * 0.95 * Math.sin(an)]); }
+    }
+    for (i = 0; i < n; i++) {
+      s = n > 1 ? i / (n - 1) : 0;
+      if (path.length) { p = along(path, s); coords.push(p[0], p[1] / TALL, 0); }
+      else if (sh.id === 'wall') {
+        var col = Math.floor(i / 20), row = i % 20, up = col % 2 ? row : 19 - row;
+        coords.push(-0.9 + 1.8 * col / 19, (0.15 + 2.3 * up / 19) / TALL, 0);
+      } else if (sh.id === 'ring') {
+        var rr = 0.85 + 0.07 * Math.sin(i * 2.4), aa = TAU * s * (n - 1) / n;
+        coords.push(rr * Math.cos(aa), (1.3 + rr * Math.sin(aa)) / TALL, 0);
+      } else {
+        var y = 1 - Math.sqrt(1 - s * 0.995), r = 0.04 + 0.92 * (1 - y), a = TAU * 15 * y;
+        coords.push(r * Math.cos(a), y, r * Math.sin(a));
+      }
+    }
+    return { coords: coords, strings: [[0, n]], ledCount: n };
+  }
+
+  // Works out, for every light, where it sits on the shape:
+  //   U  across or round (0..1; on a cone or ring it joins up with itself)
+  //   V  up (0 at the bottom, 1 at the top)
+  //   R  out from the middle (0..1)
+  //   S  along the string, by the order the lights are wired in (0..1)
+  //   PX, PY, PZ  true-ish position for things that live in space (blobs, ripples), about one unit tall
+  function measure(strip, lay) {
+    var n = strip.ledCount, i, X = new Array(n), Y = new Array(n), Z = new Array(n);
+    for (i = 0; i < n; i++) { var led = strip.ledAtIndex(i); X[i] = led.x || 0; Y[i] = led.y || 0; Z[i] = led.z || 0; }
+    var c = { n: n, U: new Float32Array(n), V: new Float32Array(n), R: new Float32Array(n), S: new Float32Array(n),
+      PX: new Float32Array(n), PY: new Float32Array(n), PZ: new Float32Array(n), shape: lay };
+    var xLo = percentile(X, 0.01), xHi = percentile(X, 0.99), yLo = percentile(Y, 0.01), yHi = percentile(Y, 0.99), zLo = percentile(Z, 0.01), zHi = percentile(Z, 0.99);
+    var ex = (xHi - xLo) || 1e-6, ey = (yHi - yLo) || 1e-6, ez = (zHi - zLo) || 1e-6;
+    var mx = percentile(X, 0.5), mz = percentile(Z, 0.5), my = (yLo + yHi) / 2;
+    for (i = 0; i < n; i++) { c.S[i] = n > 1 ? i / (n - 1) : 0; c.V[i] = clamp((Y[i] - yLo) / ey); }
+    if (lay === 'flat') {
+      // Across is the level direction the lights spread furthest in, whichever way the wall faces.
+      var sxx = 0, szz = 0, sxz = 0;
+      for (i = 0; i < n; i++) { sxx += (X[i] - mx) * (X[i] - mx); szz += (Z[i] - mz) * (Z[i] - mz); sxz += (X[i] - mx) * (Z[i] - mz); }
+      var turn = 0.5 * Math.atan2(2 * sxz, sxx - szz), ca = Math.cos(turn), sa = Math.sin(turn), H = new Array(n);
+      for (i = 0; i < n; i++) { H[i] = (X[i] - mx) * ca + (Z[i] - mz) * sa; }
+      var hLo = percentile(H, 0.01), hHi = percentile(H, 0.99), eh = (hHi - hLo) || 1e-6, big = Math.max(eh, ey);
+      for (i = 0; i < n; i++) {
+        c.U[i] = clamp((H[i] - hLo) / eh);
+        c.R[i] = clamp(Math.sqrt((c.U[i] - 0.5) * (c.U[i] - 0.5) + (c.V[i] - 0.5) * (c.V[i] - 0.5)) * 1.414);
+        c.PX[i] = (H[i] - (hLo + hHi) / 2) / big; c.PY[i] = (Y[i] - yLo) / big; c.PZ[i] = 0;
+      }
+    } else if (lay === 'line' || lay === 'ring') {
+      var most = Math.max(ex, ey, ez), cxm = (xLo + xHi) / 2, czm = (zLo + zHi) / 2;
+      // A ring is looked at face on: drop whichever direction it is thinnest in.
+      var A = ex >= ez ? X : Z, am = ex >= ez ? cxm : czm, B = Y, bm = my;
+      if (ey < Math.min(ex, ez)) { A = X; am = cxm; B = Z; bm = czm; }
+      var far = 1e-6;
+      for (i = 0; i < n; i++) { far = Math.max(far, Math.sqrt((A[i] - am) * (A[i] - am) + (B[i] - bm) * (B[i] - bm))); }
+      for (i = 0; i < n; i++) {
+        var out = Math.sqrt((A[i] - am) * (A[i] - am) + (B[i] - bm) * (B[i] - bm)) / far;
+        if (lay === 'ring') { c.U[i] = frac(Math.atan2(B[i] - bm, A[i] - am) / TAU); c.R[i] = clamp(out); c.V[i] = clamp(out); }
+        else { c.U[i] = c.S[i]; c.R[i] = Math.abs(c.S[i] - 0.5) * 2; }
+        c.PX[i] = (X[i] - cxm) / most; c.PY[i] = (Y[i] - yLo) / most; c.PZ[i] = (Z[i] - czm) / most;
+      }
+    } else {
+      // A cone: round the trunk, and up. Its real height is about 2.6 times what the numbers say (Twinkly's
+      // maps squash height), which matters for anything measured in space.
+      var wide = 1e-6, tall = ey * 2.6, D = new Array(n);
+      for (i = 0; i < n; i++) { D[i] = Math.sqrt((X[i] - mx) * (X[i] - mx) + (Z[i] - mz) * (Z[i] - mz)); }
+      wide = percentile(D, 0.98) || 1e-6;
+      for (i = 0; i < n; i++) {
+        c.U[i] = frac(Math.atan2(Z[i] - mz, X[i] - mx) / TAU);
+        c.R[i] = clamp(D[i] / wide);
+        c.PX[i] = (X[i] - mx) / tall; c.PY[i] = (Y[i] - yLo) / ey; c.PZ[i] = (Z[i] - mz) / tall;
+      }
+      c.wide = wide / tall;                             // how far out the lights reach, in the same units as PX
+    }
+    return c;
+  }
+
+  // ---------- the kinds of layer ----------
+  // Each has: what to call it, its colours and settings (with their starting values), and how it is drawn:
+  //   prep(c, x)        once, to work out anything that stays the same (x.st keeps it)
+  //   frame(c, x, t)    once a frame, for things that move as a whole
+  //   led(c, x, t, i, o)  for light i at time t (0..1 through the loop): sets o to red, green, blue, cover
+  // "cover" is how much of that light the layer takes over, from 0 (leaves it alone) to 1.
+  var S = function (key, label, min, max, def, step) { return { key: key, label: label, kind: 'slider', min: min, max: max, def: def, step: step || 1 }; };
+  var O = function (key, label, options, def) { return { key: key, label: label, kind: 'select', options: options, def: def || 0 }; };
+  var T = function (key, label, def) { return { key: key, label: label, kind: 'toggle', def: !!def }; };
+  var C = function (key, label, def) { return { key: key, label: label, def: def }; };
+  function mix(o, a, b, m, cover) { o[0] = a[0] + (b[0] - a[0]) * m; o[1] = a[1] + (b[1] - a[1]) * m; o[2] = a[2] + (b[2] - a[2]) * m; o[3] = cover; }
+  function coord(c, which, i) { return which === 1 ? c.U[i] : which === 2 ? c.R[i] : which === 3 ? c.S[i] : c.V[i]; }
+  var WAYS = ['Bottom to top', 'Across or round', 'Centre outwards', 'Along the string'];
+
+  var TYPES = [
+    { id: 'solid', name: 'Solid colour', about: 'One colour over everything.', group: 'Colour',
+      colors: [C('a', 'Colour', '#ff2a1a')], params: [],
+      led: function (c, x, t, i, o) { o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1; } },
+
+    { id: 'gradient', name: 'Gradient', about: 'One colour melting into another, still or drifting.', group: 'Colour',
+      colors: [C('a', 'From', '#0a2cff'), C('b', 'To', '#ff2aa0')],
+      params: [O('way', 'Direction', WAYS, 0), S('repeat', 'Repeats', 1, 6, 1), S('speed', 'Drift', 0, 10, 0)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), half: x.p.way === 1 && (c.shape === 'cone' || c.shape === 'ring') ? 1 : 0.5 }; },
+      led: function (c, x, t, i, o) { var m = tri(coord(c, x.p.way, i) * x.p.repeat * x.st.half - t * x.st.cyc); mix(o, x.c.a, x.c.b, m * m * (3 - 2 * m), 1); } },
+
+    { id: 'rainbow', name: 'Rainbow', about: 'Every colour, sliding round and up.', group: 'Colour',
+      colors: [], params: [S('spread', 'Rainbows round', 0, 4, 1), S('tilt', 'Slant', 0, 4, 1, 0.5), S('speed', 'Speed', 0, 10, 4), S('rich', 'Richness', 0, 10, 10)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 8) }; },
+      led: function (c, x, t, i, o) { hsv(c.U[i] * x.p.spread + c.V[i] * x.p.tilt - t * x.st.cyc, x.p.rich / 10, 1, o); o[3] = 1; } },
+
+    { id: 'stripes', name: 'Stripes', about: 'Bands winding round like a candy cane or a barber\'s pole.', group: 'Pattern',
+      colors: [C('a', 'Stripe', '#ff0014'), C('b', 'Between', '#fff4ec')],
+      params: [S('count', 'Stripes', 1, 12, 4), S('twist', 'Twist', 0, 6, 1, 0.5), S('soft', 'Soft edges', 0, 10, 3), S('speed', 'Speed', 0, 10, 4),
+        O('dir', 'Turns', ['One way', 'The other way'], 0), T('clear', 'Only draw the stripes (see through between)', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 5) * (x.p.dir ? -1 : 1), w: 0.02 + x.p.soft * 0.045 }; },
+      led: function (c, x, t, i, o) {
+        var e = smooth(0.5 - x.st.w, 0.5 + x.st.w, 0.5 + 0.5 * Math.sin(TAU * (x.p.count * (c.U[i] + x.p.twist * c.V[i]) - t * x.st.cyc)));
+        mix(o, x.c.b, x.c.a, e, x.p.clear ? e : 1);
+      } },
+
+    { id: 'bands', name: 'Bands', about: 'Level bands of colour moving up, down or outwards.', group: 'Pattern',
+      colors: [C('a', 'Band', '#ffc21a'), C('b', 'Between', '#7a0c2e')],
+      params: [S('count', 'Bands', 1, 12, 3), O('way', 'Run', WAYS, 0), S('soft', 'Soft edges', 0, 10, 4), S('speed', 'Speed', 0, 10, 4),
+        O('dir', 'Moves', ['Forwards', 'Backwards'], 0), T('clear', 'Only draw the bands (see through between)', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 5) * (x.p.dir ? -1 : 1), w: 0.02 + x.p.soft * 0.045 }; },
+      led: function (c, x, t, i, o) {
+        var e = smooth(0.5 - x.st.w, 0.5 + x.st.w, 0.5 + 0.5 * Math.sin(TAU * (x.p.count * coord(c, x.p.way, i) - t * x.st.cyc)));
+        mix(o, x.c.b, x.c.a, e, x.p.clear ? e : 1);
+      } },
+
+    { id: 'chase', name: 'Chase', about: 'Runs of light chasing each other along the string.', group: 'Pattern',
+      colors: [C('a', 'Runner', '#ffffff'), C('b', 'Between', '#101040')],
+      params: [S('count', 'Runners', 1, 40, 8), S('fill', 'Length', 1, 9, 4), S('speed', 'Speed', 0, 10, 5), O('dir', 'Moves', ['Forwards', 'Backwards'], 0),
+        T('clear', 'Only draw the runners (see through between)', true)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 4) * (x.p.dir ? -1 : 1) }; },
+      led: function (c, x, t, i, o) {
+        var s = frac(c.S[i] * x.p.count - t * x.st.cyc), len = x.p.fill / 10;
+        var e = s < len ? smooth(0, 0.12, s) * (1 - smooth(len - 0.12, len, s)) : 0;        // brightest in the middle of each runner
+        mix(o, x.c.b, x.c.a, e, x.p.clear ? e : 1);
+      } },
+
+    { id: 'spots', name: 'Spots', about: 'Round spots of light sweeping round, like a mirror ball.', group: 'Pattern',
+      colors: [C('a', 'Spots', '#ffffff')],
+      params: [S('count', 'Spots round', 3, 14, 8), S('size', 'Size', 1, 10, 5), S('speed', 'Speed', 0, 10, 3), O('dir', 'Turns', ['One way', 'The other way'], 0)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 12) * (x.p.dir ? -1 : 1), rows: Math.max(2, Math.round(x.p.count * 0.9)), r: 0.16 + x.p.size * 0.03 }; },
+      led: function (c, x, t, i, o) {
+        var v = c.V[i] * x.st.rows, row = Math.floor(v), u = frac(c.U[i] - t * x.st.cyc / x.p.count) * x.p.count + (row % 2) * 0.5, col = Math.floor(u);
+        var dx = u - col - 0.5, dy = v - row - 0.5;
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1 - smooth(x.st.r * 0.55, x.st.r, Math.sqrt(dx * dx + dy * dy));
+      } },
+
+    { id: 'sparkle', name: 'Sparkle', about: 'Lights twinkling on and off at random.', group: 'Movement',
+      colors: [C('a', 'Sparkle', '#ffffff'), C('b', 'Also', '#ffe9b0')],
+      params: [S('amount', 'How many', 1, 10, 4), S('speed', 'Speed', 1, 10, 5), S('sharp', 'Sharpness', 1, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(900 + x.k * 77), on = new Uint8Array(c.n), ph = new Float32Array(c.n), rate = new Float32Array(c.n), which = new Float32Array(c.n);
+        for (var i = 0; i < c.n; i++) {
+          on[i] = r() < x.p.amount * 0.085 ? 1 : 0; ph[i] = r(); which[i] = r();
+          rate[i] = Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (1.2 + 2.6 * r()))));
+        }
+        return { on: on, ph: ph, rate: rate, which: which, pw: 2 + x.p.sharp * 1.6 };
+      },
+      led: function (c, x, t, i, o) {
+        if (!x.st.on[i]) { o[3] = 0; return; }
+        var v = Math.pow(Math.max(0, Math.sin(TAU * (t * x.st.rate[i] + x.st.ph[i]))), x.st.pw);
+        mix(o, x.c.a, x.c.b, x.st.which[i] < 0.5 ? 0 : 1, v);
+      } },
+
+    { id: 'snow', name: 'Snowfall', about: 'Flakes drifting down (or bubbles rising).', group: 'Movement',
+      colors: [C('a', 'Flakes', '#ffffff')],
+      params: [S('amount', 'How many', 1, 10, 6), S('speed', 'Speed', 1, 10, 4), S('tail', 'Streak', 1, 10, 3), O('dir', 'Goes', ['Down', 'Up'], 0)],
+      prep: function (c, x) {
+        var r = lcg(400 + x.k * 31), K = 32, sp = [], off = [], on = [];
+        for (var k = 0; k < K; k++) { sp.push(Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (2.2 + 2.4 * r()))))); off.push(r()); on.push(r() < 0.3 + x.p.amount * 0.07 ? 1 : 0); }
+        return { K: K, sp: sp, off: off, on: on, pw: 4 + (10 - x.p.tail) * 2.2 };
+      },
+      led: function (c, x, t, i, o) {
+        var k = Math.floor(frac(c.U[i]) * x.st.K) % x.st.K;
+        if (!x.st.on[k]) { o[3] = 0; return; }
+        var ph = x.p.dir ? frac(x.st.off[k] + c.V[i] * 2.2 - t * x.st.sp[k]) : frac(x.st.off[k] - c.V[i] * 2.2 - t * x.st.sp[k]);
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = Math.pow(ph, x.st.pw);
+      } },
+
+    { id: 'comets', name: 'Comets', about: 'Bright heads with glittering tails, spiralling up or running along the string.', group: 'Movement',
+      colors: [C('a', 'Head', '#fff6d8'), C('b', 'Tail', '#ff7a00')],
+      params: [S('count', 'Comets', 1, 8, 3), O('path', 'Path', ['Spiral up', 'Along the string'], 0), S('turns', 'Turns round', 0, 6, 2, 0.5), S('tail', 'Tail', 1, 10, 5), S('speed', 'Speed', 1, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(700 + x.k * 53), dust = new Float32Array(c.n), rate = new Float32Array(c.n);
+        for (var i = 0; i < c.n; i++) { dust[i] = r(); rate[i] = 6 + Math.floor(r() * 8); }
+        var tail = 0.12 + x.p.tail * 0.05;
+        return { laps: Math.max(1, Math.round(c.seconds * x.p.speed / 30)), tail: tail, range: 1.2 + tail * 2, dust: dust, rate: rate, div: Math.max(1, x.p.turns) };
+      },
+      led: function (c, x, t, i, o) {
+        var st = x.st, best = 0, hot = 0, k, a;
+        for (k = 0; k < x.p.count; k++) {
+          var u = frac(t * st.laps + k / x.p.count), behind, lat;
+          if (x.p.path === 1) { behind = frac(u - c.S[i]); lat = 0; if (behind > st.tail * 1.6) { continue; } }
+          else {
+            behind = u * st.range - 0.1 - c.V[i];
+            if (behind < -0.07 || behind > st.tail * 2.2) { continue; }
+            lat = Math.abs(wrap(c.U[i] - x.p.turns * c.V[i] - k / x.p.count)) / st.div;
+            if (lat > 0.25) { continue; }
+          }
+          if (behind < 0) { a = Math.exp(-Math.pow(behind / 0.04, 2)) * Math.exp(-Math.pow(lat / 0.07, 2)); hot = Math.max(hot, a); best = Math.max(best, a); }
+          else {
+            var w = 0.055 + behind * 0.1;
+            a = Math.exp(-behind / (st.tail / 2.2)) * Math.exp(-(lat * lat) / (w * w));
+            a *= Math.sin(TAU * (st.dust[i] + t * st.rate[i])) > 0.2 ? 1 : 0.55;              // glittering dust
+            hot = Math.max(hot, Math.exp(-behind / 0.07) * Math.exp(-Math.pow(lat / 0.06, 2)));
+            best = Math.max(best, a);
+          }
+        }
+        mix(o, x.c.b, x.c.a, clamp(hot), clamp(best));
+      } },
+
+    { id: 'sweep', name: 'Sweep', about: 'A bar of light passing through, again and again.', group: 'Movement',
+      colors: [C('a', 'Light', '#ffffff')],
+      params: [O('way', 'Direction', ['Upwards', 'Downwards', 'Round', 'Outwards'], 0), S('width', 'Width', 1, 10, 4), S('speed', 'Speed', 1, 10, 4)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), w: 0.03 + x.p.width * 0.025 }; },
+      led: function (c, x, t, i, o) {
+        var d, clear = 3 * x.st.w, pos = frac(t * x.st.cyc) * (1 + 2 * clear) - clear;      // starts and ends fully off the lights, so the loop joins up
+        if (x.p.way === 2) { d = wrap(c.U[i] - t * x.st.cyc); }
+        else if (x.p.way === 3) { d = c.R[i] - pos; }
+        else { d = (x.p.way === 1 ? 1 - c.V[i] : c.V[i]) - pos; }
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = Math.exp(-(d * d) / (x.st.w * x.st.w));
+      } },
+
+    { id: 'pulse', name: 'Pulse', about: 'A colour breathing in and out, all together or as a wave.', group: 'Movement',
+      colors: [C('a', 'Bright', '#ff2a6a'), C('b', 'Dim', '#40001c')],
+      params: [S('speed', 'Speed', 1, 10, 4), S('wave', 'Travels up', 0, 4, 0, 0.5), S('low', 'How dim it gets', 0, 10, 3)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 3) }; },
+      led: function (c, x, t, i, o) {
+        var m = 0.5 - 0.5 * Math.cos(TAU * (t * x.st.cyc - c.V[i] * x.p.wave));
+        mix(o, x.c.b, x.c.a, m, 1 - x.p.low / 10 + (x.p.low / 10) * m);
+      } },
+
+    { id: 'fire', name: 'Fire', about: 'Flames flickering upwards, hottest at the bottom.', group: 'Nature',
+      colors: [C('a', 'Hot centre', '#ffe9a0'), C('b', 'Flame', '#ff4a00')],
+      params: [S('height', 'Flame height', 1, 10, 6), S('speed', 'Flicker', 1, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(300 + x.k * 19), a = new Float32Array(c.n), b = new Float32Array(c.n);
+        for (var i = 0; i < c.n; i++) { a[i] = r(); b[i] = r(); }
+        return { a: a, b: b, rate: Math.max(1, Math.round(c.seconds * x.p.speed / 12)), reach: 1.5 - x.p.height * 0.11 };
+      },
+      led: function (c, x, t, i, o) {
+        var f1 = 0.5 + 0.5 * Math.sin(TAU * (c.V[i] * 2.5 - t * x.st.rate * 2 + x.st.a[i]));
+        var f2 = 0.5 + 0.5 * Math.sin(TAU * (c.U[i] * 5 + c.V[i] * 4 - t * x.st.rate * 3 + x.st.b[i] * 0.5));
+        var heat = clamp((1.08 - c.V[i] * 0.72 * x.st.reach) * (0.4 + 0.42 * f1 + 0.32 * f2));
+        mix(o, x.c.b, x.c.a, Math.pow(heat, 3), clamp(heat * heat * 1.5));
+        o[0] *= Math.min(1, heat * 1.7); o[1] *= heat; o[2] *= heat;
+      } },
+
+    { id: 'ripples', name: 'Ripples', about: 'Rings spreading out from drops landing at random.', group: 'Nature',
+      colors: [C('a', 'Rings', '#7af0ff')],
+      params: [S('count', 'Drops', 2, 16, 7), S('reach', 'How far they travel', 1, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(500 + x.k * 41), drops = [];
+        for (var k = 0; k < x.p.count; k++) { var at = Math.floor(r() * c.n); drops.push({ x: c.PX[at], y: c.PY[at], z: c.PZ[at], T: (k + r() * 0.85) / x.p.count }); }
+        return { drops: drops, life: Math.min(1.4 + x.p.reach * 0.3, c.seconds), rad: new Float32Array(x.p.count), amp: new Float32Array(x.p.count) };
+      },
+      frame: function (c, x, t) {
+        for (var k = 0; k < x.st.drops.length; k++) {
+          var age = frac(t - x.st.drops[k].T) * c.seconds;
+          x.st.rad[k] = 0.36 * age; x.st.amp[k] = age < x.st.life ? Math.pow(1 - age / x.st.life, 1.4) : 0;
+        }
+      },
+      led: function (c, x, t, i, o) {
+        var sum = 0;
+        for (var k = 0; k < x.st.drops.length; k++) {
+          if (!x.st.amp[k]) { continue; }
+          var d = x.st.drops[k], dx = c.PX[i] - d.x, dy = c.PY[i] - d.y, dz = c.PZ[i] - d.z, e = Math.sqrt(dx * dx + dy * dy + dz * dz) - x.st.rad[k];
+          if (e > 0.15 || e < -0.3) { continue; }
+          sum += (Math.exp(-(e * e) / 0.0022) + 0.5 * Math.exp(-Math.pow(e + 0.11, 2) / 0.0022)) * x.st.amp[k] * 1.6;
+        }
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = clamp(sum);
+      } },
+
+    { id: 'blobs', name: 'Lava blobs', about: 'Slow glowing blobs drifting about, like a lava lamp.', group: 'Nature',
+      colors: [C('a', 'Core', '#ffc400'), C('b', 'Glow', '#ff2a00')],
+      params: [S('count', 'Blobs', 2, 12, 7), S('size', 'Size', 1, 10, 5), S('speed', 'Speed', 1, 10, 4)],
+      prep: function (c, x) {
+        var r = lcg(600 + x.k * 67), b = [], n = x.p.count, base = 0.07 + x.p.size * 0.01, slow = Math.max(1, Math.round(c.seconds * x.p.speed / 60));
+        for (var k = 0; k < n; k++) { b.push({ ph: r(), q: r(), w: r(), ny: slow * (1 + (k % 2)), nx: slow * ((k % 3) - 1), a0: r(), rad: 0.55 + 0.45 * r(), s: base * (0.75 + 0.55 * r()) }); }
+        return { b: b, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), s: new Float32Array(n) };
+      },
+      frame: function (c, x, t) {
+        for (var k = 0; k < x.st.b.length; k++) {
+          var q = x.st.b[k], up = 0.5 - 0.5 * Math.cos(TAU * (q.ny * t + q.ph)), size = q.s * (1 + 0.2 * Math.sin(TAU * (2 * t + q.w)));
+          if (c.shape === 'cone') {
+            var out = q.rad * (c.wide || 0.4) * (1.05 - 0.55 * up), ang = TAU * (q.a0 + q.nx * t);
+            x.st.x[k] = out * Math.cos(ang); x.st.z[k] = out * Math.sin(ang); x.st.y[k] = 0.04 + 0.95 * up; size *= 0.75 + 0.85 * (1 - up);
+          } else {
+            x.st.x[k] = 0.42 * Math.sin(TAU * ((q.nx || 1) * t + q.a0)); x.st.y[k] = 0.05 + 0.9 * up; x.st.z[k] = 0.3 * Math.sin(TAU * (q.ny * t + q.q));
+          }
+          x.st.s[k] = size * size;
+        }
+      },
+      led: function (c, x, t, i, o) {
+        var field = 0;
+        for (var k = 0; k < x.st.b.length; k++) { var dx = c.PX[i] - x.st.x[k], dy = c.PY[i] - x.st.y[k], dz = c.PZ[i] - x.st.z[k]; field += x.st.s[k] / (dx * dx + dy * dy + dz * dz + 0.0006); }
+        mix(o, x.c.b, x.c.a, smooth(1.9, 4.5, field), smooth(0.8, 1.9, field));
+      } },
+
+    // ---------- twenty more kinds (added 5 Dec 2026) ----------
+
+    { id: 'plasma', name: 'Plasma', about: 'Two colours flowing into each other in soft, shifting shapes.', group: 'Colour',
+      colors: [C('a', 'First', '#ff2aa0'), C('b', 'Second', '#2a5cff')],
+      params: [S('scale', 'Detail', 1, 8, 3), S('speed', 'Speed', 0, 10, 4), S('contrast', 'Contrast', 0, 10, 5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 8), k: Math.max(1, Math.round(x.p.scale)), edge: 0.45 - x.p.contrast * 0.04 }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, v = Math.sin(TAU * (c.U[i] * s.k + t * s.cyc)) + Math.sin(TAU * (c.V[i] * s.k * 0.8 - t * s.cyc)) + Math.sin(TAU * (c.U[i] * s.k + c.V[i] * s.k * 0.6 + t * s.cyc * 2));
+        mix(o, x.c.a, x.c.b, smooth(s.edge, 1 - s.edge, 0.5 + v / 6), 1);
+      } },
+
+    { id: 'tricolor', name: 'Three colours', about: 'Three bands of colour, like a flag, still or moving.', group: 'Colour',
+      colors: [C('a', 'First', '#0a3cff'), C('b', 'Second', '#ffffff'), C('c', 'Third', '#ff0014')],
+      params: [O('way', 'Direction', WAYS, 0), S('repeat', 'Repeats', 1, 4, 1), S('soft', 'Soft edges', 0, 10, 2), S('speed', 'Speed', 0, 10, 0)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), w: 0.02 + x.p.soft * 0.04, list: [x.c.a, x.c.b, x.c.c] }; },
+      led: function (c, x, t, i, o) {
+        var p = frac(coord(c, x.p.way, i) * 0.9999 * x.p.repeat - t * x.st.cyc) * 3, k = Math.floor(p), f = p - k;
+        var still = x.st.cyc === 0 && x.p.repeat === 1 && k === 2 && x.p.way !== 1;         // the last band has no next one to melt into
+        mix(o, x.st.list[k], x.st.list[(k + 1) % 3], still ? 0 : smooth(1 - x.st.w, 1, f), 1);
+      } },
+
+    { id: 'colorcycle', name: 'Colour cycle', about: 'Everything changes colour together, slowly or quickly.', group: 'Colour',
+      colors: [C('a', 'From', '#ff0014'), C('b', 'To', '#00c040')],
+      params: [O('mode', 'Goes', ['Between the two colours', 'Through the whole rainbow'], 0), S('speed', 'Speed', 1, 10, 4), S('spread', 'Differs up the lights', 0, 4, 0, 0.5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6) }; },
+      led: function (c, x, t, i, o) {
+        var ph = t * x.st.cyc + c.V[i] * x.p.spread * 0.25;
+        if (x.p.mode === 1) { hsv(ph, 1, 1, o); o[3] = 1; } else { mix(o, x.c.a, x.c.b, 0.5 - 0.5 * Math.cos(TAU * ph), 1); }
+      } },
+
+    { id: 'checker', name: 'Checkerboard', about: 'Squares of two colours, drifting round.', group: 'Pattern',
+      colors: [C('a', 'Squares', '#ffffff'), C('b', 'Between', '#101010')],
+      params: [S('count', 'Squares round', 2, 16, 8), S('rows', 'Rows', 2, 14, 6), S('speed', 'Speed', 0, 10, 2), T('clear', 'Only draw the squares (see through between)', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 10), n: 2 * Math.max(1, Math.round(x.p.count / 2)) }; },
+      led: function (c, x, t, i, o) {
+        var on = (Math.floor(c.U[i] * x.st.n - t * x.st.cyc * 2) + Math.floor(c.V[i] * 0.9999 * x.p.rows)) % 2 !== 0;
+        mix(o, x.c.b, x.c.a, on ? 1 : 0, on || !x.p.clear ? 1 : 0);
+      } },
+
+    { id: 'diamonds', name: 'Diamonds', about: 'A harlequin pattern of diamonds.', group: 'Pattern',
+      colors: [C('a', 'Diamonds', '#ffc21a'), C('b', 'Between', '#7a0c2e')],
+      params: [S('count', 'Diamonds round', 2, 14, 6), S('rows', 'Rows', 2, 12, 5), S('soft', 'Soft edges', 0, 10, 2), S('speed', 'Speed', 0, 10, 2), T('clear', 'Only draw the diamonds (see through between)', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 10), n: Math.max(1, Math.round(x.p.count)), w: 0.01 + x.p.soft * 0.02 }; },
+      led: function (c, x, t, i, o) {
+        var d = Math.abs(frac(c.U[i] * x.st.n - t * x.st.cyc) - 0.5) + Math.abs(frac(c.V[i] * x.p.rows) - 0.5);
+        var e = 1 - smooth(0.42 - x.st.w, 0.42 + x.st.w, d);
+        mix(o, x.c.b, x.c.a, e, x.p.clear ? e : 1);
+      } },
+
+    { id: 'zigzag', name: 'Zigzag', about: 'Chevron bands, like a knitted jumper, climbing or still.', group: 'Pattern',
+      colors: [C('a', 'Band', '#ff0014'), C('b', 'Between', '#fff4ec')],
+      params: [S('count', 'Bands', 1, 10, 4), S('teeth', 'Points round', 2, 14, 6), S('depth', 'How pointed', 1, 10, 5), S('speed', 'Speed', 0, 10, 3), T('clear', 'Only draw the bands (see through between)', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 5), n: Math.max(1, Math.round(x.p.teeth)) }; },
+      led: function (c, x, t, i, o) {
+        var e = smooth(0.42, 0.58, 0.5 + 0.5 * Math.sin(TAU * (c.V[i] * x.p.count + x.p.depth * 0.08 * tri(c.U[i] * x.st.n) - t * x.st.cyc)));
+        mix(o, x.c.b, x.c.a, e, x.p.clear ? e : 1);
+      } },
+
+    { id: 'rings', name: 'Rings', about: 'Thin rings of light travelling through, one after another.', group: 'Pattern',
+      colors: [C('a', 'Rings', '#ffffff')],
+      params: [S('count', 'Rings', 1, 12, 4), S('thick', 'Thickness', 1, 10, 3), O('way', 'Travel', WAYS, 0), S('speed', 'Speed', 0, 10, 4), O('dir', 'Moves', ['Forwards', 'Backwards'], 0)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 5) * (x.p.dir ? -1 : 1), w: 0.03 + x.p.thick * 0.03 }; },
+      led: function (c, x, t, i, o) {
+        var d = Math.abs(frac(coord(c, x.p.way, i) * x.p.count - t * x.st.cyc) - 0.5);
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1 - smooth(x.st.w * 0.4, x.st.w, d);
+      } },
+
+    { id: 'helix', name: 'Helix', about: 'Two strands winding round each other.', group: 'Pattern',
+      colors: [C('a', 'One strand', '#00e0ff'), C('b', 'The other', '#ff2aa0')],
+      params: [S('turns', 'Turns', 1, 6, 2), S('width', 'Thickness', 1, 10, 4), S('speed', 'Speed', 0, 10, 4), T('cross', 'The strands cross each other', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), w: 0.02 + x.p.width * 0.012, k: Math.round(x.p.turns) }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, d1 = wrap(c.U[i] - s.k * c.V[i] - t * s.cyc) / s.w, d2 = (x.p.cross ? wrap(c.U[i] + s.k * c.V[i] + t * s.cyc) : wrap(c.U[i] - s.k * c.V[i] - t * s.cyc - 0.5)) / s.w;
+        var e1 = Math.exp(-d1 * d1), e2 = Math.exp(-d2 * d2);
+        mix(o, x.c.b, x.c.a, e1 / (e1 + e2 + 1e-6), Math.max(e1, e2));
+      } },
+
+    { id: 'plaid', name: 'Tartan', about: 'Bands crossing each other, like a tartan rug.', group: 'Pattern',
+      colors: [C('a', 'Upright bands', '#00a030'), C('b', 'Level bands', '#ff0014')],
+      params: [S('count', 'Bands', 2, 10, 4), S('width', 'Width', 1, 10, 5), S('speed', 'Speed', 0, 10, 0)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 8), w: 0.06 + x.p.width * 0.03, n: Math.round(x.p.count) }; },
+      led: function (c, x, t, i, o) {
+        var w = x.st.w, eu = 1 - smooth(w, w + 0.07, Math.abs(frac(c.U[i] * x.st.n) - 0.5)), ev = 1 - smooth(w, w + 0.07, Math.abs(frac(c.V[i] * x.st.n - t * x.st.cyc) - 0.5));
+        o[0] = clamp(x.c.a[0] * eu + x.c.b[0] * ev); o[1] = clamp(x.c.a[1] * eu + x.c.b[1] * ev); o[2] = clamp(x.c.a[2] * eu + x.c.b[2] * ev); o[3] = Math.max(eu, ev);
+      } },
+
+    { id: 'bulbs', name: 'Coloured bulbs', about: 'Old-fashioned bulbs in four colours along the string.', group: 'Pattern',
+      colors: [C('a', 'First', '#ff1a1a'), C('b', 'Second', '#12c43a'), C('c', 'Third', '#ffc21a'), C('d', 'Fourth', '#1a5cff')],
+      params: [S('every', 'A bulb every', 1, 8, 1), S('twinkle', 'Twinkle', 0, 10, 3), S('speed', 'Speed', 1, 10, 4), T('march', 'The colours march along', false)],
+      prep: function (c, x) {
+        var r = lcg(1200 + x.k * 13), ph = new Float32Array(c.n), rate = new Float32Array(c.n);
+        for (var i = 0; i < c.n; i++) { ph[i] = r(); rate[i] = Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (1 + 2 * r())))); }
+        return { ph: ph, rate: rate, steps: 4 * cycles(c, x.p.speed, 6), list: [x.c.a, x.c.b, x.c.c, x.c.d], every: Math.round(x.p.every) };
+      },
+      led: function (c, x, t, i, o) {
+        var s = x.st;
+        if (i % s.every) { o[3] = 0; return; }
+        var col = s.list[(Math.floor(i / s.every) + (x.p.march ? Math.floor(t * s.steps) : 0)) % 4];
+        o[0] = col[0]; o[1] = col[1]; o[2] = col[2];
+        o[3] = 1 - x.p.twinkle * 0.08 * (0.5 + 0.5 * Math.sin(TAU * (t * s.rate[i] + s.ph[i])));
+      } },
+
+    { id: 'shimmer', name: 'Shimmer', about: 'Every light wavering a little on its own, like candle flames.', group: 'Movement',
+      colors: [C('a', 'Colour', '#ffb060')],
+      params: [S('depth', 'How much', 1, 10, 5), S('speed', 'Speed', 1, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(1300 + x.k * 29), ph = new Float32Array(c.n), q = new Float32Array(c.n), rate = new Float32Array(c.n);
+        for (var i = 0; i < c.n; i++) { ph[i] = r(); q[i] = r(); rate[i] = Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (0.5 + r())))); }
+        return { ph: ph, q: q, rate: rate };
+      },
+      led: function (c, x, t, i, o) {
+        var s = x.st, v = 0.5 + 0.3 * Math.sin(TAU * (t * s.rate[i] + s.ph[i])) + 0.2 * Math.sin(TAU * (t * s.rate[i] * 3 + s.q[i]));
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1 - x.p.depth * 0.09 * v;
+      } },
+
+    { id: 'confetti', name: 'Confetti', about: 'Lights popping on in four colours, here and there.', group: 'Movement',
+      colors: [C('a', 'First', '#ff2aa0'), C('b', 'Second', '#ffd21a'), C('c', 'Third', '#1ad0ff'), C('d', 'Fourth', '#5cff3a')],
+      params: [S('amount', 'How many', 1, 10, 5), S('speed', 'Speed', 1, 10, 5), S('sharp', 'How briefly', 1, 10, 4)],
+      prep: function (c, x) {
+        var r = lcg(1400 + x.k * 37), on = new Uint8Array(c.n), ph = new Float32Array(c.n), rate = new Float32Array(c.n);
+        for (var i = 0; i < c.n; i++) { on[i] = r() < x.p.amount * 0.09 ? 1 + Math.floor(r() * 4) : 0; ph[i] = r(); rate[i] = Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (1.5 + 3 * r())))); }
+        return { on: on, ph: ph, rate: rate, list: [x.c.a, x.c.b, x.c.c, x.c.d], pw: 1 + x.p.sharp * 1.5 };
+      },
+      led: function (c, x, t, i, o) {
+        var s = x.st;
+        if (!s.on[i]) { o[3] = 0; return; }
+        var col = s.list[s.on[i] - 1];
+        o[0] = col[0]; o[1] = col[1]; o[2] = col[2]; o[3] = Math.pow(Math.max(0, Math.sin(TAU * (t * s.rate[i] + s.ph[i]))), s.pw);
+      } },
+
+    { id: 'wave', name: 'Wave', about: 'A rolling wave line, or a sea that rises and falls.', group: 'Movement',
+      colors: [C('a', 'Wave', '#2ad4ff')],
+      params: [S('waves', 'Crests', 1, 6, 2), S('height', 'Height', 1, 10, 5), S('level', 'How high up', 0, 10, 5), S('thick', 'Thickness', 1, 10, 4), S('speed', 'Speed', 0, 10, 4), T('fill', 'Fill everything below the line', false)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), n: Math.round(x.p.waves), amp: x.p.height * 0.03, w: 0.02 + x.p.thick * 0.012 }; },
+      led: function (c, x, t, i, o) {
+        var d = c.V[i] - (x.p.level * 0.1 + x.st.amp * Math.sin(TAU * (c.U[i] * x.st.n - t * x.st.cyc)));
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2];
+        o[3] = x.p.fill ? 1 - smooth(-x.st.w, x.st.w, d) : Math.exp(-(d * d) / (x.st.w * x.st.w));
+      } },
+
+    { id: 'scanner', name: 'Scanner', about: 'A bar of light going back and forth.', group: 'Movement',
+      colors: [C('a', 'Light', '#ff1a1a')],
+      params: [O('way', 'Goes', ['Up and down', 'Side to side', 'Along the string'], 0), S('width', 'Width', 1, 10, 4), S('speed', 'Speed', 1, 10, 5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 4), w: 0.02 + x.p.width * 0.02 }; },
+      led: function (c, x, t, i, o) {
+        var d = (x.p.way === 1 ? c.U[i] : x.p.way === 2 ? c.S[i] : c.V[i]) - (0.5 - 0.5 * Math.cos(TAU * t * x.st.cyc));
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = Math.exp(-(d * d) / (x.st.w * x.st.w));
+      } },
+
+    { id: 'heartbeat', name: 'Heartbeat', about: 'Two quick beats and a rest, over and over.', group: 'Movement',
+      colors: [C('a', 'Colour', '#ff1a3c')],
+      params: [S('rate', 'How fast', 1, 10, 5), S('low', 'Glow between beats', 0, 10, 2), S('spread', 'Spreads from the middle', 0, 10, 3)],
+      prep: function (c, x) { return { beats: Math.max(1, Math.round(c.seconds * (0.5 + x.p.rate * 0.12))) }; },
+      led: function (c, x, t, i, o) {
+        var p = frac(t * x.st.beats - c.R[i] * x.p.spread * 0.02), a = (p - 0.1) / 0.05, b = (p - 0.32) / 0.07;
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2];
+        o[3] = x.p.low * 0.1 + (1 - x.p.low * 0.1) * clamp(Math.exp(-a * a) + 0.7 * Math.exp(-b * b));
+      } },
+
+    { id: 'fill', name: 'Fill and drain', about: 'Colour rising to fill the lights, holding, then draining away.', group: 'Movement',
+      colors: [C('a', 'Colour', '#ffb000')],
+      params: [O('way', 'Fills', ['From the bottom', 'From the top', 'From the middle', 'Along the string'], 0), S('times', 'Times per loop', 1, 6, 1), S('soft', 'Soft edge', 0, 10, 4)],
+      prep: function (c, x) { return { w: 0.01 + x.p.soft * 0.02, n: Math.round(x.p.times) }; },
+      led: function (c, x, t, i, o) {
+        var p = frac(t * x.st.n), level = Math.min(smooth(0, 0.4, p), 1 - smooth(0.6, 1, p)) * (1 + 2 * x.st.w) - x.st.w;
+        var at = x.p.way === 1 ? 1 - c.V[i] : x.p.way === 2 ? c.R[i] : x.p.way === 3 ? c.S[i] : c.V[i];
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1 - smooth(level - x.st.w, level + x.st.w, at);
+      } },
+
+    { id: 'orbit', name: 'Orbiting lights', about: 'Balls of light circling round at different heights.', group: 'Movement',
+      colors: [C('a', 'Some', '#ffffff'), C('b', 'The others', '#ffc21a')],
+      params: [S('count', 'How many', 1, 10, 5), S('size', 'Size', 1, 10, 5), S('speed', 'Speed', 1, 10, 5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), n: Math.round(x.p.count), r: 0.035 + x.p.size * 0.012, u: new Float32Array(10), v: new Float32Array(10) }; },
+      frame: function (c, x, t) {
+        for (var k = 0; k < x.st.n; k++) {
+          x.st.u[k] = frac(k * 0.37 + t * x.st.cyc * (k % 2 ? -1 : 1) * (1 + (k % 3)));
+          x.st.v[k] = (k + 0.5) / x.st.n + 0.04 * Math.sin(TAU * (t * 2 + k * 0.3));
+        }
+      },
+      led: function (c, x, t, i, o) {
+        var best = 0, which = 0, s = x.st;
+        for (var k = 0; k < s.n; k++) {
+          var du = wrap(c.U[i] - s.u[k]) * (0.35 + 0.65 * (1 - c.V[i])), dv = c.V[i] - s.v[k], e = Math.exp(-(du * du + dv * dv) / (s.r * s.r));
+          if (e > best) { best = e; which = k; }
+        }
+        mix(o, x.c.a, x.c.b, which % 2, best);
+      } },
+
+    { id: 'rain', name: 'Rain', about: 'Fast streaks falling, like a downpour.', group: 'Nature',
+      colors: [C('a', 'Drops', '#7ab8ff')],
+      params: [S('amount', 'How heavy', 1, 10, 6), S('speed', 'Speed', 1, 10, 6), S('length', 'Streak length', 1, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(1500 + x.k * 43), K = 48, sp = [], off = [], on = [];
+        for (var k = 0; k < K; k++) { sp.push(Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (0.6 + 0.8 * r()))))); off.push(r()); on.push(r() < 0.2 + x.p.amount * 0.08 ? 1 : 0); }
+        return { K: K, sp: sp, off: off, on: on, pw: 2 + (10 - x.p.length) * 1.4 };
+      },
+      led: function (c, x, t, i, o) {
+        var k = Math.floor(frac(c.U[i]) * x.st.K) % x.st.K;
+        if (!x.st.on[k]) { o[3] = 0; return; }
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = Math.pow(frac(x.st.off[k] - c.V[i] * 1.6 - t * x.st.sp[k]), x.st.pw);
+      } },
+
+    { id: 'lightning', name: 'Lightning', about: 'Sudden flashes of a storm, a few each loop.', group: 'Nature',
+      colors: [C('a', 'Flash', '#dfe8ff')],
+      params: [S('strikes', 'Strikes per loop', 1, 8, 3), S('reach', 'How much lights up', 1, 10, 6)],
+      prep: function (c, x) {
+        var r = lcg(1600 + x.k * 47), list = [], n = Math.round(x.p.strikes);
+        for (var k = 0; k < n; k++) { list.push({ at: (k + 0.15 + 0.7 * r()) / n, u: r(), second: 0.09 + 0.08 * r(), third: r() < 0.5 ? 0.24 + 0.1 * r() : 9 }); }
+        return { list: list, power: 0, u: 0, wide: 0.08 + x.p.reach * 0.05 };
+      },
+      frame: function (c, x, t) {
+        var s = x.st, flash = function (age, when, strength) { var d = age - when; return d < 0 ? 0 : strength * Math.exp(-d / 0.05); };
+        s.power = 0;
+        for (var k = 0; k < s.list.length; k++) {
+          var q = s.list[k], age = frac(t - q.at) * c.seconds;              // seconds since this strike
+          if (age > 1.2) { continue; }
+          var p = Math.max(flash(age, 0, 1), flash(age, q.second, 0.75), flash(age, q.third, 0.5));
+          if (p > s.power) { s.power = p; s.u = q.u; }
+        }
+      },
+      led: function (c, x, t, i, o) {
+        if (x.st.power < 0.01) { o[3] = 0; return; }
+        var d = wrap(c.U[i] - x.st.u) / x.st.wide;
+        o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = clamp(x.st.power * (0.25 + 0.75 * Math.exp(-d * d)));
+      } },
+
+    { id: 'fireworks', name: 'Fireworks', about: 'Bursts opening out and fading, in two colours.', group: 'Nature',
+      colors: [C('a', 'Some bursts', '#ffd21a'), C('b', 'The others', '#ff2aa0')],
+      params: [S('bursts', 'Bursts per loop', 1, 12, 6), S('size', 'Size', 1, 10, 5), S('glitter', 'Glitter', 0, 10, 5)],
+      prep: function (c, x) {
+        var r = lcg(1700 + x.k * 53), list = [], n = Math.round(x.p.bursts), dust = new Float32Array(c.n);
+        for (var k = 0; k < n; k++) { var at = Math.floor(r() * c.n); list.push({ x: c.PX[at], y: c.PY[at], z: c.PZ[at], T: (k + 0.8 * r()) / n, col: k % 2 }); }
+        for (var i = 0; i < c.n; i++) { dust[i] = r(); }
+        return { list: list, rad: new Float32Array(n), amp: new Float32Array(n), dust: dust, big: 0.12 + x.p.size * 0.035 };
+      },
+      frame: function (c, x, t) {
+        for (var k = 0; k < x.st.list.length; k++) {
+          var age = frac(t - x.st.list[k].T) * c.seconds;
+          x.st.rad[k] = x.st.big * (1 - Math.exp(-age * 2.5));
+          x.st.amp[k] = age < 2.2 ? Math.pow(1 - age / 2.2, 1.3) : 0;
+        }
+      },
+      led: function (c, x, t, i, o) {
+        var s = x.st, best = 0, which = 0;
+        for (var k = 0; k < s.list.length; k++) {
+          if (!s.amp[k]) { continue; }
+          var q = s.list[k], dx = c.PX[i] - q.x, dy = c.PY[i] - q.y, dz = c.PZ[i] - q.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (d > s.rad[k] + 0.08) { continue; }
+          var e = (0.35 + 0.65 * Math.exp(-Math.pow((d - s.rad[k]) / 0.05, 2))) * s.amp[k];
+          if (e > best) { best = e; which = q.col; }
+        }
+        if (x.p.glitter > 0 && best > 0) { best *= 1 - x.p.glitter * 0.07 * (Math.sin(TAU * (s.dust[i] + t * Math.round(20 + 30 * s.dust[i]))) > 0 ? 1 : 0); }
+        mix(o, x.c.a, x.c.b, which, clamp(best));
+      } },
+
+    // Any saved effect, used as a layer. The wizard keeps a copy of that effect's script in the layer (src), so
+    // the finished effect needs nothing else. Here the script is run once and its frames kept.
+    { id: 'effect', name: 'One of my effects', about: 'Any effect you already have, used as a layer under or over the others.', group: 'My effects',
+      colors: [], params: [T('clear', 'Its dark parts are see-through', true), S('repeat', 'Times through per loop (0 = its own pace)', 0, 8, 0)],
+      prep: function (c, x) {
+        var got = capture(x.L.src, x.L.name, c.n);
+        var own = got.frames.length * got.dt, reps = x.p.repeat > 0 ? x.p.repeat : Math.max(1, Math.round(c.seconds / own));
+        return { frames: got.frames, reps: reps, cur: got.frames[0] };
+      },
+      frame: function (c, x, t) { x.st.cur = x.st.frames[Math.min(x.st.frames.length - 1, Math.floor(frac(t * x.st.reps) * x.st.frames.length))]; },
+      led: function (c, x, t, i, o) {
+        var f = x.st.cur;
+        o[0] = f[3 * i] / 255; o[1] = f[3 * i + 1] / 255; o[2] = f[3 * i + 2] / 255;
+        if (x.p.clear) {
+          var m = Math.max(o[0], o[1], o[2]);
+          if (m > 0.004) { o[0] /= m; o[1] /= m; o[2] /= m; }
+          o[3] = m;
+        } else { o[3] = 1; }
+      } }
+  ];
+  var BY_ID = Object.create(null);
+  TYPES.forEach(function (ty) { BY_ID[ty.id] = ty; });
+  var BLENDS = [{ id: 'normal', name: 'Covers what is underneath' }, { id: 'add', name: 'Adds its light on top' }, { id: 'multiply', name: 'Tints what is underneath' }];
+  var ROOT = typeof self !== 'undefined' ? self : this;
+
+  // Runs another effect's script and keeps its frames (red, green, blue per light, 0..255).
+  function capture(src, name, n) {
+    var real = ROOT.Animation, frames = [], dt = 1 / 12;
+    var keep = function (frame) {
+      if (frames.length >= 4000) { return; }
+      var colors = frame.colors, bytes = new Uint8Array(n * 3), count = Math.min(colors.length, n);
+      for (var i = 0; i < count; i++) {
+        var q = colors[i];
+        if (!q) { continue; }
+        var w = q.white || 0;
+        bytes[3 * i] = clamp(q.r + w) * 255; bytes[3 * i + 1] = clamp(q.g + w) * 255; bytes[3 * i + 2] = clamp(q.b + w) * 255;
+      }
+      frames.push(bytes);
+    };
+    ROOT.Animation = { animationWithFrameInterval: function (d) {
+      if (d > 0) { dt = d; }
+      return { fps: 1 / dt, frameInterval: dt, loopingStyle: 0, addFrame: keep, addFrames: function (list) { for (var k = 0; k < list.length; k++) { keep(list[k]); } } };
+    } };
+    try {
+      if (!src) { throw new Error('its script is missing'); }
+      var made = new Function(src + '\n;return { settings: typeof settings !== "undefined" ? settings : [], createAnimation: createAnimation };')();
+      var profile = String(defaultStrip.ledProfileName || 'rgb').toLowerCase();
+      var used = (Array.isArray(made.settings) ? made.settings : []).filter(function (s) { return !s || !s.space || String(s.space).toLowerCase() === profile; });
+      made.createAnimation(used);
+      if (!frames.length) { throw new Error('it drew nothing'); }
+    } catch (err) {
+      throw new Error('The layer "' + (name || 'One of my effects') + '" could not be drawn: ' + (err && err.message ? err.message : err));
+    } finally { ROOT.Animation = real; }
+    return { frames: frames, dt: dt };
+  }
+
+  // How strongly a layer shows at time t: nothing outside its stretch of the loop, easing in and out at the ends.
+  // A layer that fills the whole loop is simply on, so the loop joins up.
+  function envelope(t, s0, s1, fade) {
+    if (s0 <= 0.0005 && s1 >= 0.9995) { return 1; }
+    if (t < s0 || t > s1) { return 0; }
+    if (fade <= 0) { return 1; }
+    var f = Math.min(fade, (s1 - s0) / 2);
+    return Math.min(smooth(0, 1, (t - s0) / f), smooth(0, 1, (s1 - t) / f));
+  }
+
+  // A new layer of a kind, with that kind's starting colours and settings.
+  function newLayer(id) {
+    var ty = BY_ID[id] || TYPES[0], L = { type: ty.id, start: 0, end: 1, fade: 0.04, opacity: 1, blend: 'normal', colors: {}, p: {} };
+    ty.colors.forEach(function (k) { L.colors[k.key] = k.def; });
+    ty.params.forEach(function (k) { L.p[k.key] = k.def; });
+    return L;
+  }
+
+  // What a wizard effect offers on the mobile view's "Adjust". (Not the loop length: a setting chosen on a phone
+  // is kept when the effect is changed in the wizard, so it would stop the wizard's own length taking effect.)
+  function settings() {
+    return [
+      { paramName: 'speed', title: 'Speed', type: 'slider', defaultValue: 5, minValue: 1, maxValue: 10 },
+      { paramName: 'brightness', title: 'Brightness', type: 'slider', defaultValue: 10, minValue: 1, maxValue: 10 }
+    ];
+  }
+
+  // Draws the composition for the lights it is being run on.
+  function animation(comp, chosen) {
+    var strip = defaultStrip, n = strip.ledCount, fps = strip.maxFrameRate || 12, opts = {};
+    (chosen || []).forEach(function (s) { if (s) { opts[s.paramName] = s.defaultValue; } });
+    var designed = Math.max(1, Math.min(600, Number(comp.seconds) || 12));
+    var speed = opts.speed === undefined ? 5 : Number(opts.speed);
+    var seconds = designed * Math.pow(2, (5 - speed) / 2.5);              // 10 plays it four times as fast, 1 about three times slower
+    var frames = Math.max(2, Math.min(Math.round(seconds * fps), strip.movieCapacity || 100000, 12000));
+    var bright = (opts.brightness === undefined ? 10 : Number(opts.brightness)) / 10;
+    var c = measure(strip, (SHAPE_BY_ID[comp.shape] || SHAPES[0]).lay);
+    c.seconds = designed;
+    var base = rgb(comp.base), stack = [];
+    (comp.layers || []).forEach(function (L, k) {
+      var ty = BY_ID[L.type];
+      if (!ty || L.hidden) { return; }
+      var x = { k: k, L: L, ty: ty, c: {}, p: {}, s0: clamp(Number(L.start) || 0), s1: clamp(L.end === undefined ? 1 : Number(L.end)), fade: clamp(Number(L.fade) || 0),
+        op: clamp(L.opacity === undefined ? 1 : Number(L.opacity)), blend: L.blend || 'normal' };
+      ty.colors.forEach(function (k2) { x.c[k2.key] = rgb((L.colors || {})[k2.key] || k2.def); });
+      ty.params.forEach(function (k2) {
+        var v = (L.p || {})[k2.key];
+        x.p[k2.key] = v === undefined || v === null ? k2.def : k2.kind === 'toggle' ? !!v : Number(v);
+      });
+      if (x.s1 > x.s0 && x.op > 0) { x.st = ty.prep ? ty.prep(c, x) : null; stack.push(x); }
+    });
+    var anim = Animation.animationWithFrameInterval(1 / fps);
+    anim.title = comp.name || 'Effect';
+    var R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), o = [0, 0, 0, 0], i, j, f;
+    for (f = 0; f < frames; f++) {
+      var t = f / frames, frame = Frame.frameWithLedCount(n);
+      for (i = 0; i < n; i++) { R[i] = base[0]; G[i] = base[1]; B[i] = base[2]; }
+      for (j = 0; j < stack.length; j++) {
+        var x = stack[j], e = envelope(t, x.s0, x.s1, x.fade) * x.op;
+        if (e <= 0.002) { continue; }
+        if (x.ty.frame) { x.ty.frame(c, x, t); }
+        for (i = 0; i < n; i++) {
+          o[3] = 0;
+          x.ty.led(c, x, t, i, o);
+          var a = o[3] * e;
+          if (!(a > 0.002)) { continue; }
+          if (a > 1) { a = 1; }
+          if (x.blend === 'add') { R[i] += o[0] * a; G[i] += o[1] * a; B[i] += o[2] * a; }
+          else if (x.blend === 'multiply') { R[i] *= 1 + (o[0] - 1) * a; G[i] *= 1 + (o[1] - 1) * a; B[i] *= 1 + (o[2] - 1) * a; }
+          else { R[i] += (o[0] - R[i]) * a; G[i] += (o[1] - G[i]) * a; B[i] += (o[2] - B[i]) * a; }
+        }
+      }
+      for (i = 0; i < n; i++) { frame.setColorForLedAtIndex(Color.colorWithRedGreenBlue(clamp(R[i] * bright), clamp(G[i] * bright), clamp(B[i] * bright)), i); }
+      anim.addFrame(frame);
+    }
+    anim.loopingStyle = 0;
+    return anim;
+  }
+
+  return { SHAPES: SHAPES, TYPES: TYPES, BLENDS: BLENDS, type: function (id) { return BY_ID[id]; }, shape: function (id) { return SHAPE_BY_ID[id] || SHAPES[0]; },
+    model: model, newLayer: newLayer, settings: settings, animation: animation };
+})();

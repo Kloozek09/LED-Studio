@@ -1,0 +1,1796 @@
+import { TreeViewer } from './viewer.js';
+import { openSetup } from './setup.js';
+import { createWizard, compositionOf } from './wizard.js';
+
+const $ = (s) => document.querySelector(s);
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const k of kids) { node.append(k); }
+  return node;
+}
+
+// If a PIN has been set for LED Studio and this browser has not entered it (or its month is up), the server
+// answers 401: reloading the page brings up the keypad.
+const plainFetch = window.fetch.bind(window);
+window.fetch = async (...args) => {
+  const res = await plainFetch(...args);
+  if (res.status === 401) { location.reload(); }
+  return res;
+};
+
+const NAME_RE = /^[A-Za-z0-9 _\-()']{1,60}$/;
+const RUN_TIMEOUT_MS = 20000;
+
+const state = {
+  layout: null, coords: null, capacity: 0,
+  mine: [],
+  current: null, code: '', original: '',
+  settings: null, settingsSig: '',
+  anim: null, shownFrame: -1, shownAnim: null,
+  playing: true, t: 0, speed: 1,
+  fps: 12, profile: 'rgb',
+  query: '',
+  errorLine: null
+};
+
+let viewer = null;                // made in init(), so a browser without WebGL gets a message instead of a dead page
+let rgb = null;
+let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
+
+// ---------- pages ----------
+// The sidebar switches between the effects page, the Effect Wizard, the tools and settings pages, and the
+// workspace (one effect or tool open).
+
+const ui = { page: 'effects' };
+
+function showPage(page) {
+  ui.page = page;
+  $('#page-effects').hidden = page !== 'effects';
+  $('#page-wizard').hidden = page !== 'wizard';
+  $('#page-tools').hidden = page !== 'tools';
+  $('#page-mobile').hidden = page !== 'mobile';
+  $('#page-sync').hidden = page !== 'sync';
+  $('#page-devices').hidden = page !== 'devices';
+  $('#page-advanced').hidden = page !== 'advanced';
+  if (page === 'advanced') { $('#port-note').textContent = ''; loadPorts(); loadLogging(); }
+  $('#page-protect').hidden = page !== 'protect';
+  if (page === 'protect') { loadProtect(); }
+  if (page === 'mobile') { loadMobile(); }
+  if (page === 'sync' || page === 'devices') { loadScenes(); }
+  if (page === 'wizard') { wizard.shown(); }
+  $('#workspace').hidden = page !== 'work';
+  const cur = state.current;
+  const where = page !== 'work' ? page : !cur || cur.kind !== 'tool' ? 'effects' : cur.id === 'tool:transitions' ? 'transitions' : 'tools';
+  for (const b of document.querySelectorAll('.nav-item[data-nav]')) { b.classList.toggle('on', b.dataset.nav === where); }
+  if (page === 'effects') { renderGallery(); }
+}
+
+// ---------- My effects: a card for each, with a small moving picture of it on the lights ----------
+
+const thumbs = new Map();       // effect name -> { fps, frames, count, xy, bytes, seconds } once drawn, or { error }
+let cards = [], thumbJob = 0, thumbClock = 0;
+
+function renderGallery() {
+  const q = state.query.trim().toLowerCase();
+  const match = (e) => !q || e.name.toLowerCase().includes(q);
+  const inCat = (e) => !cats.filter || (cats.effects[e.name] || []).includes(cats.filter);
+  renderCatRow();
+  const grid = $('#effect-grid'), mine = state.mine.filter((e) => match(e) && inCat(e));
+  grid.textContent = '';
+  cards = [];
+  for (const e of mine) {
+    const canvas = el('canvas', { width: 220, height: 206 });
+    const meta = el('span', { className: 'card-meta', textContent: 'Drawing…' });
+    const card = el('button', { type: 'button', className: 'card' + (state.current && state.current.id === e.id ? ' on' : '') },
+      canvas, el('span', { className: 'card-body' }, el('span', { className: 'card-name' }, el('span', { textContent: e.name })), meta));
+    card.addEventListener('click', () => selectEffect(e));
+    grid.append(card);
+    cards.push({ entry: e, card, canvas, meta, shown: -1 });
+  }
+  $('#nav-count').textContent = state.mine.length || '';
+  $('#effects-sub').textContent = !state.mine.length ? 'Nothing saved yet.'
+    : q || cats.filter ? `${mine.length} of ${state.mine.length} effects${cats.filter ? ' in ' + cats.filter : ''}${q ? ' match "' + state.query.trim() + '"' : ''}.`
+    : `${state.mine.length} effect${state.mine.length === 1 ? '' : 's'} ready to play on your lights.`;
+  const none = $('#effects-empty');
+  none.hidden = mine.length > 0;
+  none.textContent = !state.mine.length ? 'You have no effects yet. Open the Effect Wizard on the left to make your first one.'
+    : cats.filter && !q ? 'Nothing is in this category yet. Open an effect and tick the category on the right.' : 'No effects match.';
+
+  for (const c of cards) { labelCard(c); }
+  drawThumbs(true);
+  fillThumbs();
+}
+const renderList = () => { if (ui.page === 'effects') { renderGallery(); } else { $('#nav-count').textContent = state.mine.length || ''; } };
+
+function labelCard(c) {
+  const t = thumbs.get(c.entry.name);
+  if (!t) { return; }
+  c.card.classList.toggle('bad', !!t.error);
+  const tags = (cats.effects[c.entry.name] || []).join(', ');
+  c.meta.textContent = t.error ? 'Has an error' : `${t.seconds.toFixed(t.seconds < 10 ? 1 : 0)} s loop${tags ? ' · ' + tags : ''}`;
+  if (t.error) { c.meta.title = t.error; }
+}
+
+// Draws the effects that have no picture yet, one after another, so the page stays quick.
+async function fillThumbs() {
+  const job = ++thumbJob;
+  for (const e of state.mine.slice()) {
+    if (job !== thumbJob || !state.coords) { return; }
+    if (thumbs.has(e.name)) { continue; }
+    let t;
+    try {
+      const a = await drawDesign(e);
+      const p = previewOf(Object.assign({ ledCount: state.layout.ledCount }, a));
+      t = { fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, bytes: p.bytes, seconds: a.frameCount / a.fps };
+    } catch (err) { t = { error: err.message }; }
+    thumbs.set(e.name, t);
+    const c = cards.find((x) => x.entry.name === e.name);
+    if (c) { labelCard(c); c.shown = -1; }
+  }
+}
+
+// Paints the cards that are on screen: each light as a small dot, seen from the front.
+function drawThumbs(force) {
+  const now = performance.now();
+  if (!force && now - thumbClock < 70) { return; }
+  thumbClock = now;
+  const view = $('#page-effects .page-body').getBoundingClientRect();
+  for (const c of cards) {
+    const t = thumbs.get(c.entry.name);
+    if (!t || t.error) { continue; }
+    const box = c.card.getBoundingClientRect();
+    if (box.bottom < view.top || box.top > view.bottom) { continue; }
+    const f = Math.floor(now / 1000 * t.fps) % t.frames;
+    if (f === c.shown && !force) { continue; }
+    c.shown = f;
+    paintThumb(c.canvas, t, f);
+  }
+}
+
+// One frame of a small picture: each light as a dot, seen from the front.
+function paintThumb(canvas, t, f) {
+  const ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height, base = f * t.count * 3;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.clearRect(0, 0, W, H);
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i = 0; i < t.count; i++) {
+    const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
+    if (r + g + b < 30) { continue; }
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - 1.3, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - 1.3, 2.6, 2.6);
+  }
+}
+
+// ---------- the Mobile view page: its name and optional PIN ----------
+
+function showMobile(m) {
+  $('#pin-pill').textContent = m.pin ? 'On' : 'Off';
+  $('#pin-pill').classList.toggle('on', m.pin);
+  $('#pin-set').textContent = m.pin ? 'Change PIN' : 'Set PIN';
+  $('#pin-remove').hidden = !m.pin;
+  $('#pin-studio').disabled = !m.pin;
+  $('#pin-studio').checked = m.pinStudio;
+}
+
+async function loadMobile() {
+  $('#mobile-url').value = ports.remote ? pageAt(ports.remote, '/') : location.origin + '/';
+  try { showMobile(await (await fetch('api/mobile')).json()); } catch (err) { /* the cards keep what they showed */ }
+}
+
+async function saveMobile(change, note, done) {
+  note.className = 'note';
+  try {
+    const send = (body) => fetch('api/mobile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    let res = await send(change);
+    if (res.status === 403) {                     // this browser has not entered the PIN: changing it takes the current one
+      const current = (prompt('Enter the current PIN to change it:') || '').trim();
+      if (!current) { note.textContent = ''; return; }
+      res = await send(Object.assign({ current }, change));
+    }
+    if (!res.ok) { throw new Error(await res.text()); }
+    showMobile(await res.json());
+    note.classList.add('good');
+    note.textContent = done;
+  } catch (err) { note.classList.add('bad'); note.textContent = err.message || 'That did not save.'; }
+}
+
+function bindMobile() {
+  $('#mobile-copy').addEventListener('click', async () => {
+    const field = $('#mobile-url');
+    try { await navigator.clipboard.writeText(field.value); } catch (err) { field.select(); document.execCommand('copy'); }
+    $('#mobile-copy').textContent = 'Copied';
+    setTimeout(() => { $('#mobile-copy').textContent = 'Copy'; }, 1500);
+  });
+  $('#pin-new').addEventListener('input', () => { $('#pin-new').value = $('#pin-new').value.replace(/\D/g, '').slice(0, 4); });
+  $('#pin-set').addEventListener('click', async () => {
+    const pin = $('#pin-new').value, note = $('#pin-note');
+    if (!/^\d{4}$/.test(pin)) { note.className = 'note bad'; note.textContent = 'Type four digits.'; $('#pin-new').focus(); return; }
+    await saveMobile({ pin, pinStudio: $('#pin-studio').checked }, note, 'PIN set. Every phone will be asked for it; this browser stays signed in.');
+    $('#pin-new').value = '';
+  });
+  $('#pin-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('#pin-set').click(); } });
+  $('#pin-remove').addEventListener('click', () => saveMobile({ pin: '' }, $('#pin-note'), 'PIN removed. The mobile view is open to everyone on your Wi-Fi again.'));
+  $('#pin-studio').addEventListener('change', () => saveMobile({ pinStudio: $('#pin-studio').checked }, $('#pin-note'),
+    $('#pin-studio').checked ? 'LED Studio now asks for the PIN too.' : 'LED Studio no longer asks for the PIN.'));
+}
+
+// ---------- scenes (named groups of lights) and sync ----------
+
+const scenes = { list: [], current: '' };
+const useScene = (id) => { document.cookie = 'led_studio_scene=' + encodeURIComponent(id) + '; path=/; max-age=31536000; samesite=lax'; };
+
+async function fetchScenes() {
+  try {
+    const got = await (await fetch('api/scenes')).json();
+    scenes.list = got.scenes; scenes.current = got.current;
+  } catch (err) { /* an older server: there is just the one set of lights */ }
+  const pick = $('#scene-pick');
+  pick.hidden = scenes.list.length < 2;
+  pick.textContent = '';
+  for (const s of scenes.list) { pick.add(new Option(s.name, s.id, false, s.id === scenes.current)); }
+  return scenes;
+}
+
+// Sends one change to the scenes (rename, remove, sync), draws the pages again and says how it went.
+async function changeScenes(path, body, done, headers, noteAt) {
+  let ok = true, text = done;
+  try {
+    const res = await fetch(path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}), body: JSON.stringify(body) });
+    if (!res.ok) { throw new Error(await res.text()); }
+  } catch (err) { ok = false; text = err.message || 'That did not save.'; }
+  await loadScenes();
+  const note = $(noteAt || '#sync-note');
+  note.className = 'note ' + (ok ? 'good' : 'bad');
+  note.textContent = text;
+}
+
+async function loadScenes() {
+  await fetchScenes();
+  const here = scenes.list.find((s) => s.id === scenes.current);
+  if (here && state.layout) { $('#lights-count').textContent = here.name; }
+  drawSync();
+  drawDevices();
+}
+
+// The Sync page: every scene gets a sync group, or none. Scenes with the same number play the same thing in step;
+// different numbers are separate groups.
+function drawSync() {
+  const box = $('#scene-list');
+  box.textContent = '';
+  const ready = scenes.list.filter((s) => s.setup);
+  for (const s of scenes.list) {
+    const pick = el('select', { disabled: !s.setup });
+    pick.setAttribute('aria-label', 'Sync group for ' + s.name);
+    pick.append(new Option('None', '0', false, !s.group));
+    for (let g = 1; g <= 9; g++) { pick.append(new Option('Group ' + g, String(g), false, s.group === g)); }
+    const partners = s.with || [];
+    const state = !s.setup ? 'No lights yet. Open it from the Devices page and run the Setup Wizard.'
+      : !s.group ? 'Plays on its own.'
+      : partners.length ? `In step with ${partners.join(' and ')}.`
+      : `Alone in group ${s.group} so far. Put another scene in group ${s.group} to sync them.`;
+    box.append(el('div', { className: 'scene-row' + (s.synced ? ' synced' : '') },
+      el('label', { className: 'tick' }, 'Sync', pick),
+      el('strong', { className: 'scene-title', textContent: s.name }),
+      el('div', { className: 'scene-meta', textContent: (s.setup ? `${s.leds.toLocaleString()} lights · ` : '') + state })));
+    pick.addEventListener('change', () => {
+      const group = Number(pick.value), others = scenes.list.filter((x) => x !== s && x.setup && x.group === group).map((x) => x.name);
+      changeScenes('api/sync', { scene: s.id, group },
+        !group ? `${s.name} now plays on its own.` : others.length ? `${s.name} now plays in step with ${others.join(' and ')}.` : `${s.name} is in group ${group}. Put another scene in group ${group} to sync them.`);
+    });
+  }
+  const note = $('#sync-note');
+  note.className = 'note';
+  note.textContent = ready.length < 2 ? 'Sync needs at least two scenes with lights. Add another from the Devices page.' : '';
+}
+
+// The Devices page: every scene and the devices in it, each with a name of your own. These names are what the
+// Remote shows. Renaming a device changes this server's own files only; nothing is sent to the device.
+function drawDevices() {
+  const box = $('#device-list');
+  box.textContent = '';
+  const nameField = (value, label, onSave) => {
+    const input = el('input', { type: 'text', value, maxLength: 40 });
+    input.setAttribute('aria-label', label);
+    const save = el('button', { type: 'button', textContent: 'Rename', disabled: true });
+    const changed = () => !!input.value.trim() && input.value.trim() !== value;
+    const go = () => { if (changed()) { save.disabled = true; onSave(input.value.trim()); } };
+    input.addEventListener('input', () => { save.disabled = !changed(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { go(); } });
+    save.addEventListener('click', go);
+    return el('div', { className: 'dev-name' }, input, save);
+  };
+  for (const s of scenes.list) {
+    const devices = s.devices || [];
+    const open = el('button', { type: 'button', textContent: s.id === scenes.current ? 'Open now' : 'Open in LED Studio', disabled: s.id === scenes.current });
+    const remove = el('button', { type: 'button', textContent: 'Remove', disabled: scenes.list.length < 2 });
+    open.addEventListener('click', () => { useScene(s.id); location.reload(); });
+    remove.addEventListener('click', async () => {
+      const sure = await confirmDelete(`the scene "${s.name}"`, 'Its lights are not touched, but it disappears from LED Studio and the Remote, with its playlist, timers and favorites.');
+      if (!sure) { return; }
+      await changeScenes('api/scenes', { remove: s.id }, `"${s.name}" was removed.`, withPin(sure), '#device-note');
+      if (s.id === scenes.current && !scenes.list.some((x) => x.id === s.id)) { location.reload(); }
+    });
+    const card = el('div', { className: 'dev-card' },
+      el('div', { className: 'dev-head' },
+        nameField(s.name, 'Name of this scene', (name) => changeScenes('api/scenes', { rename: s.id, name }, `The scene is now called "${name}". The Remote shows the new name within a few seconds.`, null, '#device-note')),
+        el('div', { className: 'scene-acts' }, open, remove)),
+      el('p', { className: 'dev-meta', textContent: s.setup
+        ? `Scene · ${s.leds.toLocaleString()} lights on ${devices.length} device${devices.length === 1 ? '' : 's'}${s.synced ? ' · sync group ' + s.group : ''}`
+        : 'Scene · no lights yet. Open it and run the Setup Wizard.' }));
+    for (const d of devices) {
+      card.append(el('div', { className: 'dev-row' },
+        nameField(d.name, 'Name of this device', (name) => renameDevice(s, d, name)),
+        el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.kind} · ${d.ip}` })));
+    }
+    box.append(card);
+  }
+}
+
+async function renameDevice(scene, device, name) {
+  let ok = true, text = `The device is now called "${name}". The Remote shows the new name within a few seconds.`;
+  try {
+    const res = await fetch('api/device/rename', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': scene.id }, body: JSON.stringify({ ip: device.ip, name }) });
+    if (!res.ok) { throw new Error(await res.text()); }
+    const at = (scene.devices || []).indexOf(device);
+    if (scene.id === scenes.current && state.layout && state.layout.devices[at]) {       // the map on screen carries the names too
+      state.layout.devices[at].name = name;
+      $('#tree-summary').parentElement.title = state.layout.devices.map((d) => `${d.name}: ${d.leds} lights`).join('\n');
+    }
+  } catch (err) { ok = false; text = err.message || 'That did not save.'; }
+  await loadScenes();
+  const note = $('#device-note');
+  note.className = 'note ' + (ok ? 'good' : 'bad');
+  note.textContent = text;
+}
+
+// ---------- the mobile view gets every effect by itself ----------
+// Anything saved in My effects is put on the mobile view of every scene, drawn for that scene's lights, without
+// being asked: when LED Studio opens (for anything missing or edited since), when an effect is saved, and when
+// its settings are changed here. Settings people chose on a phone are kept when a script changes.
+
+const publishing = { busy: false, again: false, force: false, timer: 0 };
+function publishNote(text, kind) {
+  const n = $('#publish-note');
+  n.textContent = text;
+  n.className = kind || '';
+}
+
+// One script drawn for one scene's lights. overrides: the settings to use, or null for the script's own.
+function drawScript(script, layout, overrides) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker('js/effect-worker.js');
+    const giveUp = setTimeout(() => { w.terminate(); reject(new Error('it took too long to draw')); }, RUN_TIMEOUT_MS);
+    w.onmessage = (e) => {
+      clearTimeout(giveUp); w.terminate();
+      const m = e.data;
+      if (m.type === 'error') { reject(new Error(m.message)); }
+      else { resolve({ anim: { fps: m.fps, frameCount: m.frameCount, ledCount: layout.ledCount, data: new Uint8Array(m.data) }, settings: m.settings }); }
+    };
+    w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || 'it could not be drawn')); };
+    w.postMessage({ script, coords: Float64Array.from(layout.coords), maxFrameRate: state.fps,
+      movieCapacity: Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)), profile: state.profile, overrides: overrides || null });
+  });
+}
+
+// Stores one drawn design on a scene's mobile view: its frames, its picture, and its script and settings.
+async function uploadDesign(name, a, layout, script, settings, sceneId) {
+  const to = { 'X-Scene': sceneId };
+  let res = await fetch('api/remote/design?name=' + encodeURIComponent(name) + '&fps=' + a.fps, { method: 'POST', headers: to, body: a.data });
+  if (!res.ok) { throw new Error(await res.text()); }
+  const r = await res.json();
+  const p = previewOf(a, Float64Array.from(layout.coords));
+  let bin = '';
+  for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
+  const sends = [['api/remote/preview?uid=' + encodeURIComponent(r.id), JSON.stringify({ v: 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) })]];
+  if (script) {
+    sends.push(['api/remote/put?kind=script&uid=' + encodeURIComponent(r.id), script], ['api/remote/put?kind=settings&uid=' + encodeURIComponent(r.id), JSON.stringify(settings || [])]);
+  }
+  for (const [path, body] of sends) {
+    res = await fetch(path, { method: 'POST', headers: to, body });
+    if (!res.ok) { throw new Error(await res.text()); }
+  }
+  return r;
+}
+
+const sceneLayout = async (s) => (s.id === scenes.current && state.layout ? state.layout : await (await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } })).json());
+
+// Goes through every scene and puts on its mobile view whatever is missing or was made from an older script.
+// force: redraw everything (the lights' mapping has changed, so every design has to be drawn again).
+async function publishAll(force) {
+  publishing.force = publishing.force || !!force;
+  if (publishing.busy) { publishing.again = true; return; }
+  publishing.busy = true;
+  const all = publishing.force;
+  publishing.force = false;
+  let done = 0;
+  const failed = [];
+  try {
+    await fetchScenes();
+    for (const s of scenes.list.filter((x) => x.setup)) {
+      const to = { 'X-Scene': s.id };
+      const status = await (await fetch('api/remote/status', { headers: to })).json();
+      const todo = status.filter((x) => all || x.state !== 'ok');
+      if (!todo.length) { continue; }
+      const layout = await sceneLayout(s);
+      for (const x of todo) {
+        publishNote(`Putting effects on the mobile view… ${++done}`);
+        try {
+          const script = await (await fetch('my-effects/' + encodeURIComponent(x.name) + '.js?t=' + Date.now())).text();
+          const r = await drawScript(script, layout, x.settings || null);
+          await uploadDesign(x.name, r.anim, layout, script, r.settings, s.id);
+        } catch (err) { failed.push(`${x.name} (${err.message})`); }
+      }
+    }
+    if (failed.length) { publishNote(`${failed.length} effect${failed.length === 1 ? '' : 's'} could not be put on the mobile view: ${failed.slice(0, 2).join('; ')}`, 'bad'); }
+    else if (done) { publishNote('The mobile view is up to date.', 'good'); setTimeout(() => { if (!publishing.busy) { publishNote(''); } }, 6000); }
+  } catch (err) { publishNote('Could not update the mobile view: ' + err.message, 'bad'); }
+  publishing.busy = false;
+  if (publishing.again || publishing.force) { publishing.again = false; publishAll(); }
+}
+
+// The open effect, as it looks now (its script and the settings on screen), put on every scene's mobile view.
+async function publishCurrent() {
+  const cur = state.current;
+  if (!cur || !cur.mine || state.code !== state.original || !state.anim) { return; }
+  if (publishing.busy) { publishSoon(); return; }             // something else is being put there: try again in a moment
+  const name = cur.name, script = state.code, settings = JSON.parse(JSON.stringify(state.settings || [])), shown = state.anim;
+  publishing.busy = true;
+  try {
+    await fetchScenes();
+    for (const s of scenes.list.filter((x) => x.setup)) {
+      const layout = await sceneLayout(s);
+      const a = s.id === scenes.current ? Object.assign({ ledCount: layout.ledCount }, shown) : (await drawScript(script, layout, settings)).anim;
+      await uploadDesign(name, a, layout, script, settings, s.id);
+    }
+    publishNote(`"${name}" updated on the mobile view.`, 'good');
+    setTimeout(() => { if (!publishing.busy) { publishNote(''); } }, 5000);
+  } catch (err) { publishNote(`"${name}" could not be updated on the mobile view: ${err.message}`, 'bad'); }
+  publishing.busy = false;
+  if (publishing.again || publishing.force) { publishing.again = false; publishAll(); }
+}
+function publishSoon() {
+  clearTimeout(publishing.timer);
+  publishing.timer = setTimeout(publishCurrent, 1500);
+}
+
+async function unpublish(name) {
+  await fetchScenes();
+  for (const s of scenes.list) {
+    try { await fetch('api/remote/remove?name=' + encodeURIComponent(name), { method: 'POST', headers: { 'X-Scene': s.id } }); } catch (err) { /* it will simply stay listed there */ }
+  }
+}
+
+// ---------- categories: sorting effects into groups such as "Christmas" or "Halloween" ----------
+
+const cats = { categories: [], effects: {}, filter: '' };
+
+async function loadCats() {
+  try {
+    const got = await (await fetch('api/categories')).json();
+    cats.categories = got.categories || []; cats.effects = got.effects || {};
+  } catch (err) { /* an older server: no categories */ }
+  if (!cats.categories.includes(cats.filter)) { cats.filter = ''; }
+}
+
+async function saveCats(headers) {
+  for (const name of Object.keys(cats.effects)) {
+    cats.effects[name] = cats.effects[name].filter((c) => cats.categories.includes(c));
+    if (!cats.effects[name].length) { delete cats.effects[name]; }
+  }
+  try {
+    const res = await fetch('api/categories', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}), body: JSON.stringify({ categories: cats.categories, effects: cats.effects }) });
+    if (!res.ok) { const why = await res.text(); await loadCats(); return why || 'That did not save.'; }
+    const kept = await res.json().catch(() => null);            // what the server kept is what counts
+    if (kept && Array.isArray(kept.categories)) { cats.categories = kept.categories; cats.effects = kept.effects || {}; }
+  } catch (err) { await loadCats(); return 'The server did not answer, so that was not saved.'; }
+  return '';
+}
+
+// The row of categories above the cards: pick one to show only its effects; add, rename or delete them.
+function renderCatRow() {
+  const row = $('#cat-row');
+  row.textContent = '';
+  const chip = (label, value) => {
+    const b = el('button', { type: 'button', className: 'chip' + (cats.filter === value ? ' on' : ''), textContent: label });
+    b.addEventListener('click', () => { cats.filter = value; renderGallery(); });
+    return b;
+  };
+  row.append(chip('All', ''));
+  for (const c of cats.categories) { row.append(chip(c, c)); }
+  const add = el('button', { type: 'button', className: 'chip plain', textContent: '+ New category' });
+  add.addEventListener('click', async () => {
+    const name = (prompt('Name of the new category (for example Halloween):') || '').trim().slice(0, 24);
+    if (!name) { return; }
+    if (cats.categories.some((c) => c.toLowerCase() === name.toLowerCase())) { alert('There is already a category called "' + name + '".'); return; }
+    cats.categories.push(name);
+    cats.filter = name;
+    await saveCats();
+    renderGallery();
+  });
+  row.append(add);
+  if (cats.filter) {
+    const rename = el('button', { type: 'button', className: 'chip plain', textContent: 'Rename' });
+    rename.addEventListener('click', async () => {
+      const old = cats.filter, name = (prompt('New name for "' + old + '":', old) || '').trim().slice(0, 24);
+      if (!name || name === old) { return; }
+      if (cats.categories.some((c) => c !== old && c.toLowerCase() === name.toLowerCase())) { alert('There is already a category called "' + name + '".'); return; }
+      cats.categories = cats.categories.map((c) => (c === old ? name : c));
+      for (const k of Object.keys(cats.effects)) { cats.effects[k] = cats.effects[k].map((c) => (c === old ? name : c)); }
+      cats.filter = name;
+      await saveCats();
+      renderGallery();
+    });
+    const drop = el('button', { type: 'button', className: 'chip plain', textContent: 'Delete' });
+    drop.addEventListener('click', async () => {
+      const sure = await confirmDelete(`the category "${cats.filter}"`, 'The effects in it are not deleted; they just stop being in this category.');
+      if (!sure) { return; }
+      cats.categories = cats.categories.filter((c) => c !== cats.filter);
+      cats.filter = '';
+      const problem = await saveCats(withPin(sure));
+      renderGallery();
+      if (problem) { alert('Not deleted. ' + problem); }
+    });
+    row.append(el('span', { className: 'chip-gap' }), rename, drop);
+  }
+}
+
+// In the workspace: which categories the open effect is in. Tap to put it in or take it out.
+function renderEffectCats() {
+  const cur = state.current, box = $('#effect-cats');
+  const saved = !!(cur && cur.mine);
+  $('#cats-section').hidden = !saved;
+  box.textContent = '';
+  if (!saved) { return; }
+  const mine = cats.effects[cur.name] || [];
+  for (const c of cats.categories) {
+    const b = el('button', { type: 'button', className: 'chip' + (mine.includes(c) ? ' on' : ''), textContent: c });
+    b.setAttribute('aria-pressed', String(mine.includes(c)));
+    b.addEventListener('click', async () => {
+      const now = cats.effects[cur.name] || [];
+      cats.effects[cur.name] = now.includes(c) ? now.filter((x) => x !== c) : now.concat(c);
+      renderEffectCats();
+      if (await saveCats()) { renderEffectCats(); }           // it did not save: show what is really kept
+    });
+    box.append(b);
+  }
+  if (!cats.categories.length) { box.append(el('p', { className: 'empty-note', textContent: 'No categories yet. Make one on the My effects page.' })); }
+}
+
+// ---------- deleting: always asked twice, and with a PIN if Preset Protection is on ----------
+
+const protect = { on: false };
+async function loadProtect() {
+  try { protect.on = !!(await (await fetch('api/protect')).json()).on; } catch (err) { /* an older server: no protection */ }
+  const pill = $('#protect-pill');
+  pill.textContent = protect.on ? 'On' : 'Off';
+  pill.classList.toggle('on', protect.on);
+  $('#protect-current').hidden = !protect.on;
+  $('#protect-set').textContent = protect.on ? 'Change PIN' : 'Set PIN';
+  $('#protect-remove').hidden = !protect.on;
+}
+
+// Asks "delete this?", then "are you sure?" (with the Preset Protection PIN if one is set).
+// Resolves with { pin } to go ahead, or null if the person backed out.
+function confirmDelete(what, detail) {
+  return new Promise((resolve) => {
+    const title = el('h2', { tabIndex: -1 }), text = el('p'), pin = el('input', { type: 'password', inputMode: 'numeric', maxLength: 4, placeholder: '••••', autocomplete: 'off', hidden: true });
+    pin.setAttribute('aria-label', 'Preset Protection PIN');
+    pin.addEventListener('input', () => { pin.value = pin.value.replace(/\D/g, '').slice(0, 4); });
+    const note = el('p', { className: 'dialog-note' });
+    const cancel = el('button', { type: 'button', textContent: 'Cancel' }), go = el('button', { type: 'button', className: 'danger' });
+    const box = el('div', { className: 'dialog-card' }, title, text, pin, note, el('div', { className: 'dialog-buttons' }, cancel, go));
+    const root = el('div', { className: 'dialog' }, box);
+    root.setAttribute('role', 'alertdialog');
+    root.setAttribute('aria-modal', 'true');
+    const done = (answer) => { root.remove(); document.removeEventListener('keydown', onKey); resolve(answer); };
+    const onKey = (e) => { if (e.key === 'Escape') { done(null); } else if (e.key === 'Enter' && step === 2 && !pin.hidden) { go.click(); } };
+    let step = 1;
+    const show = () => {
+      if (step === 1) {
+        title.textContent = `Delete ${what}?`;
+        text.textContent = detail;
+        go.textContent = 'Delete';
+      } else {
+        title.textContent = 'Are you sure?';
+        text.textContent = `${what[0].toUpperCase() + what.slice(1)} will be deleted. This cannot be undone.` + (protect.on ? ' Preset Protection is on, so the PIN is needed.' : '');
+        pin.hidden = !protect.on;
+        go.textContent = 'Yes, delete it';
+      }
+      (step === 2 && protect.on ? pin : cancel).focus();
+    };
+    cancel.addEventListener('click', () => done(null));
+    root.addEventListener('click', (e) => { if (e.target === root) { done(null); } });
+    go.addEventListener('click', () => {
+      if (step === 1) { step = 2; show(); return; }
+      if (protect.on && !/^\d{4}$/.test(pin.value)) { note.textContent = 'Type the four-digit PIN.'; pin.focus(); return; }
+      done({ pin: protect.on ? pin.value : '' });
+    });
+    document.addEventListener('keydown', onKey);
+    document.body.append(root);
+    loadProtect().then(show);
+  });
+}
+const withPin = (answer) => (answer && answer.pin ? { 'X-Protect-Pin': answer.pin } : {});
+
+function bindProtect() {
+  const note = $('#protect-note');
+  const send = async (body, done) => {
+    note.className = 'note';
+    try {
+      const res = await fetch('api/protect', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) { throw new Error(await res.text()); }
+      note.classList.add('good');
+      note.textContent = done;
+      $('#protect-new').value = ''; $('#protect-current').value = '';
+    } catch (err) { note.classList.add('bad'); note.textContent = err.message || 'That did not save.'; }
+    loadProtect();
+  };
+  for (const field of [$('#protect-new'), $('#protect-current')]) {
+    field.addEventListener('input', () => { field.value = field.value.replace(/\D/g, '').slice(0, 4); });
+  }
+  $('#protect-set').addEventListener('click', () => {
+    if (!/^\d{4}$/.test($('#protect-new').value)) { note.className = 'note bad'; note.textContent = 'Type four digits for the new PIN.'; $('#protect-new').focus(); return; }
+    send({ pin: $('#protect-new').value, current: $('#protect-current').value }, 'Preset Protection is on. The PIN will be asked for before anything is deleted.');
+  });
+  $('#protect-remove').addEventListener('click', () => send({ pin: '', current: $('#protect-current').value }, 'Preset Protection is off.'));
+}
+
+// ---------- the Advanced page: which port each page answers on ----------
+// Both pages normally share one port. A change is made in two steps so nobody is locked out: the server opens
+// the new ports beside the old ones, this page checks it can reach them, and only then tells the server to keep
+// them. If they cannot be reached (a firewall, say) the server closes them again and nothing has changed.
+
+const ports = { remote: 0, studio: 0, fixed: false, default: 8080 };
+const pageAt = (port, path) => `${location.protocol}//${location.hostname}:${port}${path}`;
+
+function showPorts(p) {
+  Object.assign(ports, p);
+  const same = ports.remote === ports.studio;
+  $('#port-remote').value = ports.remote;
+  $('#port-studio').value = ports.studio;
+  $('#port-same').checked = same;
+  $('#port-studio').disabled = same || ports.fixed;
+  for (const id of ['#port-remote', '#port-same', '#port-save', '#port-reset']) { $(id).disabled = ports.fixed; }
+  $('#port-reset').textContent = `Back to ${ports.default}`;
+  $('#port-reset').hidden = same && ports.remote === ports.default;
+  $('#port-fixed').hidden = !ports.fixed;
+  $('#about-remote').textContent = pageAt(ports.remote, '/');
+  $('#about-studio').textContent = pageAt(ports.studio, '/studio/');
+  $('#about-folder').textContent = p.data && p.data !== p.folder ? `${p.folder} (its data: ${p.data})` : p.folder || '';
+  // everything in LED Studio that points at the Remote
+  for (const a of document.querySelectorAll('a.remote-link[href], #mobile-open')) { a.href = pageAt(ports.remote, '/'); }
+  $('#mobile-url').value = pageAt(ports.remote, '/');
+}
+
+async function loadPorts() {
+  try { showPorts(await (await fetch('api/advanced')).json()); } catch (err) { /* an older server: one port, as the address bar shows */ }
+}
+
+// Can this computer reach the server on that port? (The answer itself does not matter, only that one comes.)
+async function reachable(port) {
+  const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 6000);
+  try { await fetch(pageAt(port, '/studio/api/ping?t=' + Date.now()), { mode: 'no-cors', cache: 'no-store', signal: stop.signal }); return true; }
+  catch (err) { return false; }
+  finally { clearTimeout(timer); }
+}
+
+async function savePorts(remote, studio) {
+  const note = $('#port-note');
+  const say = (text, kind) => { note.className = 'note ' + (kind || ''); note.textContent = text; };
+  const send = async (body) => {
+    const res = await fetch('api/advanced', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (!res.ok) { throw new Error(await res.text()); }
+    return await res.json();
+  };
+  if (![remote, studio].every((p) => Number.isInteger(p) && p >= 1024 && p <= 65535)) { say('A port is a whole number from 1024 to 65535.', 'bad'); return; }
+  if (studio !== ports.studio && wizard.dirty() && !confirm('LED Studio will move to a new address, and the unsaved effect in the Effect Wizard will not come with it. Carry on?')) { return; }
+  const was = ports.studio;
+  $('#port-save').disabled = true;
+  say('Trying the new port…');
+  try {
+    const first = await send({ remote, studio });
+    if (first.same) { say('Those are the ports already in use.'); showPorts(first); return; }
+    const fresh = [...new Set([remote, studio])].filter((p) => p !== ports.remote && p !== ports.studio);
+    const reached = (await Promise.all(fresh.map(reachable))).every(Boolean);
+    if (!reached) {
+      await send({ cancel: true });
+      say(`This computer could not reach the server on port ${fresh.join(' or ')} (a firewall on the server may be blocking it). Nothing was changed.`, 'bad');
+      return;
+    }
+    const moved = studio !== was;
+    showPorts(await send({ confirm: true }));
+    say(moved ? 'Saved. Taking you to the new address…' : 'Saved. The Remote is now at ' + pageAt(remote, '/'), 'good');
+    if (moved) { setTimeout(() => { location.href = pageAt(studio, '/studio/'); }, 1200); }
+  } catch (err) { say(err.message || 'That did not save.', 'bad'); }
+  finally { $('#port-save').disabled = ports.fixed; }
+}
+
+// The Problem report card: the log as one file to send to someone, and the switch for writing more into it.
+async function loadLogging() {
+  try {
+    const info = await (await fetch('api/logging')).json();
+    $('#log-detail').checked = !!info.detail;
+    $('#log-folder').textContent = info.working ? `The log itself is kept in ${info.folder}` : 'The server could not open its log file, so the report will only describe the setup.';
+  } catch (err) { /* an older server: no log to offer */ }
+}
+
+function bindLogging() {
+  $('#report-get').addEventListener('click', () => { location.href = 'api/report'; });
+  $('#log-detail').addEventListener('change', async (e) => {
+    const box = e.target;
+    try {
+      const res = await fetch('api/logging', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ detail: box.checked }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+    } catch (err) {
+      box.checked = !box.checked;
+      $('#log-note').textContent = 'That could not be changed: ' + err.message;
+    }
+  });
+}
+
+function bindAdvanced() {
+  bindLogging();
+  const remote = $('#port-remote'), studio = $('#port-studio'), same = $('#port-same');
+  remote.addEventListener('input', () => { if (same.checked) { studio.value = remote.value; } });
+  same.addEventListener('change', () => { studio.disabled = same.checked; if (same.checked) { studio.value = remote.value; } else { studio.focus(); } });
+  $('#port-save').addEventListener('click', () => savePorts(Number(remote.value), Number(same.checked ? remote.value : studio.value)));
+  $('#port-reset').addEventListener('click', () => savePorts(ports.default, ports.default));
+}
+
+// ---------- light or dark ----------
+
+function bindTheme() {
+  const root = document.documentElement;
+  const label = () => { $('#theme-label').textContent = root.dataset.theme === 'light' ? 'Dark mode' : 'Light mode'; };
+  label();
+  $('#theme-toggle').addEventListener('click', () => {
+    root.dataset.theme = root.dataset.theme === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('led-theme-studio', root.dataset.theme); } catch (err) { /* private browsing: lasts until the page closes */ }
+    label();
+  });
+}
+
+// ---------- the Tools page ----------
+
+function renderTools() {
+  const grid = $('#tool-grid');
+  grid.textContent = '';
+  for (const t of TOOLS.filter((x) => x.about)) {
+    const ico = el('span', { className: 'ico' });
+    ico.innerHTML = t.icon;
+    const card = el('button', { type: 'button', className: 'tool-card' }, ico, el('strong', { textContent: t.name }), el('p', { textContent: t.about }), el('span', { className: 'go', textContent: 'Open' }));
+    card.addEventListener('click', () => selectEffect(t));
+    grid.append(card);
+  }
+}
+
+async function loadMine() {
+  const names = await (await fetch('api/my-effects')).json();
+  state.mine = names.map((name) => ({ id: 'my:' + name, name, mine: true, url: 'my-effects/' + encodeURIComponent(name) + '.js' }));
+}
+
+// ---------- tools ----------
+// "Find strand ends": for taking the lights down. Each controller feeds two strands from the middle; this lights
+// the far end of every strand, one colour per controller, so both ends of the same string can be spotted.
+
+const TOOLS = [
+  { id: 'tool:ends', name: 'Find strand ends', kind: 'tool',
+    about: 'Lights the far end of every strand in its own colour, so you can see where each string stops. Handy when the lights come down.',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-9 6 3 9-6s4-5 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>' },
+  { id: 'tool:strays', name: 'Fix stray lights', kind: 'tool',
+    about: 'Finds lights that the 3D mapping put far away from their neighbours and puts them back in line. The original mapping is kept, so it can be undone.',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="17" cy="8" r="1.5"/><circle cx="18.5" cy="18" r="1.5"/><path d="M17.4 16.9 13.2 13"/></svg>' },
+  { id: 'tool:map', name: 'Read 3D map from the lights', kind: 'tool',
+    about: 'Fetches the 3D map again from the lights. Use it after you re-map them in the lights\' own app.',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>' },
+  { id: 'tool:transitions', name: 'Transitions', kind: 'tool' }
+];
+const STRING_COLOURS = [
+  { name: 'red', rgb: [255, 0, 0] }, { name: 'green', rgb: [0, 255, 0] }, { name: 'blue', rgb: [0, 90, 255] },
+  { name: 'yellow', rgb: [255, 190, 0] }, { name: 'pink', rgb: [255, 0, 170] }, { name: 'cyan', rgb: [0, 220, 220] }
+];
+
+// "Transitions": shows how the Remote changes from one design to the next. The same sums as the server
+// (engine.py), run here on two of your own effects so each kind of change can be watched in 3D.
+const TRANSITION_KINDS = [
+  { id: 'fade', name: 'Fade', seconds: 3 }, { id: 'rise', name: 'Rise from the bottom', seconds: 3.6 },
+  { id: 'fall', name: 'Fall from the top', seconds: 3.6 }, { id: 'spin', name: 'Sweep round', seconds: 3.6 },
+  { id: 'spiral', name: 'Spiral', seconds: 3.6 }, { id: 'sparkle', name: 'Sparkle', seconds: 3 }
+];
+const designCache = new Map();
+
+// One of your effects drawn with its own default settings: { fps, frameCount, data } with four bytes per light.
+function renderDesign(entry) {
+  if (designCache.has(entry.id)) { return designCache.get(entry.id); }
+  const job = drawDesign(entry);
+  designCache.set(entry.id, job);
+  job.catch(() => designCache.delete(entry.id));
+  return job;
+}
+
+async function drawDesign(entry) {
+  {
+    const res = await fetch(entry.url);
+    if (!res.ok) { throw new Error('Could not load ' + entry.name + '.'); }
+    const script = await res.text();
+    return await new Promise((resolve, reject) => {
+      const w = new Worker('js/effect-worker.js');
+      const giveUp = setTimeout(() => { w.terminate(); reject(new Error(entry.name + ' took too long to draw.')); }, RUN_TIMEOUT_MS);
+      w.onmessage = (e) => {
+        clearTimeout(giveUp); w.terminate();
+        const m = e.data;
+        if (m.type === 'error') { reject(new Error(entry.name + ': ' + m.message)); }
+        else { resolve({ fps: m.fps, frameCount: m.frameCount, data: new Uint8Array(m.data) }); }
+      };
+      w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || entry.name + ' could not be drawn.')); };
+      w.postMessage({ script, coords: state.coords, maxFrameRate: 12, movieCapacity: state.capacity, profile: 'rgb', overrides: null });
+    });
+  }
+}
+
+// Every light's place in the queue for one kind of change: 0 changes first, 1 last.
+function transitionQueue(kind) {
+  const c = state.coords, n = state.layout.ledCount, q = new Float64Array(n);
+  const xs = [], ys = [], zs = [];
+  for (let i = 0; i < n; i++) { xs.push(c[3 * i]); ys.push(c[3 * i + 1]); zs.push(c[3 * i + 2]); }
+  xs.sort((a, b) => a - b); ys.sort((a, b) => a - b); zs.sort((a, b) => a - b);
+  const cx = xs[n >> 1], cz = zs[n >> 1], lo = ys[Math.floor(n * 0.01)], hi = ys[Math.floor(n * 0.99)];
+  let seed = 2512;
+  for (let i = 0; i < n; i++) {
+    const rise = Math.min(1, Math.max(0, (c[3 * i + 1] - lo) / ((hi - lo) || 1)));
+    const spin = ((Math.atan2(c[3 * i + 2] - cz, c[3 * i] - cx) / (2 * Math.PI)) % 1 + 1) % 1;
+    seed = (seed * 16807) % 2147483647;
+    q[i] = kind === 'rise' ? rise : kind === 'fall' ? 1 - rise : kind === 'spin' ? spin : kind === 'spiral' ? (spin + 2 * rise) % 1 : seed / 2147483647;
+  }
+  return q;
+}
+
+async function runTransitions() {
+  const id = ++runId;
+  state.errorLine = null;
+  renderSettings(false);
+  $('#tool-section').hidden = true;                 // nothing to explain here: the settings above say it all
+  $('#tool-legend').textContent = '';
+  $('#tool-actions').textContent = '';
+  $('#tool-note').textContent = '';
+  const kind = TRANSITION_KINDS[state.settings[0].defaultValue], A = state.mine[state.settings[1].defaultValue], B = state.mine[state.settings[2].defaultValue];
+  if (!A || !B) { setStatus('Save at least two effects of your own to see a change between them.', 'warn'); return; }
+  setStatus(`Drawing ${A.name} and ${B.name}…`);
+  let a, b;
+  try { [a, b] = await Promise.all([renderDesign(A), renderDesign(B)]); }
+  catch (err) { if (id === runId) { setStatus(err.message, 'error'); } return; }
+  if (id !== runId) { return; }
+
+  const n = state.layout.ledCount, fps = 12, hold = 2, frames = Math.round((hold * 2 + kind.seconds) * fps);
+  const queue = kind.id === 'fade' ? null : transitionQueue(kind.id), sparkle = kind.id === 'sparkle';
+  const soft = sparkle ? 0.14 : 0.22, glow = sparkle ? 120 : 45;
+  // the remote blends the values it sends to the lights, which are not what the eye sees: go there and back
+  const toLed = new Float64Array(256), toEye = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) { toLed[v] = Math.pow(v / 255, 2.5) * 255; toEye[v] = Math.round(Math.pow(v / 255, 0.4) * 255); }
+  const data = new Uint8Array(frames * n * 4);
+  for (let f = 0; f < frames; f++) {
+    const t = f / fps, part = (t - hold) / kind.seconds, out = f * n * 4;
+    const fa = (Math.floor(t * a.fps) % a.frameCount) * n * 4, fb = (Math.floor(Math.max(0, t - hold) * b.fps) % b.frameCount) * n * 4;
+    if (part <= 0) { data.set(a.data.subarray(fa, fa + n * 4), out); continue; }
+    if (part >= 1) { data.set(b.data.subarray(fb, fb + n * 4), out); continue; }
+    const fade = part * part * (3 - 2 * part), edge = part * (1 + soft);
+    for (let i = 0; i < n; i++) {
+      let w = fade, flash = 0;
+      if (queue) {
+        w = Math.min(1, Math.max(0, (edge - queue[i]) / soft));
+        flash = w > 0 && w < 1 ? Math.sin(Math.PI * w) * glow : 0;      // a bright edge where the change is happening
+      }
+      for (let k = 0; k < 4; k++) {
+        const o = i * 4 + k, v = toLed[a.data[fa + o]] * (1 - w) + toLed[b.data[fb + o]] * w + (k < 3 ? flash : 0);
+        data[out + o] = toEye[Math.min(255, Math.round(v))];
+      }
+    }
+  }
+  state.anim = { fps, frameCount: frames, ledCount: n, data };
+  $('#scrub').max = frames - 1;
+  setStatus(`${kind.name}: ${A.name} to ${B.name}. The change takes ${kind.seconds} seconds.`);
+}
+
+function toolSettings() {
+  if (state.current && state.current.id === 'tool:transitions') {
+    const names = state.mine.map((e) => e.name), pick = (want, other) => { const at = names.indexOf(want); return at >= 0 ? at : Math.min(other, Math.max(0, names.length - 1)); };
+    return [
+      { paramName: 'kind', title: 'Transition', type: 'select', defaultValue: 1, options: TRANSITION_KINDS.map((k) => k.name) },
+      { paramName: 'from', title: 'From', type: 'select', defaultValue: pick('Candy Cane', 0), options: names },
+      { paramName: 'to', title: 'To', type: 'select', defaultValue: pick('Frozen Aurora', 1), options: names }
+    ];
+  }
+  if (state.current && state.current.id === 'tool:map') { return []; }
+  if (state.current && state.current.id === 'tool:strays') {
+    return [{ paramName: 'far', title: 'How far out counts as stray (cm)', type: 'slider', defaultValue: 30, minValue: 8, maxValue: 100 }];
+  }
+  return [
+    { paramName: 'show', title: 'Show', type: 'select', defaultValue: 0, options: ['Far ends only', 'Far ends, with the controller ends in white', 'Far ends bright, whole string dim'] },
+    { paramName: 'count', title: 'LEDs lit at each end', type: 'slider', defaultValue: 3, minValue: 1, maxValue: 10 },
+    { paramName: 'blink', title: 'Blink', type: 'select', defaultValue: 0, options: ['Steady', 'Blinking'] }
+  ];
+}
+
+// "Fix stray lights": the app's 3D mapping sometimes puts a light far out in space, nowhere near the tree. The
+// lights on a string are 8 cm apart, so a light cannot really be further than that from the next one. This looks
+// along each strand for a light (or a few in a row) that jumps way out and comes back, and puts it back in line
+// between the good lights either side. Lights that are not way out are never moved.
+const LED_SPACING_CM = 8, STRAY_MAX_RUN = 6;
+
+function findStrays(L, coords, cm) {
+  const dist = (i, j) => Math.hypot(coords[3 * i] - coords[3 * j], coords[3 * i + 1] - coords[3 * j + 1], coords[3 * i + 2] - coords[3 * j + 2]);
+  const found = [];
+  for (const [a, n] of L.strings) {
+    if (n < 12) { continue; }
+    const d = [];
+    for (let k = 0; k < n - 1; k++) { d.push(dist(a + k, a + k + 1)); }
+    const u = d.slice().sort((x, y) => x - y)[d.length >> 1];      // the usual step between lights: stands for 8 cm
+    if (!(u > 0)) { continue; }
+    const T = cm / LED_SPACING_CM * u;
+    // Cut the strand wherever two neighbours are impossibly far apart; a short piece cut out of a long strand is stray.
+    const runs = [];
+    let start = 0;
+    for (let k = 0; k < n - 1; k++) { if (d[k] > u + T) { runs.push([start, k]); start = k + 1; } }
+    runs.push([start, n - 1]);
+    if (runs.length === 1) { continue; }
+    runs.forEach(([s, e], ri) => {
+      const len = e - s + 1, prev = runs[ri - 1], next = runs[ri + 1];
+      const longer = (r) => !r || r[1] - r[0] + 1 > len;
+      if (len > STRAY_MAX_RUN || !longer(prev) || !longer(next)) { return; }      // not clear which side is the wrong one
+      const A = prev ? a + prev[1] : -1, B = next ? a + next[0] : -1;
+      // only safe to fix when the good lights either side agree with each other
+      const fixable = !(prev && next) || dist(A, B) <= (B - A) * u + T;
+      for (let i = a + s; i <= a + e; i++) {
+        const out = Math.min(A >= 0 ? dist(i, A) : Infinity, B >= 0 ? dist(i, B) : Infinity) / u * LED_SPACING_CM;
+        let to = null;
+        if (fixable && A >= 0 && B >= 0) {
+          const w = (i - A) / (B - A);
+          to = [0, 1, 2].map((k) => coords[3 * A + k] + (coords[3 * B + k] - coords[3 * A + k]) * w);
+        } else if (fixable) {
+          // at the tip of a strand: carry on the way the good lights were heading
+          const anchor = A >= 0 ? A : B, good = A >= 0 ? prev : next;
+          const steps = Math.max(1, Math.min(3, good[1] - good[0])), back = anchor + (A >= 0 ? -steps : steps), far = Math.abs(i - anchor);
+          to = [0, 1, 2].map((k) => coords[3 * anchor + k] + (coords[3 * anchor + k] - coords[3 * back + k]) / steps * far);
+        }
+        found.push({ led: i, out, to, between: [A, B] });
+      }
+    });
+  }
+  return found;
+}
+
+async function saveLayout(path, body) {
+  const res = await fetch(path, { method: 'POST', headers: body ? { 'Content-Type': 'application/json' } : {}, body });
+  const reply = await res.json().catch(() => ({}));
+  if (!res.ok) { throw new Error(reply.error || 'The studio could not save the mapping.'); }
+  const layout = await (await fetch('data/layout.json?t=' + Date.now())).json();
+  state.layout = layout;
+  state.coords = Float64Array.from(layout.coords);
+  designCache.clear();
+  thumbs.clear();
+  publishAll(true);
+  viewer.setLayout(state.coords, layout.strings);
+  return reply;
+}
+
+async function fixStrays() {
+  const fix = (state.strays || []).filter((s) => s.to);
+  if (!fix.length) { return; }
+  const coords = state.layout.coords.slice();
+  for (const s of fix) { for (let k = 0; k < 3; k++) { coords[3 * s.led + k] = +s.to[k].toFixed(5); } }
+  try {
+    const reply = await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords })));
+    run(true);
+    setStatus(`Moved ${fix.length} light${fix.length === 1 ? '' : 's'} back into line. The mapping it replaced is kept in ${reply.backup}.`);
+  } catch (err) { setStatus(err.message, 'error'); }
+}
+
+async function restoreLayout() {
+  try {
+    await saveLayout('api/layout/restore');
+    run(true);
+    setStatus('The original mapping is back.');
+  } catch (err) { setStatus(err.message, 'error'); }
+}
+
+function runStrays() {
+  ++runId;
+  state.errorLine = null;
+  const L = state.layout, n = L.ledCount, cm = state.settings[0].defaultValue;
+  const strays = state.strays = findStrays(L, state.coords, cm), fixable = strays.filter((s) => s.to).length;
+  // the whole tree dim, the stray lights blinking red so they can be spotted out in space
+  const data = new Uint8Array(n * 4 * 2);
+  for (let i = 0; i < n; i++) { for (const f of [0, 1]) { data.fill(34, (f * n + i) * 4, (f * n + i) * 4 + 3); } }
+  for (const s of strays) { data.set([255, 30, 20, 0], s.led * 4); data.set([90, 0, 0, 0], (n + s.led) * 4); }
+  state.anim = { fps: 2, frameCount: 2, ledCount: n, data };
+  renderSettings(false);
+  $('#scrub').max = 1;
+  $('#tool-title').textContent = strays.length ? 'Lights out of place' : 'No stray lights';
+  const box = $('#tool-legend');
+  box.textContent = '';
+  for (const s of strays) {
+    const dev = L.devices.find((d) => s.led >= d.offset && s.led < d.offset + d.leds);
+    const sw = el('i'); sw.style.background = s.to ? 'rgb(255,30,20)' : 'rgb(120,120,120)';
+    const where = `${dev ? dev.name : 'LED'} light ${s.led - (dev ? dev.offset : 0) + 1}: about ${Math.round(s.out)} cm from the lights next to it`;
+    box.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: where + (s.to ? '' : ' · left alone, its neighbours do not agree on where it belongs') })));
+  }
+  const actions = $('#tool-actions');
+  actions.textContent = '';
+  if (fixable) {
+    const go = el('button', { type: 'button', textContent: `Fix ${fixable} stray light${fixable === 1 ? '' : 's'}` });
+    go.addEventListener('click', fixStrays);
+    actions.append(go);
+  }
+  fetch('api/layout/backup').then((r) => r.json()).then((b) => {
+    if (!b.original || state.current.id !== 'tool:strays' || actions.querySelector('.restore')) { return; }
+    const back = el('button', { type: 'button', className: 'restore', textContent: 'Go back to the original mapping' });
+    back.addEventListener('click', restoreLayout);
+    actions.append(back);
+  }).catch(() => {});
+  $('#tool-note').textContent = '';
+  setStatus(strays.length ? `${strays.length} light${strays.length === 1 ? ' is' : 's are'} more than ${cm} cm out of place. They blink red in the view; zoom out to find them.` : `Every light is within ${cm} cm of where its neighbours say it should be.`);
+}
+
+// "Read 3D map from tree": when the tree is mapped in the Twinkly app, the app stores the result on the controllers.
+// This reads it back from them (a read-only request) so a re-mapped tree can replace the mapping the studio uses.
+// Nothing is saved until "Use this map" is pressed, and saving keeps a backup like every other mapping change.
+let mapRead = null;      // { coords, moved: [led indexes], devices } as last read, until used or dropped
+
+async function readTreeMap() {
+  const go = $('#tool-actions button');
+  if (go) { go.disabled = true; }
+  setStatus('Reading the map from the controllers…');
+  try {
+    const res = await fetch('api/tree/layout?' + TREE_TEST.slice(1));
+    if (!res.ok) { throw new Error(await res.text() || 'The controllers could not be reached.'); }
+    const got = await res.json(), L = state.layout;
+    if (got.ledCount !== L.ledCount || got.coords.length !== L.coords.length) {
+      throw new Error(`The controllers gave a map for ${got.ledCount} lights, but this scene is set up with ${L.ledCount}. Nothing was changed.`);
+    }
+    const moved = [];
+    for (let i = 0; i < L.ledCount; i++) {
+      if ([0, 1, 2].some((k) => Math.abs(got.coords[3 * i + k] - L.coords[3 * i + k]) > 0.0005)) { moved.push(i); }
+    }
+    mapRead = { coords: got.coords, moved, devices: got.devices };
+  } catch (err) {
+    mapRead = null;
+    if (state.current.id === 'tool:map') { runMap(); }
+    setStatus(err.message, 'error');
+    return;
+  }
+  if (state.current.id === 'tool:map') { runMap(); }
+}
+
+async function useTreeMap() {
+  if (!mapRead) { return; }
+  try {
+    const reply = await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords: mapRead.coords })));
+    mapRead = null;
+    run(true);
+    setStatus(`The studio now uses the map from the controllers. The mapping it replaced is kept in ${reply.backup}.`);
+  } catch (err) { setStatus(err.message, 'error'); }
+}
+
+function runMap() {
+  ++runId;
+  state.errorLine = null;
+  const L = state.layout, n = L.ledCount;
+  // the whole tree dim; lights whose place differs in the map just read are lit green
+  const data = new Uint8Array(n * 4 * 2);
+  for (let i = 0; i < n; i++) { for (const f of [0, 1]) { data.fill(34, (f * n + i) * 4, (f * n + i) * 4 + 3); } }
+  for (const i of (mapRead ? mapRead.moved : [])) { for (const f of [0, 1]) { data.set([40, 230, 130, 0], (f * n + i) * 4); } }
+  state.anim = { fps: 2, frameCount: 2, ledCount: n, data };
+  renderSettings(false);
+  $('#scrub').max = 1;
+  $('#tool-title').textContent = 'The map kept on the controllers';
+  const box = $('#tool-legend'), actions = $('#tool-actions');
+  box.textContent = '';
+  actions.textContent = '';
+  if (mapRead) {
+    for (const d of mapRead.devices) {
+      const count = mapRead.moved.filter((i) => i >= d.offset && i < d.offset + d.leds).length;
+      const sw = el('i'); sw.style.background = count ? 'rgb(40,230,130)' : 'rgb(120,120,120)';
+      box.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: `${d.name}: ${d.leds} lights, ${count ? count + ' in a different place' : 'same as now'}${d.source && d.source !== '3d' ? ' · not a 3D map (' + d.source + ')' : ''}` })));
+    }
+    if (mapRead.moved.length) {
+      const use = el('button', { type: 'button', textContent: 'Use this map' });
+      use.addEventListener('click', useTreeMap);
+      actions.append(use);
+    }
+  }
+  const go = el('button', { type: 'button', textContent: mapRead ? 'Read it again' : 'Read the map from the lights' });
+  go.addEventListener('click', readTreeMap);
+  actions.append(go);
+  $('#tool-note').textContent = 'When the lights are mapped in their own app, that app stores the map on the controllers. Reading it only asks each controller for its copy; nothing on the lights changes. Use this after re-mapping them in the app. Using the map replaces the studio\'s mapping, including any stray lights fixed here, and keeps a backup of what it replaced.';
+  if (!mapRead) { setStatus('Press "Read the map from the lights" to compare the controllers\' map with the one the studio is using.'); }
+  else if (mapRead.moved.length) { setStatus(`${mapRead.moved.length} light${mapRead.moved.length === 1 ? ' is' : 's are'} in a different place in the controllers' map. They are lit green in the view. Nothing is saved until you press "Use this map".`); }
+  else { setStatus('The controllers\' map is the same as the one the studio is using. Nothing to change.'); }
+}
+
+function runTool() {
+  $('#tool-section').hidden = false;
+  $('#tool-warn').hidden = state.current.id !== 'tool:strays';
+  if (state.current.id === 'tool:map') { runMap(); return; }
+  if (state.current.id === 'tool:strays') { runStrays(); return; }
+  if (state.current.id === 'tool:transitions') { runTransitions(); return; }
+  $('#tool-title').textContent = 'Which colour is which string';
+  $('#tool-actions').textContent = '';
+  $('#tool-note').textContent = 'Each controller sits in the middle of its string with one strand running each way. The coloured ends are the far tips, furthest from the controller.';
+  ++runId;
+  state.errorLine = null;
+  const L = state.layout, n = L.ledCount;
+  const show = state.settings[0].defaultValue, count = state.settings[1].defaultValue, blink = state.settings[2].defaultValue === 1;
+  const on = new Uint8Array(n * 4), legend = [];
+  const paint = (i, rgb, scale) => { on[i * 4] = rgb[0] * scale; on[i * 4 + 1] = rgb[1] * scale; on[i * 4 + 2] = rgb[2] * scale; };
+  L.devices.forEach((d, di) => {
+    const colour = STRING_COLOURS[di % STRING_COLOURS.length];
+    const strands = L.strings.filter(([first]) => first >= d.offset && first < d.offset + d.leds);
+    if (strands.length < 2) { return; }   // a single-strand piece such as the star topper has no pair of ends to find
+    const ends = [];
+    for (const [first, len] of strands) {
+      if (show === 2) { for (let i = first; i < first + len; i++) { paint(i, colour.rgb, 0.45); } }
+      if (show === 1) { for (let k = 0; k < Math.min(count, len); k++) { paint(first + k, [255, 255, 255], 1); } }
+      for (let k = 0; k < Math.min(count, len); k++) { paint(first + len - 1 - k, colour.rgb, 1); }
+      ends.push(first + len - 1 - d.offset + 1);   // counted from 1 on that controller, as people count
+    }
+    legend.push({ colour, name: d.name, strands: strands.length, ends, leds: d.leds });
+  });
+  // Two frames a second: either the same picture twice, or on then off.
+  const data = new Uint8Array(n * 4 * 2);
+  data.set(on, 0);
+  if (!blink) { data.set(on, n * 4); }
+  state.anim = { fps: 2, frameCount: 2, ledCount: n, data };
+  renderSettings(false);
+  $('#scrub').max = 1;
+  const box = $('#tool-legend');
+  box.textContent = '';
+  for (const row of legend) {
+    const sw = el('i'); sw.style.background = `rgb(${row.colour.rgb.join(',')})`;
+    const where = row.strands === 1 ? `one strand, end at LED ${row.ends[0]}` : `${row.strands} strands, ends at LEDs ${row.ends.join(' and ')}`;
+    box.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: `${row.name}: ${row.colour.name} · ${where}` })));
+  }
+  setStatus(`Lights the last ${count} LED${count === 1 ? '' : 's'} of every strand, one colour per controller.\nPress "Preview on lights" to see it there.`);
+}
+
+async function selectEffect(entry) {
+  if (state.code !== state.original && !confirm('Discard your unsaved edits to "' + state.current.name + '"?')) { return; }
+  const isTool = entry.kind === 'tool';
+  let code = '';
+  if (!isTool) {
+    const res = await fetch(entry.url + '?t=' + Date.now());
+    if (!res.ok) { setStatus('Could not load ' + entry.name, 'error'); return; }
+    code = await res.text();
+    // An effect made in the Effect Wizard opens there, as layers, not here as a script.
+    const comp = compositionOf(code);
+    if (comp) {
+      const open = wizard.current();
+      if (wizard.dirty() && !(open && open.name === entry.name) && !confirm('Open "' + entry.name + '"? The effect in the Effect Wizard has changes that are not saved.')) { return; }
+      if (!(open && open.name === entry.name)) { wizard.open(entry, comp); }
+      showPage('wizard');
+      return;
+    }
+  }
+  document.body.classList.toggle('tool-effect', isTool);
+  state.current = entry;
+  state.code = state.original = code;
+  state.settings = isTool ? toolSettings() : null;
+  $('#code').value = code;
+  $('#code').scrollTop = 0;
+  $('#effect-name').textContent = entry.name;
+  $('#save-name').value = entry.name;
+  $('#delete').hidden = !entry.mine;
+  $('#save-status').textContent = '';
+  updateDirty();
+  renderEffectCats();
+  $('#work-back-label').textContent = isTool && entry.id !== 'tool:transitions' ? 'Tools' : 'My effects';
+  $('#work-back').hidden = entry.id === 'tool:transitions';
+  showPage('work');
+  // A saved effect opens with the settings it has on the mobile view (which may have been chosen on a phone),
+  // so what is shown here is what plays there.
+  let published = null;
+  if (entry.mine) {
+    try {
+      const status = await (await fetch('api/remote/status')).json();
+      published = (status.find((x) => x.name === entry.name) || {}).settings || null;
+    } catch (err) { /* open with the script's own settings */ }
+    if (state.current !== entry) { return; }
+  }
+  if (Array.isArray(published) && published.length) { state.settings = published; state.quiet = true; run(true); }
+  else { run(false); }
+}
+
+// ---------- running an effect ----------
+
+function setStatus(text, kind) {
+  const s = $('#status');
+  s.textContent = text;
+  s.className = kind || '';
+}
+
+function run(keepSettings) {
+  clearTimeout(rerunTimer);
+  clearTimeout(runTimer);
+  if (worker) { worker.terminate(); worker = null; }
+  if (state.current && state.current.kind === 'tool') { runTool(); return; }
+  const id = ++runId;
+  worker = new Worker('js/effect-worker.js');
+  setStatus('Running…');
+  runTimer = setTimeout(() => {
+    if (id !== runId) { return; }
+    worker.terminate(); worker = null;
+    state.errorLine = null;
+    setStatus('Stopped: the script ran for more than ' + RUN_TIMEOUT_MS / 1000 + ' seconds (endless loop?).', 'error');
+  }, RUN_TIMEOUT_MS);
+  worker.onmessage = (e) => {
+    if (id !== runId) { return; }
+    clearTimeout(runTimer);
+    const m = e.data;
+    if (m.type === 'error') {
+      state.errorLine = m.line;
+      setStatus((m.line ? 'Line ' + m.line + ': ' : '') + m.message, 'error');
+      return;
+    }
+    state.errorLine = null;
+    state.anim = { fps: m.fps, frameCount: m.frameCount, ledCount: m.ledCount, data: new Uint8Array(m.data) };
+    // Keep the settings the controls on screen are wired to. Swapping in the copy that came back from the
+    // runner left the sliders changing an old copy, so only the first change ever took effect.
+    const shape = (list) => JSON.stringify((list || []).map((s) => [s.paramName, s.type, s.minValue, s.maxValue, (s.options || []).length]));
+    if (!keepSettings || !state.settings || shape(m.settings) !== shape(state.settings)) { state.settings = m.settings; }
+    renderSettings(false);
+    const a = state.anim;
+    $('#scrub').max = a.frameCount - 1;
+    const secs = a.frameCount / a.fps;
+    const base = `${secs.toFixed(1)} s loop · ${a.frameCount} frames · ${+a.fps.toFixed(2)} fps`;
+    setStatus(base);
+    if (keepSettings && !state.quiet) { publishSoon(); }      // not when the effect has only just been opened
+    state.quiet = false;
+    if (m.logs.length) { console.log('[effect log]\n' + m.logs.join('\n')); }
+  };
+  worker.onerror = (e) => {
+    if (id !== runId) { return; }
+    clearTimeout(runTimer);
+    state.errorLine = null;
+    setStatus(e.message || 'The effect runner failed to start.', 'error');
+  };
+  worker.postMessage({
+    script: state.code, coords: state.coords, maxFrameRate: state.fps, movieCapacity: state.capacity,
+    profile: state.profile, overrides: keepSettings ? state.settings : null
+  });
+}
+
+function rerunSoon() {
+  clearTimeout(rerunTimer);
+  rerunTimer = setTimeout(() => run(true), 120);
+}
+
+// ---------- settings ----------
+
+function parseHex(h) {
+  const m = /^(0x|#)?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(h).trim());
+  if (!m) { return null; }
+  const v = parseInt(m[2], 16), w = m[3] ? parseInt(m[3], 16) : 0;
+  return { prefix: m[1] || '', rgb: m[2], ww: m[3] || '', r: v >> 16, g: (v >> 8) & 255, b: v & 255, w };
+}
+function cssOf(h) {
+  const p = parseHex(h);
+  if (!p) { return '#000'; }
+  return `rgb(${Math.min(255, p.r + p.w)}, ${Math.min(255, p.g + p.w)}, ${Math.min(255, p.b + p.w)})`;
+}
+
+function renderSettings(force) {
+  const list = state.settings || [];
+  const sig = (state.current ? state.current.id : '') + JSON.stringify(list.map((s) => [s.paramName, s.type, s.minValue, s.maxValue, (s.options || []).length]));
+  if (!force && sig === state.settingsSig) { return; }
+  state.settingsSig = sig;
+  const box = $('#settings');
+  box.textContent = '';
+  if (!list.length) { box.append(el('p', { className: 'empty', textContent: 'This effect has no settings.' })); return; }
+
+  list.forEach((s, i) => {
+    const title = s.title || s.paramName || 'Setting ' + (i + 1);
+    const wrap = el('div', { className: 'setting' });
+    if (s.type === 'slider') {
+      const whole = [s.minValue, s.maxValue, s.defaultValue].every(Number.isInteger);
+      const out = el('output', { textContent: s.defaultValue });
+      const input = el('input', { type: 'range', min: s.minValue, max: s.maxValue, step: whole ? 1 : 0.01, value: s.defaultValue });
+      input.setAttribute('aria-label', title);
+      input.addEventListener('input', () => {
+        s.defaultValue = Number(input.value);
+        out.textContent = input.value;
+        rerunSoon();
+      });
+      wrap.append(el('div', { className: 'setting-head' }, el('span', { textContent: title }), out), input);
+    } else if (s.type === 'select') {
+      const sel = el('select');
+      sel.setAttribute('aria-label', title);
+      s.options.forEach((label, oi) => sel.append(el('option', { value: oi, textContent: label, selected: oi === s.defaultValue })));
+      sel.addEventListener('change', () => { s.defaultValue = Number(sel.value); rerunSoon(); });
+      wrap.append(el('div', { className: 'setting-head' }, el('span', { textContent: title }), sel));
+    } else if (s.type === 'color-well' && Array.isArray(s.options)) {
+      wrap.append(el('div', { className: 'setting-head' }, el('span', { textContent: title })));
+      const row = el('div', { className: 'palettes' });
+      s.options.forEach((pal, pi) => {
+        const colors = Array.isArray(pal) ? pal : [pal];
+        const b = el('button', { type: 'button', className: 'palette' + (pi === s.defaultValue ? ' on' : ''), title: 'Palette ' + (pi + 1) });
+        colors.forEach((c) => { const sw = el('i'); sw.style.background = cssOf(c); b.append(sw); });
+        b.addEventListener('click', () => { s.defaultValue = pi; renderSettings(true); rerunSoon(); });
+        row.append(b);
+      });
+      wrap.append(row);
+      const chosen = s.options[s.defaultValue];
+      if (Array.isArray(chosen)) {
+        const edit = el('div', { className: 'palette-edit' }, el('span', { textContent: 'Edit:' }));
+        chosen.forEach((c, ci) => {
+          const p = parseHex(c);
+          if (!p) { return; }
+          const input = el('input', { type: 'color', value: '#' + p.rgb.toLowerCase() });
+          input.setAttribute('aria-label', title + ' colour ' + (ci + 1));
+          input.addEventListener('input', () => {
+            chosen[ci] = p.prefix + input.value.slice(1).toUpperCase() + p.ww;
+            const sw = row.children[s.defaultValue].children[ci];
+            if (sw) { sw.style.background = cssOf(chosen[ci]); }
+            rerunSoon();
+          });
+          edit.append(input);
+        });
+        wrap.append(edit);
+      }
+    } else {
+      wrap.append(el('div', { className: 'setting-head' }, el('span', { textContent: title }),
+        el('output', { textContent: String(s.type) + ' (not editable here)' })));
+    }
+    box.append(wrap);
+  });
+}
+
+// ---------- the real tree ----------
+// "Preview" streams frames live and stores nothing. Nothing here can store an effect on the controllers.
+// (The old ?test=1 switch is ignored by the server now: which controllers it talks to is set in its config file.)
+
+const TREE_TEST = '';
+const tree = { previewing: false, beatTimer: 0, sendTimer: 0, sentAnim: null, busy: false };
+
+// What is on screen now, drawn for the real lights: the open effect, or the one in the Effect Wizard.
+const treeAnim = () => (ui.page === 'wizard' ? wizard.liveAnim() : state.anim);
+
+function setTreeStatus(text, kind) {
+  for (const s of [$('#tree-status'), $('#wz-tree-status')]) {
+    s.textContent = text;
+    s.className = kind || '';
+  }
+}
+function treeButtons(on) {
+  for (const [id, off] of [['#tree-preview', 'Preview on lights'], ['#wz-tree', 'Preview on lights']]) {
+    $(id).textContent = on ? 'Stop preview' : off;
+    $(id).classList.toggle('on', on);
+  }
+  $('#tree-link').classList.toggle('live', on);
+}
+
+async function treeCall(path, body) {
+  const res = await fetch('api/tree/' + path + (path.includes('?') ? TREE_TEST : TREE_TEST.replace('&', '?')), { method: 'POST', body });
+  const text = await res.text();
+  if (!res.ok) { throw new Error(text || 'The lights did not answer.'); }
+  return text ? JSON.parse(text) : {};
+}
+
+async function sendPreview() {
+  const a = treeAnim();
+  if (!a || !tree.previewing) { return; }
+  tree.sentAnim = a;
+  try {
+    const r = await treeCall('preview?fps=' + a.fps, a.data);
+    if (tree.previewing) { setTreeStatus(`Playing live on ${r.controllers} controller${r.controllers === 1 ? '' : 's'}. Nothing is being stored.\nChanges you make here show on the lights.`, 'good'); }
+  } catch (err) {
+    stopTreePreview(false);
+    setTreeStatus('Could not start the preview: ' + err.message, 'error');
+  }
+}
+
+async function startTreePreview() {
+  if (!treeAnim() || tree.busy) { return; }
+  tree.previewing = true;
+  treeButtons(true);
+  setTreeStatus('Connecting to the lights…');
+  clearInterval(tree.beatTimer);
+  // The server stops the stream by itself if these check-ins stop (page closed, PC asleep).
+  tree.beatTimer = setInterval(async () => {
+    try {
+      const b = await treeCall('beat');
+      if (tree.previewing && !b.running && tree.sentAnim) {
+        stopTreePreview(false);
+        setTreeStatus(b.error ? 'Preview stopped: ' + b.error : 'Preview ended; the lights are back on what they were playing.', b.error ? 'error' : '');
+      }
+    } catch (err) { /* the next check-in will try again */ }
+  }, 3000);
+  await sendPreview();
+}
+
+async function stopTreePreview(tellLights) {
+  tree.previewing = false; tree.sentAnim = null;
+  clearInterval(tree.beatTimer); clearTimeout(tree.sendTimer);
+  treeButtons(false);
+  if (tellLights === false) { return; }
+  setTreeStatus('Stopping…');
+  try {
+    const r = await treeCall('stop');
+    setTreeStatus(r.error ? 'Stopped, but: ' + r.error : 'Preview stopped; the lights are back on what they were playing.', r.error ? 'error' : '');
+  } catch (err) { setTreeStatus('Could not confirm the stop: ' + err.message, 'error'); }
+}
+
+// Called whenever a new animation has been generated: keep the tree in step while previewing.
+function treeFollow() {
+  const a = treeAnim();
+  if (!tree.previewing || !a || tree.sentAnim === a) { return; }
+  clearTimeout(tree.sendTimer);
+  tree.sendTimer = setTimeout(sendPreview, 350);
+}
+
+// A small moving picture of an effect: a few hundred LEDs seen from the front. Used for the cards on the
+// My effects page, the Effect Wizard's starting points and the mobile view.
+function previewOf(a, coords) {
+  const c = coords || state.coords, n = a.ledCount;
+  let minY = Infinity, maxY = -Infinity;
+  for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); }
+  // Leave out the few LEDs mapped far outside the tree, then thin the rest to about 600.
+  const keep = [];
+  for (let i = 0; i < n; i++) { if (Math.abs(c[3 * i]) <= 1.15 && Math.abs(c[3 * i + 2]) <= 1.15) { keep.push(i); } }
+  const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
+  const stepFrame = Math.max(1, Math.ceil(a.frameCount / 120)), frames = Math.ceil(a.frameCount / stepFrame);
+  const xy = [];
+  for (const i of leds) { xy.push(+c[3 * i].toFixed(3), +((c[3 * i + 1] - minY) / (maxY - minY || 1)).toFixed(3)); }
+  // Seen from the front, branches hide most of the far side of a real tree, so those LEDs are dimmed here too.
+  const xsAll = [], zsAll = [];
+  for (let i = 0; i < n; i++) { xsAll.push(c[3 * i]); zsAll.push(c[3 * i + 2]); }
+  xsAll.sort((p, q) => p - q); zsAll.sort((p, q) => p - q);
+  const tx = xsAll[n >> 1], tz = zsAll[n >> 1];
+  const seen = leds.map((i) => {
+    const dx = c[3 * i] - tx, dz = c[3 * i + 2] - tz, away = Math.hypot(dx, dz);
+    if (away < 0.15) { return 1; }
+    const facing = -dz / away, s = Math.max(0, Math.min(1, (facing + 0.45) / 0.8));
+    const dim = 0.12 + 0.88 * s * s * (3 - 2 * s), edge = Math.max(0, Math.min(1, (away - 0.15) / 0.25));
+    return 1 + (dim - 1) * edge;
+  });
+  const rgbBytes = new Uint8Array(frames * leds.length * 3);
+  for (let f = 0, o = 0; f < frames; f++) {
+    const base = f * stepFrame * n * 4;
+    for (let q = 0; q < leds.length; q++) {
+      const s = base + leds[q] * 4, w = a.data[s + 3], vis = seen[q];
+      rgbBytes[o++] = Math.min(255, a.data[s] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 1] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 2] + w) * vis;
+    }
+  }
+  return { fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes: rgbBytes };
+}
+
+// ---------- playback ----------
+
+function showFrame(f) {
+  const a = state.anim, n = a.ledCount, d = a.data, base = f * n * 4;
+  for (let i = 0, o = base, p = 0; i < n; i++, o += 4, p += 3) {
+    const w = d[o + 3];
+    rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + w); rgb[p + 2] = Math.min(255, d[o + 2] + w);
+  }
+  viewer.setColors(rgb);
+  state.shownFrame = f; state.shownAnim = a;
+  $('#scrub').value = f;
+  $('#frame-label').textContent = `${f + 1} / ${a.frameCount} · ${(f / a.fps).toFixed(1)} s`;
+}
+
+let last = performance.now();
+function tick(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  const a = state.anim;
+  if (a) {
+    const dur = a.frameCount / a.fps;
+    if (state.playing) { state.t += dt * state.speed; }
+    if (state.t >= dur) { state.t %= dur; }
+    const f = Math.min(a.frameCount - 1, Math.floor(state.t * a.fps + 1e-6));
+    if (a !== state.shownAnim) { treeFollow(); }
+    if (f !== state.shownFrame || a !== state.shownAnim) { showFrame(f); }
+  }
+  if (ui.page === 'work') { viewer.render(dt); }
+  else if (ui.page === 'effects') { drawThumbs(false); }
+  else if (ui.page === 'wizard') { wizard.tick(dt); }
+  requestAnimationFrame(tick);
+}
+
+function setPlaying(on) {
+  state.playing = on;
+  $('#play').textContent = on ? 'Pause' : 'Play';
+}
+
+// ---------- editor ----------
+
+function updateDirty() {
+  $('#dirty').hidden = state.code === state.original;
+}
+
+function jumpToLine(line) {
+  const ta = $('#code'), lines = ta.value.split('\n');
+  if (!line || line > lines.length) { return; }
+  let start = 0;
+  for (let i = 0; i < line - 1; i++) { start += lines[i].length + 1; }
+  ta.focus();
+  ta.setSelectionRange(start, start + lines[line - 1].length);
+  ta.scrollTop = Math.max(0, (line - 6) * 18);
+}
+
+async function save() {
+  const name = $('#save-name').value.trim();
+  const note = $('#save-status');
+  note.className = '';
+  if (!NAME_RE.test(name)) {
+    note.className = 'error';
+    note.textContent = 'Give it a name using letters, numbers, spaces, - _ ( ).';
+    $('#save-name').focus();
+    return;
+  }
+  // Names differing only in capitals are one effect (they share one design on the Remote), so save over the one that is there.
+  const hit = state.mine.find((e) => e.name.toLowerCase() === name.toLowerCase());
+  const same = !!hit && state.current.mine && state.current.name === hit.name;
+  if (hit && !same && !confirm('Replace your existing effect "' + hit.name + '"?')) { return; }
+  const res = await fetch('api/my-effects/' + encodeURIComponent(hit ? hit.name : name), { method: 'PUT', body: state.code });
+  if (!res.ok) { note.className = 'error'; note.textContent = 'Could not save: ' + (await res.text()); return; }
+  const before = state.current.mine ? state.current.name : null;
+  await loadMine();
+  state.original = state.code;
+  state.current = state.mine.find((e) => e.name.toLowerCase() === name.toLowerCase()) || state.current;
+  $('#effect-name').textContent = state.current.name;
+  $('#delete').hidden = false;
+  state.settingsSig = '';
+  renderSettings(false);
+  updateDirty();
+  thumbs.delete(state.current.name);
+  designCache.delete(state.current.id);
+  if (before && before !== state.current.name && cats.effects[before] && !cats.effects[state.current.name]) {
+    cats.effects[state.current.name] = cats.effects[before].slice();        // a copy starts in the same categories
+    saveCats();
+  }
+  renderEffectCats();
+  renderList();
+  note.textContent = 'Saved to My effects as "' + state.current.name + '". It is on the mobile view too.';
+  run(true);
+}
+
+async function remove() {
+  const cur = state.current;
+  if (!cur || !cur.mine) { return; }
+  const sure = await confirmDelete(`the effect "${cur.name}"`, 'It is removed from My effects and from the mobile view of every scene.');
+  if (!sure) { return; }
+  const res = await fetch('api/my-effects/' + encodeURIComponent(cur.name), { method: 'DELETE', headers: withPin(sure) });
+  if (!res.ok) { $('#save-status').className = 'error'; $('#save-status').textContent = 'Not deleted. ' + ((await res.text()) || ''); return; }
+  await loadMine();
+  state.original = state.code;
+  thumbs.delete(cur.name);
+  designCache.delete(cur.id);
+  if (cats.effects[cur.name]) { delete cats.effects[cur.name]; saveCats(); }
+  unpublish(cur.name);
+  state.current = null;
+  showPage('effects');
+}
+
+// ---------- the Effect Wizard ----------
+// Its own module (wizard.js); these are the parts of LED Studio it needs.
+
+const wizard = createWizard({
+  $, el, NAME_RE, cats, confirmDelete, withPin, previewOf, paintThumb,
+  layout: () => state.layout, coords: () => state.coords, capacity: () => state.capacity, fps: () => state.fps,
+  mine: () => state.mine, viewOpts: () => viewer.opts, showing: () => ui.page === 'wizard',
+  setCats(name, list) {
+    if (list.length) { cats.effects[name] = list.slice(); } else { delete cats.effects[name]; }
+    saveCats();
+  },
+  // An effect was saved from the wizard: list it, draw its card again and put it on the mobile view.
+  async saved(name, list) {
+    await loadMine();
+    const entry = state.mine.find((e) => e.name.toLowerCase() === name.toLowerCase());
+    thumbs.delete(entry.name);
+    designCache.delete(entry.id);
+    if (list.length) { cats.effects[entry.name] = list.slice(); } else { delete cats.effects[entry.name]; }
+    saveCats();
+    renderList();
+    publishAll();
+    return entry;
+  },
+  async removed(name) {
+    await loadMine();
+    thumbs.delete(name);
+    if (cats.effects[name]) { delete cats.effects[name]; saveCats(); }
+    unpublish(name);
+    showPage('effects');
+  },
+  treeOn: () => tree.previewing, treeStart: () => startTreePreview(), treeStop: () => stopTreePreview(), treeFollow: () => treeFollow()
+});
+
+// ---------- wiring ----------
+
+function bindUi() {
+  $('#search').addEventListener('input', (e) => { state.query = e.target.value; renderList(); });
+  for (const b of document.querySelectorAll('.nav-item[data-nav]')) {
+    b.addEventListener('click', () => {
+      if (b.dataset.nav === 'transitions') { selectEffect(TOOLS.find((t) => t.id === 'tool:transitions')); }
+      else { showPage(b.dataset.nav); }
+    });
+  }
+  $('#work-back').addEventListener('click', () => showPage(state.current && state.current.kind === 'tool' ? 'tools' : 'effects'));
+  const step = (by) => {
+    const at = state.mine.findIndex((e) => state.current && e.id === state.current.id);
+    if (state.mine.length) { selectEffect(state.mine[(Math.max(0, at) + by + state.mine.length) % state.mine.length]); }
+  };
+  $('#work-prev').addEventListener('click', () => step(-1));
+  $('#work-next').addEventListener('click', () => step(1));
+  renderTools();
+  bindMobile();
+  bindProtect();
+  bindAdvanced();
+  $('#device-add').addEventListener('click', () => $('#setup-open').click());
+
+  $('#play').addEventListener('click', () => setPlaying(!state.playing));
+  $('#scrub').addEventListener('input', (e) => {
+    if (!state.anim) { return; }
+    setPlaying(false);
+    state.t = Number(e.target.value) / state.anim.fps;
+  });
+  $('#speed').addEventListener('change', (e) => { state.speed = Number(e.target.value); });
+
+  const code = $('#code');
+  code.addEventListener('input', () => { state.code = code.value; updateDirty(); });
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(true); }
+    else if (e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end');
+      state.code = code.value; updateDirty();
+    }
+  });
+  $('#run').addEventListener('click', () => run(true));
+  $('#revert').addEventListener('click', () => {
+    if (state.code === state.original) { return; }
+    state.code = state.original; code.value = state.code; updateDirty(); run(true);
+  });
+  $('#save').addEventListener('click', save);
+  $('#delete').addEventListener('click', remove);
+  $('#status').addEventListener('click', () => jumpToLine(state.errorLine));
+  $('#tree-preview').addEventListener('click', () => (tree.previewing ? stopTreePreview() : startTreePreview()));
+  window.addEventListener('pagehide', () => { if (tree.previewing) { navigator.sendBeacon('api/tree/stop' + TREE_TEST.replace('&', '?')); } });
+  if (TREE_TEST) { setTreeStatus('Test mode: sending to the pretend controller on this PC, not the real lights.'); }
+  $('#gen-fps').addEventListener('change', (e) => {
+    const v = Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 12)));
+    e.target.value = v; state.fps = v; run(true);
+  });
+  $('#gen-profile').addEventListener('change', (e) => { state.profile = e.target.value; run(false); });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== ' ' || /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(document.activeElement.tagName)) { return; }
+    e.preventDefault();
+    if (ui.page === 'wizard') { wizard.togglePlay(); } else { setPlaying(!state.playing); }
+  });
+  window.addEventListener('beforeunload', (e) => { if (state.code !== state.original) { e.preventDefault(); } });
+
+  // View options, remembered between visits. (Auto-rotate is one of them; its tick box sits in the play bar.)
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}'); } catch (err) { saved = {}; }
+  for (const input of document.querySelectorAll('#view-options [data-opt], #transport [data-opt]')) {
+    const key = input.dataset.opt, isCheck = input.type === 'checkbox';
+    if (key in saved && typeof saved[key] === typeof viewer.opts[key]) { viewer.setOption(key, saved[key]); }
+    if (isCheck) { input.checked = viewer.opts[key]; } else { input.value = viewer.opts[key]; }
+    input.addEventListener('input', () => {
+      viewer.setOption(key, isCheck ? input.checked : Number(input.value));
+      localStorage.setItem('twinkly-studio-view', JSON.stringify(viewer.opts));
+    });
+  }
+
+  // Hover an LED to see which one it is.
+  const canvas = $('#view'), tip = $('#tooltip');
+  canvas.addEventListener('pointermove', (e) => {
+    if (viewer.dragging) { tip.hidden = true; return; }
+    const r = canvas.getBoundingClientRect();
+    const i = viewer.pick(e.clientX - r.left, e.clientY - r.top);
+    if (i < 0) { tip.hidden = true; return; }
+    const dev = state.layout.devices.find((d) => i >= d.offset && i < d.offset + d.leds);
+    const c = state.coords;
+    tip.textContent = '';
+    tip.append(el('b', { textContent: 'LED ' + i }),
+      el('span', { textContent: ` · ${dev.name} #${i - dev.offset} · x ${c[3 * i].toFixed(2)}  y ${c[3 * i + 1].toFixed(2)}  z ${c[3 * i + 2].toFixed(2)}` }));
+    tip.hidden = false;
+    const x = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 8);
+    tip.style.left = Math.max(8, x) + 'px';
+    tip.style.top = (e.clientY - r.top + 16) + 'px';
+  });
+  canvas.addEventListener('pointerleave', () => { tip.hidden = true; });
+}
+
+async function init() {
+  viewer = new TreeViewer($('#view'));
+  // The first time, nothing is set up: the wizard finds the lights and reads their map, then the page reloads.
+  let setup = null;
+  try { setup = await (await fetch('api/setup/status')).json(); } catch (err) { /* an older server: carry on as before */ }
+  $('#setup-open').addEventListener('click', () => openSetup(setup, false));
+  bindTheme();
+  fetchScenes();
+  loadPorts();
+  $('#scene-pick').addEventListener('change', () => { useScene($('#scene-pick').value); location.reload(); });
+  const mapped = await fetch('data/layout.json');
+  if (!mapped.ok || (setup && !setup.configured)) {
+    $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';
+    setStatus('');
+    openSetup(setup, true);
+    return;
+  }
+  const layout = await mapped.json();
+  state.layout = layout;
+  state.coords = Float64Array.from(layout.coords);
+  state.capacity = Math.min(...layout.devices.map((d) => d.movieCapacity));
+  rgb = new Uint8Array(layout.ledCount * 3);
+  viewer.setLayout(state.coords, layout.strings);
+  $('#lights-count').textContent = (setup && setup.name) || `${layout.ledCount.toLocaleString()} lights`;
+  $('#lights-dot').classList.add('ready');
+  $('#tree-summary').textContent = `${layout.ledCount.toLocaleString()} lights · ${layout.devices.length} controller${layout.devices.length === 1 ? '' : 's'}`;
+  $('#tree-summary').parentElement.title = layout.devices.map((d) => `${d.name}: ${d.leds} lights`).join('\n');
+
+  await loadMine();
+  await loadCats();
+  let redraw = false;
+  try { redraw = sessionStorage.getItem('led-republish') === '1'; sessionStorage.removeItem('led-republish'); } catch (err) { /* no storage */ }
+  setTimeout(() => publishAll(redraw), 2500);
+  bindUi();
+  showPage('effects');
+  requestAnimationFrame(tick);
+}
+
+window.twinklyAnim = () => state.anim;
+// For checking frames from the browser console: draws chosen frames side by side into an overlay.
+window.twinklyContactSheet = function (frameList, yaw, tileWidth) {
+  let sheet = document.getElementById('contact-sheet');
+  if (!frameList) { if (sheet) { sheet.remove(); } return; }
+  const gl = $('#view'), tw = tileWidth || 200, th = Math.round(tw * gl.clientHeight / gl.clientWidth);
+  if (!sheet) {
+    sheet = el('canvas', { id: 'contact-sheet' });
+    sheet.style.cssText = 'position:fixed;left:0;top:0;z-index:9999;background:#000';
+    document.body.append(sheet);
+  }
+  sheet.width = tw * frameList.length; sheet.height = th;
+  const ctx = sheet.getContext('2d'), auto = viewer.opts.autoRotate, oldYaw = viewer.yaw;
+  viewer.opts.autoRotate = false;
+  frameList.forEach((f, i) => {
+    if (yaw !== undefined) { viewer.yaw = Array.isArray(yaw) ? yaw[i] : yaw; }
+    showFrame(Math.min(state.anim.frameCount - 1, f));
+    viewer.render(0);
+    ctx.drawImage(gl, i * tw, 0, tw, th);
+  });
+  viewer.opts.autoRotate = auto; viewer.yaw = oldYaw;
+  return { tiles: frameList.length, width: sheet.width, height: sheet.height };
+};
+
+// Lets every saved effect be checked from the browser console: await twinklySelfTest()
+window.twinklySelfTest = async function () {
+  const results = [];
+  for (const e of state.mine) {
+    const script = await (await fetch(e.url)).text();
+    results.push(await new Promise((resolve) => {
+      const w = new Worker('js/effect-worker.js');
+      const timer = setTimeout(() => { w.terminate(); resolve({ name: e.name, id: e.id, ok: false, error: 'timeout' }); }, RUN_TIMEOUT_MS);
+      w.onmessage = (ev) => {
+        clearTimeout(timer); w.terminate();
+        const m = ev.data;
+        if (m.type === 'error') { resolve({ name: e.name, id: e.id, ok: false, error: (m.line ? 'L' + m.line + ' ' : '') + m.message }); return; }
+        const d = new Uint8Array(m.data);
+        let lit = 0;
+        for (let i = 0; i < d.length; i += 97) { if (d[i]) { lit++; } }
+        resolve({ name: e.name, id: e.id, ok: true, frames: m.frameCount, fps: +m.fps.toFixed(2), ms: m.ms, lit: lit > 0 });
+      };
+      w.onerror = (ev) => { clearTimeout(timer); w.terminate(); resolve({ name: e.name, id: e.id, ok: false, error: ev.message }); };
+      w.postMessage({ script, coords: state.coords, maxFrameRate: state.fps, movieCapacity: state.capacity, profile: state.profile, overrides: null });
+    }));
+  }
+  return results;
+};
+
+init().catch((err) => {
+  const text = 'LED Studio could not start: ' + err.message + (/WebGL/.test(err.message) ? ' Turn on hardware acceleration in the browser' + "'s settings, or try another browser." : '');
+  setStatus(text, 'error');
+  $('#effects-sub').textContent = text;         // the page that is showing
+  console.error(err);
+});

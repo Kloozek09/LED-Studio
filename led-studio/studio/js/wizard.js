@@ -1,0 +1,929 @@
+// The Effect Wizard: making an effect without writing a script.
+//
+// An effect is built from layers, like tracks in a video editor. Each layer is one kind of colour or movement
+// (stripes, sparkle, comets, snow, or one of your saved effects), with its own colours and settings. The timeline
+// along the bottom says when in the loop each layer shows; the panel on the right changes the one that is
+// selected. The drawing itself is done by runtime/Compose.js, which the saved effect also uses, so what is seen
+// here is what plays on the lights and on the mobile view.
+//
+// A saved wizard effect is an ordinary entry in My effects: a few lines of script holding the layers.
+
+import { TreeViewer } from './viewer.js';
+
+const Compose = window.Compose;
+const DRAFT = 'led-wizard-draft';
+const SWATCHES = ['#ff0014', '#ff7a00', '#ffc21a', '#fff4ec', '#ffffff', '#00c040', '#00d0c8', '#0a5cff', '#7a2cff', '#ff2aa0', '#000000'];
+const MIN_LENGTH = 0.02;
+const HEX = /^#[0-9a-f]{6}$/i;
+const ICON = {
+  eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M10 5.7a9.4 9.4 0 0 1 2-.2c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.6M6.4 7.5A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 3.4-.7"/></svg>',
+  up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>',
+  down: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 10 6 6 6-6"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 5.5v-1a1 1 0 0 0-1-1h-9a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h1"/></svg>',
+  bin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>'
+};
+
+function layer(type, colors, p, more) {
+  const l = Compose.newLayer(type);
+  Object.assign(l.colors, colors || {});
+  Object.assign(l.p, p || {});
+  return Object.assign(l, more || {});
+}
+
+// Places to start from. Each is a finished effect that can be taken apart and changed.
+const STARTERS = [
+  { name: 'Blank', about: 'Nothing yet. Add your own layers.', comp: { shape: 'cone', seconds: 12, base: '#000000', layers: [] } },
+  { name: 'Candy stripes', about: 'Red and white stripes with a sparkle.', comp: { shape: 'cone', seconds: 12, base: '#000000', layers: [
+    layer('stripes', { a: '#ff0014', b: '#fff4ec' }, { count: 4, twist: 1, soft: 3, speed: 4 }),
+    layer('sparkle', { a: '#ffffff', b: '#ffe9b0' }, { amount: 3, speed: 5, sharp: 6 }, { blend: 'add' })] } },
+  { name: 'Night sky', about: 'Deep blue, twinkling stars and a comet.', comp: { shape: 'cone', seconds: 16, base: '#020a2e', layers: [
+    layer('gradient', { a: '#020a2e', b: '#0b2a7a' }, { way: 0, repeat: 1, speed: 0 }),
+    layer('sparkle', { a: '#ffffff', b: '#ffe9b0' }, { amount: 5, speed: 4, sharp: 7 }, { blend: 'add' }),
+    layer('comets', { a: '#ffffff', b: '#7ab8ff' }, { count: 2, path: 0, turns: 2, tail: 6, speed: 4 }, { blend: 'add' })] } },
+  { name: 'Fireside', about: 'Flames with embers drifting up.', comp: { shape: 'cone', seconds: 10, base: '#1a0500', layers: [
+    layer('fire', {}, { height: 7, speed: 5 }),
+    layer('snow', { a: '#ffb347' }, { amount: 3, speed: 3, tail: 2, dir: 1 }, { blend: 'add', opacity: 0.8 })] } },
+  { name: 'Rainbow swirl', about: 'Every colour, with a bar of light passing through.', comp: { shape: 'cone', seconds: 12, base: '#000000', layers: [
+    layer('rainbow', {}, { spread: 1, tilt: 1.5, speed: 4, rich: 10 }),
+    layer('sweep', { a: '#ffffff' }, { way: 0, width: 3, speed: 4 }, { blend: 'add', opacity: 0.7 })] } },
+  { name: 'Icy window', about: 'Made for a window frame: ice blue with runners.', comp: { shape: 'window', seconds: 14, base: '#00081c', layers: [
+    layer('gradient', { a: '#0a3cff', b: '#7af0ff' }, { way: 0, repeat: 1, speed: 3 }),
+    layer('chase', { a: '#ffffff', b: '#000000' }, { count: 6, fill: 3, speed: 4, clear: true }, { blend: 'add' }),
+    layer('sparkle', { a: '#ffffff', b: '#bfe9ff' }, { amount: 3, speed: 6, sharp: 8 }, { blend: 'add' })] } },
+  { name: 'Northern lights', about: 'Slow green and violet curtains.', comp: { shape: 'cone', seconds: 20, base: '#000510', layers: [
+    layer('bands', { a: '#00ff9a', b: '#001a2e' }, { count: 2, way: 1, soft: 10, speed: 2 }),
+    layer('gradient', { a: '#7a2cff', b: '#00d0c8' }, { way: 0, repeat: 1, speed: 2 }, { blend: 'multiply', opacity: 0.7 }),
+    layer('sparkle', { a: '#ffffff', b: '#aaffe0' }, { amount: 2, speed: 3, sharp: 8 }, { blend: 'add', opacity: 0.7 })] } },
+  { name: 'Three acts', about: 'Shows the timeline: three scenes, one after another.', comp: { shape: 'cone', seconds: 24, base: '#000000', layers: [
+    layer('stripes', { a: '#ff0014', b: '#00a030' }, { count: 3, twist: 1, soft: 4, speed: 4 }, { start: 0, end: 0.36, fade: 0.05 }),
+    layer('gradient', { a: '#041040', b: '#0a3cff' }, { way: 0, repeat: 1, speed: 0 }, { start: 0.31, end: 0.69, fade: 0.05 }),
+    layer('snow', { a: '#ffffff' }, { amount: 7, speed: 4, tail: 3, dir: 0 }, { start: 0.31, end: 0.69, fade: 0.05 }),
+    layer('rainbow', {}, { spread: 1, tilt: 1, speed: 5, rich: 10 }, { start: 0.64, end: 1, fade: 0.05 }),
+    layer('sparkle', { a: '#ffffff', b: '#ffe9b0' }, { amount: 3, speed: 5, sharp: 7 }, { blend: 'add' })] } }
+];
+
+// The script a composition is saved as.
+export function scriptOf(comp) {
+  const name = String(comp.name || 'Effect').replace(/[^A-Za-z0-9 _\-()']/g, '');
+  return `// ${name}\n// Made with the Effect Wizard in LED Studio. Open it there to change it.\n`
+    + `var composition = ${JSON.stringify(comp)};\n`
+    + 'var settings = Compose.settings(composition);\n'
+    + 'var createAnimation = function (settings) { return Compose.animation(composition, settings); };\n';
+}
+
+// The composition inside a saved script, or null if the script was not made here.
+export function compositionOf(script) {
+  if (!script || !script.includes('Compose.animation(')) { return null; }
+  const m = /^var composition = (\{[^\n]*\});\s*$/m.exec(script);
+  if (!m) { return null; }
+  try {
+    const comp = JSON.parse(m[1]);
+    return comp && Array.isArray(comp.layers) ? comp : null;
+  } catch (err) { return null; }
+}
+
+export function createWizard(host) {
+  const { $, el } = host;
+  const wz = {
+    comp: null, sel: -1, entry: null, clean: '', cats: [], show: 'mine',
+    anim: null, shownAnim: null, shownFrame: -1, t: 0, playing: true,
+    viewer: null, rgb: null, viewKey: '', needCam: false, rotate: null,      // rotate: the Auto-rotate box once it has been clicked
+
+    worker: null, runId: 0, timer: 0, wantTree: false,
+    history: [], at: -1, histTimer: 0, timing: null,
+    cards: [], startJob: 0, thumbClock: 0, bound: false
+  };
+  const json = () => JSON.stringify(wz.comp);
+  const dirty = () => !!wz.comp && json() !== wz.clean;
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const icon = (svg, title, onClick) => {
+    const b = el('button', { type: 'button', className: 'wz-ico', title });
+    b.innerHTML = svg;
+    b.setAttribute('aria-label', title);
+    b.addEventListener('click', (e) => { e.stopPropagation(); onClick(); });
+    return b;
+  };
+  const layerName = (L) => (L.type === 'effect' ? (L.name || 'One of my effects') : (Compose.type(L.type) || { name: L.type }).name);
+  const seconds = (v) => +(v * wz.comp.seconds).toFixed(1);
+
+  // ---------- keeping unsaved work ----------
+
+  function saveDraft() {
+    try {
+      if (dirty()) { localStorage.setItem(DRAFT, JSON.stringify({ comp: wz.comp, entry: wz.entry ? wz.entry.name : '', cats: wz.cats })); }
+      else { localStorage.removeItem(DRAFT); }
+    } catch (err) { /* no room or private browsing: the work is still on screen */ }
+  }
+  function readDraft() {
+    try {
+      const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
+      return d && d.comp && Array.isArray(d.comp.layers) ? d : null;
+    } catch (err) { return null; }
+  }
+
+  // ---------- drawing ----------
+
+  // The line beside the name. A message (saved, or something wrong) stays for a few seconds before the usual
+  // summary of the effect comes back.
+  function setStatus(text, kind) {
+    const s = $('#wz-status');
+    s.textContent = text;
+    s.className = kind || '';
+    clearTimeout(wz.noteTimer);
+    wz.held = !!kind;
+    if (kind === 'good') { wz.noteTimer = setTimeout(() => { wz.held = false; summary(); }, 5000); }
+  }
+  function summary() {
+    const a = wz.anim;
+    if (!wz.comp || !a || wz.held) { return; }
+    const n = wz.comp.layers.length, s = $('#wz-status');
+    s.textContent = `${(a.frameCount / a.fps).toFixed(1)} s loop · ${n} layer${n === 1 ? '' : 's'}${dirty() ? ' · not saved yet' : wz.entry ? ' · saved' : ''}`;
+    s.className = '';
+  }
+
+  function renderSoon() {
+    clearTimeout(wz.timer);
+    wz.timer = setTimeout(render, 110);
+  }
+
+  function render() {
+    clearTimeout(wz.timer);
+    if (!wz.comp) { return; }
+    if (wz.worker) { wz.worker.terminate(); }
+    const id = ++wz.runId, model = wz.show === 'shape' ? Compose.model(wz.comp.shape) : null;
+    const layout = host.layout(), key = model ? 'shape:' + wz.comp.shape : 'mine:' + Compose.shape(wz.comp.shape).lay;
+    const coords = model ? Float64Array.from(model.coords) : host.coords();
+    const w = wz.worker = new Worker('js/effect-worker.js');
+    const giveUp = setTimeout(() => { if (id === wz.runId) { w.terminate(); setStatus('This is taking too long to draw. Try a shorter loop or fewer layers.', 'error'); } }, 20000);
+    w.onmessage = (e) => {
+      clearTimeout(giveUp);
+      if (id !== wz.runId) { return; }
+      const m = e.data;
+      if (m.type === 'error') { setStatus(m.message, 'error'); if (window.reportProblem) { window.reportProblem('effect', m.message, 'Effect Wizard: ' + wz.comp.layers.map((l) => l.type).join(', ')); } return; }
+      const a = { fps: m.fps, frameCount: m.frameCount, ledCount: m.ledCount, data: new Uint8Array(m.data), real: !model };
+      if (key !== wz.viewKey) {
+        wz.viewKey = key;
+        const round = Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
+        Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
+        wz.viewer.setLayout(coords, model ? model.strings : layout.strings);
+        wz.rgb = new Uint8Array(a.ledCount * 3);
+        wz.needCam = true;
+        $('#wz-rotate').checked = wz.viewer.opts.autoRotate;
+      }
+      wz.anim = a;
+      if ($('#wz-status').className === 'error') { wz.held = false; }       // it draws again, so the fault is gone
+      summary();
+      if (a.real) {
+        host.treeFollow();
+        if (wz.wantTree) { wz.wantTree = false; host.treeStart(); }
+      }
+    };
+    w.onerror = (e) => { clearTimeout(giveUp); if (id === wz.runId) { setStatus(e.message || 'The effect could not be drawn.', 'error'); } };
+    w.postMessage({ script: scriptOf(wz.comp), coords, maxFrameRate: host.fps(), movieCapacity: host.capacity(), profile: 'rgb', overrides: null });
+  }
+
+  function showFrame(f) {
+    const a = wz.anim, n = a.ledCount, d = a.data, rgb = wz.rgb;
+    if (!rgb || rgb.length !== n * 3) { return; }
+    for (let i = 0, o = f * n * 4, p = 0; i < n; i++, o += 4, p += 3) {
+      const w = d[o + 3];
+      rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + w); rgb[p + 2] = Math.min(255, d[o + 2] + w);
+    }
+    wz.viewer.setColors(rgb);
+    wz.shownFrame = f; wz.shownAnim = a;
+  }
+
+  // Called for every screen refresh while the wizard is showing.
+  function tick(dt) {
+    if (!wz.comp) { paintCards(); return; }
+    const a = wz.anim;
+    if (a) {
+      const dur = a.frameCount / a.fps;
+      if (wz.playing) { wz.t += dt; }
+      if (wz.t >= dur) { wz.t %= dur; }
+      const f = Math.min(a.frameCount - 1, Math.floor(wz.t * a.fps + 1e-6));
+      if (f !== wz.shownFrame || a !== wz.shownAnim) { showFrame(f); }
+      const head = $('#wz-playhead');
+      if (head) { head.style.setProperty('--t', (wz.t / dur).toFixed(4)); }
+      $('#wz-time').textContent = `${wz.t.toFixed(1)} / ${dur.toFixed(1)} s`;
+    }
+    const canvas = $('#wz-view');
+    if (wz.needCam && canvas.clientWidth) {
+      wz.needCam = false;
+      wz.viewer.resetCamera();
+      if (wz.viewer.opts.hideFar === false) { wz.viewer.yaw = 0; wz.viewer.pitch = 0.03; }       // flat shapes are seen from the front
+    }
+    wz.viewer.render(dt);
+  }
+
+  function setPlaying(on) {
+    wz.playing = on;
+    $('#wz-play').textContent = on ? 'Pause' : 'Play';
+  }
+
+  // ---------- changes, undo and redo ----------
+
+  function remember() {
+    clearTimeout(wz.histTimer);
+    const now = json();
+    if (now === wz.history[wz.at]) { return; }
+    wz.history = wz.history.slice(0, wz.at + 1).concat(now).slice(-80);
+    wz.at = wz.history.length - 1;
+    undoButtons();
+  }
+  function undoButtons() {
+    $('#wz-undo').disabled = wz.at <= 0;
+    $('#wz-redo').disabled = wz.at >= wz.history.length - 1;
+  }
+  function step(by) {
+    remember();
+    const to = wz.at + by;
+    if (to < 0 || to >= wz.history.length) { return; }
+    wz.at = to;
+    wz.comp = JSON.parse(wz.history[to]);
+    if (wz.sel >= wz.comp.layers.length) { wz.sel = wz.comp.layers.length - 1; }
+    fillBar(); drawTimeline(); drawInspector(); undoButtons(); saveDraft(); render();
+  }
+
+  // Something in the effect changed. now: it was a whole step (a layer added, moved, removed), not a slider on its way.
+  function changed(now) {
+    clearTimeout(wz.histTimer);
+    if (now) { remember(); } else { wz.histTimer = setTimeout(remember, 500); }
+    saveDraft();
+    renderSoon();
+  }
+
+  // ---------- the timeline ----------
+
+  function barPaint(L) {
+    if (L.type === 'rainbow') { return 'linear-gradient(90deg, #ff2a2a, #ffd42a, #3ddc5a, #2ad4ff, #5a5aff, #ff2ad4)'; }
+    if (L.type === 'effect') { return 'repeating-linear-gradient(135deg, #5a6170 0 8px, #474d59 8px 16px)'; }
+    const ty = Compose.type(L.type), keys = ty ? ty.colors.map((c) => (L.colors || {})[c.key] || c.def) : ['#888888'];
+    return keys.length > 1 ? `linear-gradient(90deg, ${keys[0]}, ${keys[1]})` : keys[0];
+  }
+  function placeBar(bar, L) {
+    const len = Math.max(MIN_LENGTH, L.end - L.start), whole = L.start <= 0.0005 && L.end >= 0.9995;
+    bar.style.left = (L.start * 100) + '%';
+    bar.style.width = (len * 100) + '%';
+    const fill = bar.firstElementChild, ramp = whole ? 0 : Math.min(50, (L.fade || 0) / len * 100);
+    fill.style.background = barPaint(L);
+    fill.style.maskImage = fill.style.webkitMaskImage = ramp > 0.5 ? `linear-gradient(90deg, rgba(0,0,0,.18), #000 ${ramp}%, #000 ${100 - ramp}%, rgba(0,0,0,.18))` : '';
+  }
+  function repaintBars() {
+    for (const bar of document.querySelectorAll('#wz-rows .wz-clip[data-k]')) {
+      const L = wz.comp.layers[Number(bar.dataset.k)];
+      if (L) { placeBar(bar, L); }
+    }
+    const bg = $('#wz-bg-fill');
+    if (bg) { bg.style.background = wz.comp.base; }
+  }
+  function markSelected() {
+    for (const row of document.querySelectorAll('#wz-rows .wz-row[data-k]')) { row.classList.toggle('on', Number(row.dataset.k) === wz.sel); }
+  }
+  function select(k) {
+    if (wz.sel === k) { return; }
+    wz.sel = k;
+    markSelected();
+    drawInspector();
+  }
+
+  function startDrag(e, k, bar, track) {
+    if (e.button) { return; }
+    e.preventDefault();
+    const L = wz.comp.layers[k], cls = e.target.classList, mode = cls.contains('l') ? 'l' : cls.contains('r') ? 'r' : 'move';
+    const width = track.getBoundingClientRect().width || 1, x0 = e.clientX, s0 = L.start, e0 = L.end, secs = wz.comp.seconds;
+    const snap = (v) => Math.min(1, Math.max(0, Math.round(v * secs * 10) / (secs * 10)));       // to a tenth of a second
+    select(k);
+    bar.setPointerCapture(e.pointerId);
+    let moved = false;
+    const move = (ev) => {
+      const d = (ev.clientX - x0) / width;
+      if (Math.abs(ev.clientX - x0) < 3 && !moved) { return; }
+      moved = true;
+      if (mode === 'move') { const len = e0 - s0, s = Math.min(1 - len, Math.max(0, snap(s0 + d))); L.start = s; L.end = Math.min(1, s + len); }
+      else if (mode === 'l') { L.start = Math.max(0, Math.min(snap(s0 + d), L.end - MIN_LENGTH)); }
+      else { L.end = Math.min(1, Math.max(snap(e0 + d), L.start + MIN_LENGTH)); }
+      L.start = +L.start.toFixed(4); L.end = +L.end.toFixed(4);
+      placeBar(bar, L);
+      if (wz.timing) { wz.timing(); }
+      renderSoon();
+    };
+    const done = () => {
+      bar.removeEventListener('pointermove', move);
+      bar.removeEventListener('pointerup', done);
+      bar.removeEventListener('pointercancel', done);
+      if (moved) { changed(true); }
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', done);
+    bar.addEventListener('pointercancel', done);
+  }
+
+  function moveLayer(k, by) {
+    const list = wz.comp.layers, to = k + by;
+    if (to < 0 || to >= list.length) { return; }
+    [list[k], list[to]] = [list[to], list[k]];
+    wz.sel = to;
+    drawTimeline(); drawInspector(); changed(true);
+  }
+  function copyLayer(k) {
+    wz.comp.layers.splice(k + 1, 0, clone(wz.comp.layers[k]));
+    wz.sel = k + 1;
+    drawTimeline(); drawInspector(); changed(true);
+  }
+  function dropLayer(k) {
+    wz.comp.layers.splice(k, 1);
+    wz.sel = Math.min(k, wz.comp.layers.length - 1);
+    drawTimeline(); drawInspector(); changed(true);
+  }
+
+  function drawTimeline() {
+    const comp = wz.comp, box = $('#wz-rows');
+    box.textContent = '';
+    const inner = el('div', { className: 'wz-rows-in' });
+
+    // the ruler: seconds through the loop. Click or drag on it to move to that moment.
+    const ruler = el('div', { className: 'wz-ruler' });
+    const each = [0.5, 1, 2, 5, 10, 15, 30].find((s) => comp.seconds / s <= 12) || 60;
+    inner.style.setProperty('--wz-tick', (each / comp.seconds * 100) + '%');
+    for (let s = 0; s <= comp.seconds + 1e-6; s += each) {
+      const tk = el('span', { className: 'wz-tick' + (s >= comp.seconds - 1e-6 ? ' end' : ''), textContent: (Number.isInteger(s) ? s : s.toFixed(1)) + ' s' });
+      tk.style.left = (s / comp.seconds * 100) + '%';
+      ruler.append(tk);
+    }
+    const seek = (ev) => {
+      if (!wz.anim) { return; }
+      const r = ruler.getBoundingClientRect(), dur = wz.anim.frameCount / wz.anim.fps;
+      wz.t = Math.min(0.9999, Math.max(0, (ev.clientX - r.left) / (r.width || 1))) * dur;
+    };
+    ruler.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      ruler.setPointerCapture(ev.pointerId);
+      setPlaying(false);
+      seek(ev);
+      const stop = () => { ruler.removeEventListener('pointermove', seek); ruler.removeEventListener('pointerup', stop); ruler.removeEventListener('pointercancel', stop); };
+      ruler.addEventListener('pointermove', seek);
+      ruler.addEventListener('pointerup', stop);
+      ruler.addEventListener('pointercancel', stop);
+    });
+    inner.append(el('div', { className: 'wz-row wz-ruler-row' }, el('div', { className: 'wz-label wz-hint', textContent: comp.layers.length ? 'The top layer is in front' : '' }), ruler));
+
+    for (let k = comp.layers.length - 1; k >= 0; k--) {
+      const L = comp.layers[k], name = layerName(L);
+      const eye = icon(L.hidden ? ICON.eyeOff : ICON.eye, L.hidden ? 'Show this layer' : 'Hide this layer', () => {
+        if (L.hidden) { delete L.hidden; } else { L.hidden = true; }
+        drawTimeline(); changed(true);
+      });
+      const title = el('span', { className: 'wz-name', textContent: name, title: name });
+      const acts = el('span', { className: 'wz-acts' },
+        icon(ICON.up, 'Move in front', () => moveLayer(k, 1)), icon(ICON.down, 'Move behind', () => moveLayer(k, -1)),
+        icon(ICON.copy, 'Make a copy of this layer', () => copyLayer(k)), icon(ICON.bin, 'Remove this layer', () => dropLayer(k)));
+      const bar = el('div', { className: 'wz-clip' }, el('i', { className: 'wz-fill' }), el('i', { className: 'wz-grip l' }), el('span', { className: 'wz-clip-name', textContent: name }), el('i', { className: 'wz-grip r' }));
+      bar.dataset.k = k;
+      placeBar(bar, L);
+      const track = el('div', { className: 'wz-track' }, bar);
+      const label = el('div', { className: 'wz-label' }, eye, title, acts);
+      const row = el('div', { className: 'wz-row' + (wz.sel === k ? ' on' : '') + (L.hidden ? ' off' : '') }, label, track);
+      row.dataset.k = k;
+      label.addEventListener('click', () => select(k));
+      track.addEventListener('pointerdown', (ev) => { if (ev.target === track) { select(k); } });
+      bar.addEventListener('pointerdown', (ev) => startDrag(ev, k, bar, track));
+      inner.append(row);
+    }
+
+    // the background: the colour under every layer, for the whole loop
+    const sw = el('i', { className: 'wz-fill', id: 'wz-bg-fill' });
+    sw.style.background = comp.base;
+    const bgRow = el('div', { className: 'wz-row wz-bg' + (wz.sel === -1 ? ' on' : '') },
+      el('div', { className: 'wz-label' }, el('span', { className: 'wz-name', textContent: 'Background' })),
+      el('div', { className: 'wz-track' }, el('div', { className: 'wz-clip whole' }, sw, el('span', { className: 'wz-clip-name', textContent: 'Base colour' }))));
+    bgRow.dataset.k = -1;
+    bgRow.addEventListener('click', () => select(-1));
+    inner.append(bgRow);
+    if (!comp.layers.length) { inner.append(el('p', { className: 'wz-empty', textContent: 'No layers yet. Press "Add layer" to put colour and movement on your lights.' })); }
+
+    inner.append(el('div', { id: 'wz-playhead' }));
+    box.append(inner);
+  }
+
+  // ---------- the panel on the right: the selected layer ----------
+
+  function section(title, ...kids) {
+    const s = el('section', null, el('h3', { textContent: title }));
+    for (const k of kids) { if (k) { s.append(k); } }
+    return s;
+  }
+  function colourField(label, value, onChange) {
+    const input = el('input', { type: 'color', value });
+    input.setAttribute('aria-label', label);
+    const row = el('div', { className: 'wz-swatches' });
+    for (const c of SWATCHES) {
+      const b = el('button', { type: 'button', title: c });
+      b.style.background = c;
+      b.setAttribute('aria-label', label + ' ' + c);
+      b.addEventListener('click', () => { input.value = c; onChange(c, true); });
+      row.append(b);
+    }
+    input.addEventListener('input', () => onChange(input.value, false));
+    return el('div', { className: 'wz-field' }, el('div', { className: 'setting-head' }, el('span', { textContent: label }), input), row);
+  }
+  function sliderField(label, min, max, stepBy, value, show, onChange) {
+    const out = el('output', { textContent: show(value) });
+    const input = el('input', { type: 'range', min, max, step: stepBy, value });
+    input.setAttribute('aria-label', label);
+    input.addEventListener('input', () => { out.textContent = show(Number(input.value)); onChange(Number(input.value)); });
+    return el('div', { className: 'wz-field setting' }, el('div', { className: 'setting-head' }, el('span', { textContent: label }), out), input);
+  }
+  function selectField(label, options, value, onChange) {
+    const sel = el('select');
+    sel.setAttribute('aria-label', label);
+    options.forEach((o) => sel.append(el('option', { value: o.value, textContent: o.label, selected: o.value === value })));
+    sel.addEventListener('change', () => onChange(sel.value));
+    return el('div', { className: 'wz-field' }, el('div', { className: 'setting-head' }, el('span', { textContent: label }), sel));
+  }
+  function toggleField(label, value, onChange) {
+    const input = el('input', { type: 'checkbox', checked: !!value });
+    input.addEventListener('change', () => onChange(input.checked));
+    return el('label', { className: 'wz-field check' }, input, el('span', { textContent: label }));
+  }
+
+  async function sourceOf(name) {
+    const res = await fetch('my-effects/' + encodeURIComponent(name) + '.js?t=' + Date.now());
+    if (!res.ok) { throw new Error('Could not load ' + name + '.'); }
+    return await res.text();
+  }
+  const usable = () => host.mine().map((e) => e.name).filter((n) => !wz.entry || n !== wz.entry.name);
+
+  function drawInspector() {
+    const box = $('#wz-inspector'), comp = wz.comp, L = comp.layers[wz.sel];
+    box.textContent = '';
+    wz.timing = null;
+    if (!L) {
+      box.append(el('section', { className: 'wz-what' }, el('h2', { textContent: 'Background' }),
+        el('p', { textContent: 'The colour under every layer. Black means the lights are off wherever no layer is showing.' })));
+      box.append(section('Base colour', colourField('Colour', comp.base, (c) => { comp.base = c; repaintBars(); changed(); })));
+    } else {
+      const ty = Compose.type(L.type);
+      box.append(el('section', { className: 'wz-what' }, el('h2', { textContent: ty.name }), el('p', { textContent: ty.about })));
+
+      if (L.type === 'effect') {
+        const names = usable();
+        if (L.name && !names.includes(L.name)) { names.unshift(L.name); }
+        box.append(section('Effect', selectField('Which one', names.map((n) => ({ value: n, label: n })), L.name, async (name) => {
+          try { L.src = await sourceOf(name); L.name = name; } catch (err) { setStatus(err.message, 'error'); return; }
+          drawTimeline(); changed(true);
+        })));
+      }
+      if (ty.colors.length) {
+        box.append(section('Colours', ...ty.colors.map((c) => colourField(c.label, L.colors[c.key] || c.def, (v) => { L.colors[c.key] = v; repaintBars(); changed(); }))));
+      }
+      if (ty.params.length) {
+        box.append(section('Settings', ...ty.params.map((p) => {
+          const v = L.p[p.key] === undefined ? p.def : L.p[p.key];
+          if (p.kind === 'select') { return selectField(p.label, p.options.map((o, i) => ({ value: String(i), label: o })), String(v), (x) => { L.p[p.key] = Number(x); changed(true); }); }
+          if (p.kind === 'toggle') { return toggleField(p.label, v, (x) => { L.p[p.key] = x; changed(true); }); }
+          return sliderField(p.label, p.min, p.max, p.step, v, String, (x) => { L.p[p.key] = x; changed(); });
+        })));
+      }
+      box.append(section('Mixing',
+        selectField('How it sits on the layers below', Compose.BLENDS.map((b) => ({ value: b.id, label: b.name })), L.blend || 'normal', (x) => { L.blend = x; changed(true); }),
+        sliderField('Strength', 0, 100, 1, Math.round((L.opacity === undefined ? 1 : L.opacity) * 100), (x) => x + '%', (x) => { L.opacity = x / 100; changed(); })));
+
+      // when in the loop it shows
+      const from = el('input', { type: 'number', min: 0, step: 0.1 }), to = el('input', { type: 'number', min: 0, step: 0.1 });
+      from.setAttribute('aria-label', 'Starts at, in seconds');
+      to.setAttribute('aria-label', 'Ends at, in seconds');
+      const fadeBox = el('div');
+      const drawFade = () => {
+        fadeBox.textContent = '';
+        const whole = L.start <= 0.0005 && L.end >= 0.9995;
+        if (whole) { fadeBox.append(el('p', { className: 'empty-note', textContent: 'This layer runs for the whole loop. Shorten its bar on the timeline to make it come and go.' })); return; }
+        const most = Math.max(0.1, Math.min(5, (L.end - L.start) * comp.seconds / 2));
+        fadeBox.append(sliderField('Fades in and out over', 0, +most.toFixed(1), 0.1, Math.min(most, +(L.fade * comp.seconds).toFixed(1)), (x) => x.toFixed(1) + ' s', (x) => { L.fade = +(x / comp.seconds).toFixed(4); repaintBars(); changed(); }));
+      };
+      let wasWhole = null;
+      wz.timing = () => {
+        from.value = seconds(L.start); to.value = seconds(L.end);
+        from.max = to.max = comp.seconds;
+        const whole = L.start <= 0.0005 && L.end >= 0.9995;
+        if (whole !== wasWhole) { wasWhole = whole; drawFade(); }
+      };
+      wz.timing();
+      const setTimes = () => {
+        const a = Math.min(comp.seconds, Math.max(0, Number(from.value) || 0)) / comp.seconds, b = Math.min(comp.seconds, Math.max(0, Number(to.value) || 0)) / comp.seconds;
+        L.start = +Math.min(a, 1 - MIN_LENGTH).toFixed(4);
+        L.end = +Math.max(b, L.start + MIN_LENGTH).toFixed(4);
+        wz.timing(); repaintBars(); changed(true);
+      };
+      from.addEventListener('change', setTimes);
+      to.addEventListener('change', setTimes);
+      const whole = el('button', { type: 'button', textContent: 'Whole loop' });
+      whole.addEventListener('click', () => { L.start = 0; L.end = 1; wz.timing(); repaintBars(); changed(true); });
+      box.append(section('Timing', el('div', { className: 'wz-times' }, el('label', null, 'From ', from, ' s'), el('label', null, 'to ', to, ' s'), whole), fadeBox));
+
+      const copy = el('button', { type: 'button', textContent: 'Duplicate' }), drop = el('button', { type: 'button', textContent: 'Remove layer' });
+      copy.addEventListener('click', () => copyLayer(wz.sel));
+      drop.addEventListener('click', () => dropLayer(wz.sel));
+      box.append(el('section', { className: 'wz-buttons' }, copy, drop));
+    }
+
+    // which categories the effect is in (kept with the effect once it is saved)
+    const chips = el('div', { className: 'chip-row' });
+    for (const c of host.cats.categories) {
+      const b = el('button', { type: 'button', className: 'chip' + (wz.cats.includes(c) ? ' on' : ''), textContent: c });
+      b.setAttribute('aria-pressed', String(wz.cats.includes(c)));
+      b.addEventListener('click', () => {
+        wz.cats = wz.cats.includes(c) ? wz.cats.filter((x) => x !== c) : wz.cats.concat(c);
+        if (wz.entry) { host.setCats(wz.entry.name, wz.cats); } else { saveDraft(); }
+        drawInspector();
+      });
+      chips.append(b);
+    }
+    if (!host.cats.categories.length) { chips.append(el('p', { className: 'empty-note', textContent: 'No categories yet. Make one on the My effects page.' })); }
+    box.append(section('Categories', chips));
+  }
+
+  // ---------- adding a layer ----------
+
+  function addLayer() {
+    const card = el('div', { className: 'dialog-card wz-picker' }, el('h2', { textContent: 'Add a layer', tabIndex: -1 }),
+      el('p', { textContent: 'Each layer is one kind of colour or movement. Stack as many as you like.' }));
+    const root = el('div', { className: 'dialog' }, card);
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-modal', 'true');
+    const close = () => { root.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = (e) => { if (e.key === 'Escape') { close(); } };
+    const groups = [];
+    for (const ty of Compose.TYPES) { if (!groups.includes(ty.group)) { groups.push(ty.group); } }
+    for (const g of groups) {
+      const grid = el('div', { className: 'wz-kinds' });
+      for (const ty of Compose.TYPES.filter((x) => x.group === g)) {
+        const b = el('button', { type: 'button', className: 'wz-kind' }, el('strong', { textContent: ty.name }), el('span', { textContent: ty.about }));
+        b.addEventListener('click', async () => {
+          const L = Compose.newLayer(ty.id);
+          if (ty.id === 'effect') {
+            const names = usable();
+            if (!names.length) { close(); setStatus('There are no saved effects to use as a layer yet.', 'error'); return; }
+            try { L.name = names[0]; L.src = await sourceOf(names[0]); } catch (err) { close(); setStatus(err.message, 'error'); return; }
+          }
+          close();
+          wz.comp.layers.push(L);
+          wz.sel = wz.comp.layers.length - 1;
+          drawTimeline(); drawInspector(); changed(true);
+        });
+        grid.append(b);
+      }
+      card.append(el('h3', { textContent: g }), grid);
+    }
+    const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+    cancel.addEventListener('click', close);
+    card.append(el('div', { className: 'dialog-buttons' }, cancel));
+    root.addEventListener('click', (e) => { if (e.target === root) { close(); } });
+    document.addEventListener('keydown', onKey);
+    document.body.append(root);
+    card.querySelector('h2').focus();
+  }
+
+  // ---------- the bar along the top ----------
+
+  function fillBar() {
+    const comp = wz.comp;
+    $('#wz-name').value = comp.name || '';
+    $('#wz-shape').value = comp.shape;
+    $('#wz-seconds').value = comp.seconds;
+    $('#wz-delete').hidden = !wz.entry;
+    $('#wz-show-shape').textContent = 'Template: ' + Compose.shape(comp.shape).name;
+    for (const b of document.querySelectorAll('#wz-show button')) { b.classList.toggle('on', b.dataset.show === wz.show); }
+  }
+
+  function setShow(show) {
+    if (wz.show === show) { return; }
+    wz.show = show;
+    fillBar();
+    render();
+  }
+
+  async function save() {
+    const first = $('#wz-name').value.trim();
+    if (!host.NAME_RE.test(first)) {
+      setStatus('Give it a name first, using letters, numbers, spaces, - _ ( ).', 'error');
+      $('#wz-name').focus();
+      return;
+    }
+    // Names differing only in capitals are one effect, so save over the one that is there, under its own spelling.
+    const typed = $('#wz-name').value.trim(), hit = host.mine().find((e) => e.name.toLowerCase() === typed.toLowerCase());
+    const name = hit ? hit.name : typed;
+    const same = !!hit && !!wz.entry && wz.entry.name === hit.name;
+    if (hit && !same && !confirm('Replace your existing effect "' + name + '"?')) { return; }
+    wz.comp.name = name;
+    const script = scriptOf(wz.comp);
+    if (script.length > 280 * 1024) { setStatus('This effect is too large to save. Use fewer "One of my effects" layers.', 'error'); return; }
+    try {
+      const res = await fetch('api/my-effects/' + encodeURIComponent(name), { method: 'PUT', body: script });
+      if (!res.ok) { throw new Error(await res.text()); }
+    } catch (err) { setStatus('Could not save: ' + (err.message || 'the server did not answer.'), 'error'); return; }
+    const copyOf = wz.entry && !same ? wz.entry.name : '';
+    wz.entry = await host.saved(name, wz.cats);
+    wz.clean = json();
+    saveDraft();
+    fillBar();
+    setStatus(copyOf ? `Saved as a new effect, "${name}". "${copyOf}" is still there too.` : `Saved to My effects as "${name}". It is on the mobile view too.`, 'good');
+  }
+
+  async function remove() {
+    if (!wz.entry) { return; }
+    const name = wz.entry.name;
+    const sure = await host.confirmDelete(`the effect "${name}"`, 'It is removed from My effects and from the mobile view of every scene.');
+    if (!sure) { return; }
+    const res = await fetch('api/my-effects/' + encodeURIComponent(name), { method: 'DELETE', headers: host.withPin(sure) });
+    if (!res.ok) { setStatus('Not deleted. ' + ((await res.text()) || ''), 'error'); return; }
+    wz.comp = null; wz.entry = null; wz.anim = null;
+    saveDraft();
+    await host.removed(name);
+  }
+
+  // ---------- starting ----------
+
+  function begin(comp, entry, cats, show) {
+    wz.comp = clone(comp);
+    if (!Compose.SHAPES.some((s) => s.id === wz.comp.shape)) { wz.comp.shape = 'cone'; }
+    wz.comp.seconds = Math.max(2, Math.min(120, Number(wz.comp.seconds) || 12));
+    wz.comp.base = /^#[0-9a-f]{6}$/i.test(wz.comp.base || '') ? wz.comp.base : '#000000';
+    wz.comp.layers = wz.comp.layers.filter((L) => L && Compose.type(L.type));
+    wz.entry = entry || null;
+    wz.cats = (cats || []).slice();
+    wz.clean = json();
+    wz.sel = wz.comp.layers.length - 1;
+    wz.show = show || 'mine';
+    wz.history = [wz.clean]; wz.at = 0;
+    wz.anim = null; wz.t = 0; wz.viewKey = '';
+    if (!wz.viewer) { wz.viewer = new TreeViewer($('#wz-view')); }
+    $('#wz-start').hidden = true;
+    $('#wz-edit').hidden = false;
+    setPlaying(true);
+    fillBar(); drawTimeline(); drawInspector(); undoButtons();
+    if (!host.treeOn()) { $('#wz-tree-status').textContent = ''; }
+    wz.held = false;
+    $('#wz-status').textContent = 'Drawing…';
+    $('#wz-status').className = '';
+    render();
+  }
+
+  // A saved effect that was made here, opened to be changed. Any "One of my effects" layers pick up the latest
+  // version of the effect they use.
+  async function open(entry, comp) {
+    begin(comp, entry, host.cats.effects[entry.name] || []);
+    wz.comp.name = entry.name;
+    wz.clean = json(); wz.history = [wz.clean];
+    fillBar();
+    const names = host.mine().map((e) => e.name);
+    let fresh = false;
+    for (const L of wz.comp.layers) {
+      if (L.type !== 'effect' || !names.includes(L.name) || L.name === entry.name) { continue; }
+      try {
+        const src = await sourceOf(L.name);
+        if (wz.entry === entry && src !== L.src) { L.src = src; fresh = true; }
+      } catch (err) { /* keep the copy it was saved with */ }
+    }
+    if (fresh && wz.entry === entry) { render(); }
+  }
+
+  function paintCards() {
+    const now = performance.now();
+    if (now - wz.thumbClock < 70) { return; }
+    wz.thumbClock = now;
+    for (const c of wz.cards) { if (c.t) { host.paintThumb(c.canvas, c.t, Math.floor(now / 1000 * c.t.fps) % c.t.frames); } }
+  }
+
+  function drawOne(comp) {
+    return new Promise((resolve, reject) => {
+      const w = new Worker('js/effect-worker.js');
+      const giveUp = setTimeout(() => { w.terminate(); reject(new Error('too slow')); }, 20000);
+      w.onmessage = (e) => {
+        clearTimeout(giveUp); w.terminate();
+        if (e.data.type === 'error') { reject(new Error(e.data.message)); return; }
+        resolve({ fps: e.data.fps, frameCount: e.data.frameCount, ledCount: e.data.ledCount, data: new Uint8Array(e.data.data) });
+      };
+      w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message)); };
+      w.postMessage({ script: scriptOf(comp), coords: host.coords(), maxFrameRate: 12, movieCapacity: host.capacity(), profile: 'rgb', overrides: null });
+    });
+  }
+
+  // The first screen: choose what to start from.
+  async function showStart() {
+    wz.comp = null; wz.entry = null; wz.anim = null;
+    if (wz.worker) { wz.worker.terminate(); wz.worker = null; }
+    $('#wz-start').hidden = false;
+    $('#wz-edit').hidden = true;
+    $('#wz-import-note').textContent = '';
+    const grid = $('#wz-starters'), job = ++wz.startJob, draft = readDraft();
+    grid.textContent = '';
+    wz.cards = [];
+    const list = STARTERS.map((s) => ({ name: s.name, about: s.about, comp: s.comp, go: () => begin(Object.assign({ name: '' }, s.comp), null, [], Compose.shape(s.comp.shape).lay === 'cone' ? 'mine' : 'shape') }));
+    if (draft) {
+      const entry = draft.entry ? host.mine().find((e) => e.name === draft.entry) : null;
+      list.unshift({ name: draft.comp.name || 'Unsaved effect', about: 'Carry on where you left off.', comp: draft.comp, tag: 'Not saved yet', go: () => {
+        begin(draft.comp, entry, draft.cats || []);
+        wz.clean = '';                                    // still unsaved work
+        saveDraft();
+      } });
+    }
+    for (const s of list) {
+      const canvas = el('canvas', { width: 220, height: 206 });
+      const card = el('button', { type: 'button', className: 'card wz-start-card' }, canvas,
+        el('span', { className: 'card-body' }, el('span', { className: 'card-name' }, el('span', { textContent: s.name })), el('span', { className: 'card-meta', textContent: s.about, title: s.about })));
+      if (s.tag) { card.append(el('span', { className: 'wz-tag', textContent: s.tag })); }
+      card.addEventListener('click', s.go);
+      grid.append(card);
+      wz.cards.push({ canvas, comp: s.comp, t: null });
+    }
+    for (const c of wz.cards.slice()) {
+      if (job !== wz.startJob || wz.comp) { return; }
+      if (!c.comp.layers.length && /^#0{6}$/.test(c.comp.base)) { continue; }
+      try {
+        const a = await drawOne(c.comp);
+        c.t = host.previewOf(a);
+      } catch (err) { /* the card simply stays dark */ }
+    }
+  }
+
+  // ---------- sharing: an effect as a file ----------
+  // Export writes the effect on screen to a small file; Import (on the start screen) opens such a file as a new,
+  // unsaved effect. Nothing in a file is trusted: tidy() rebuilds the effect from the kinds of layer, colours and
+  // settings this version knows, and drops everything else. Script layers cannot be checked that way, so the
+  // import asks about them; whatever is let in still runs locked down (see effect-worker.js).
+
+  function tidy(raw) {
+    if (!raw || typeof raw !== 'object' || !Array.isArray(raw.layers)) { return null; }
+    const num = (v, lo, hi, def) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : def; };
+    const plain = (v, def) => String(v || '').replace(/[^A-Za-z0-9 _\-()']/g, '').trim().slice(0, 60) || def;
+    const comp = {
+      name: plain(raw.name, ''),
+      shape: Compose.SHAPES.some((s) => s.id === raw.shape) ? raw.shape : 'cone',
+      seconds: Math.round(num(raw.seconds, 2, 120, 12)),
+      base: HEX.test(raw.base || '') ? String(raw.base).toLowerCase() : '#000000',
+      layers: []
+    };
+    for (const L of raw.layers.slice(0, 40)) {
+      const ty = L && typeof L === 'object' ? Compose.type(L.type) : null;
+      if (!ty) { continue; }
+      const out = Compose.newLayer(ty.id);
+      out.start = +num(L.start, 0, 1 - MIN_LENGTH, 0).toFixed(4);
+      out.end = +Math.max(out.start + MIN_LENGTH, num(L.end, 0, 1, 1)).toFixed(4);
+      out.fade = +num(L.fade, 0, 0.5, 0.04).toFixed(4);
+      out.opacity = +num(L.opacity, 0, 1, 1).toFixed(2);
+      out.blend = Compose.BLENDS.some((b) => b.id === L.blend) ? L.blend : 'normal';
+      if (L.hidden) { out.hidden = true; }
+      for (const c of ty.colors) {
+        const v = (L.colors || {})[c.key];
+        if (typeof v === 'string' && HEX.test(v)) { out.colors[c.key] = v.toLowerCase(); }
+      }
+      for (const p of ty.params) {
+        const v = (L.p || {})[p.key];
+        if (v === undefined || v === null) { continue; }
+        out.p[p.key] = p.kind === 'toggle' ? !!v : p.kind === 'select' ? Math.round(num(v, 0, p.options.length - 1, p.def)) : num(v, p.min, p.max, p.def);
+      }
+      if (ty.id === 'effect') {
+        if (typeof L.src !== 'string' || !L.src.trim() || L.src.length > 300 * 1024) { continue; }
+        out.src = L.src;
+        out.name = plain(L.name, 'Effect');
+      }
+      comp.layers.push(out);
+    }
+    return comp;
+  }
+
+  function exportEffect() {
+    const name = ($('#wz-name').value.trim().replace(/[^A-Za-z0-9 _\-()']/g, '') || 'My effect').slice(0, 60);
+    const file = { app: 'LED Studio', kind: 'effect', version: 1, name, composition: Object.assign({}, wz.comp, { name }) };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(file, null, 1)], { type: 'application/json' }));
+    const a = el('a', { href: url, download: name + '.effect.json' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setStatus(`Exported as "${name}.effect.json". Send that file to share this effect.`, 'good');
+  }
+
+  // A file may carry "One of my effects" layers, which are script. Asks what to do with them:
+  // resolves 'all', 'without' (leave those layers out), or null (do not import).
+  function askAboutScript(names) {
+    return new Promise((resolve) => {
+      const cancel = el('button', { type: 'button', textContent: 'Cancel' });
+      const without = el('button', { type: 'button', textContent: names.length === 1 ? 'Leave that layer out' : 'Leave those layers out' });
+      const all = el('button', { type: 'button', className: 'primary', textContent: 'Import everything' });
+      const card = el('div', { className: 'dialog-card wz-ask' }, el('h2', { textContent: 'This effect includes script', tabIndex: -1 }),
+        el('p', { textContent: `${names.length === 1 ? 'One of its layers is' : names.length + ' of its layers are'} made from another effect (${names.join(', ')}), which is a script. Scripts are run shut away from everything else: they can draw on your lights, but cannot reach this server, your network or the internet. Leave ${names.length === 1 ? 'it' : 'them'} out if you would rather not run someone else's script at all.` }),
+        el('div', { className: 'dialog-buttons' }, cancel, without, all));
+      const root = el('div', { className: 'dialog' }, card);
+      root.setAttribute('role', 'alertdialog');
+      root.setAttribute('aria-modal', 'true');
+      const done = (answer) => { root.remove(); document.removeEventListener('keydown', onKey); resolve(answer); };
+      const onKey = (e) => { if (e.key === 'Escape') { done(null); } };
+      cancel.addEventListener('click', () => done(null));
+      without.addEventListener('click', () => done('without'));
+      all.addEventListener('click', () => done('all'));
+      root.addEventListener('click', (e) => { if (e.target === root) { done(null); } });
+      document.addEventListener('keydown', onKey);
+      document.body.append(root);
+      cancel.focus();
+    });
+  }
+
+  async function importEffect(file) {
+    const note = $('#wz-import-note');
+    const say = (text, bad) => { note.textContent = text; note.className = bad ? 'bad' : ''; };
+    say('');
+    if (!file) { return; }
+    if (file.size > 2 * 1024 * 1024) { say(`"${file.name}" is too large to be an effect.`, true); return; }
+    let raw = null;
+    try {
+      const text = await file.text();
+      try {
+        const data = JSON.parse(text);
+        raw = data && data.composition ? Object.assign({ name: data.name }, data.composition) : data;
+      } catch (err) { raw = compositionOf(text); }                // a saved wizard effect's own .js file works too
+    } catch (err) { say(`"${file.name}" could not be read.`, true); return; }
+    const comp = tidy(raw);
+    if (!comp) { say(`"${file.name}" is not an effect exported from the Effect Wizard.`, true); return; }
+    const scripts = comp.layers.filter((L) => L.type === 'effect');
+    if (scripts.length) {
+      const answer = await askAboutScript(scripts.map((L) => L.name));
+      if (!answer) { return; }
+      if (answer === 'without') { comp.layers = comp.layers.filter((L) => L.type !== 'effect'); }
+    }
+    begin(comp, null, [], Compose.shape(comp.shape).lay === 'cone' ? 'mine' : 'shape');
+    wz.clean = '';                                                // it is not in My effects until it is saved
+    saveDraft();
+    setStatus(`Imported${comp.name ? ' "' + comp.name + '"' : ''}. Press Save to keep it in My effects.`, 'good');
+  }
+
+  function leaveToStart() {
+    if (dirty() && !confirm('Leave this effect? It has changes that are not saved.')) { return; }
+    wz.comp = null;
+    saveDraft();
+    showStart();
+  }
+
+  function bind() {
+    if (wz.bound) { return; }
+    wz.bound = true;
+    const shape = $('#wz-shape');
+    for (const s of Compose.SHAPES) { shape.append(el('option', { value: s.id, textContent: s.name, title: s.about })); }
+    shape.addEventListener('change', () => {
+      wz.comp.shape = shape.value;
+      wz.show = 'shape';            // show the shape that was just picked; "My lights" is one click away
+      fillBar(); changed(true); render();
+    });
+    $('#wz-name').addEventListener('input', () => { wz.comp.name = $('#wz-name').value.trim(); changed(); });
+    $('#wz-seconds').addEventListener('change', () => {
+      const v = Math.max(2, Math.min(120, Math.round(Number($('#wz-seconds').value) || 12)));
+      $('#wz-seconds').value = v;
+      wz.comp.seconds = v;
+      drawTimeline(); drawInspector(); changed(true);
+    });
+    for (const b of document.querySelectorAll('#wz-show button')) { b.addEventListener('click', () => setShow(b.dataset.show)); }
+    $('#wz-play').addEventListener('click', () => setPlaying(!wz.playing));
+    $('#wz-rotate').addEventListener('change', () => {
+      wz.rotate = $('#wz-rotate').checked;
+      if (wz.viewer) { wz.viewer.setOption('autoRotate', wz.rotate); }
+    });
+    $('#wz-add').addEventListener('click', addLayer);
+    $('#wz-undo').addEventListener('click', () => step(-1));
+    $('#wz-redo').addEventListener('click', () => step(1));
+    $('#wz-new').addEventListener('click', leaveToStart);
+    $('#wz-save').addEventListener('click', save);
+    $('#wz-delete').addEventListener('click', remove);
+    $('#wz-export').addEventListener('click', exportEffect);
+    $('#wz-import').addEventListener('click', () => $('#wz-import-file').click());
+    $('#wz-import-file').addEventListener('change', (e) => { const file = e.target.files[0]; e.target.value = ''; importEffect(file).catch(() => { const n = $('#wz-import-note'); n.textContent = 'That file could not be imported.'; n.className = 'bad'; }); });
+    // a file dropped on the start screen is imported too
+    $('#wz-start').addEventListener('dragover', (e) => { e.preventDefault(); });
+    $('#wz-start').addEventListener('drop', (e) => { e.preventDefault(); importEffect(e.dataTransfer.files[0]).catch(() => { const n = $('#wz-import-note'); n.textContent = 'That file could not be imported.'; n.className = 'bad'; }); });
+    $('#wz-tree').addEventListener('click', () => {
+      if (host.treeOn()) { host.treeStop(); return; }
+      if (wz.show !== 'mine') { wz.wantTree = true; setShow('mine'); return; }      // the real lights need it drawn for them
+      host.treeStart();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (!host.showing() || !wz.comp || document.querySelector('.dialog')) { return; }
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && !['range', 'checkbox', 'color'].includes(document.activeElement.type);
+      if ((e.ctrlKey || e.metaKey) && !typing && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
+        e.preventDefault();
+        step(e.key === 'y' || e.shiftKey ? 1 : -1);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); }
+    });
+  }
+
+  return {
+    // The sidebar's "Effect Wizard": carry on with what is open, or choose where to start.
+    shown() { bind(); if (!wz.comp) { showStart(); } },
+    open(entry, comp) { bind(); return open(entry, comp); },
+    tick,
+    dirty,
+    togglePlay() { if (wz.comp) { setPlaying(!wz.playing); } },
+    liveAnim: () => (wz.comp && wz.anim && wz.anim.real ? wz.anim : null),      // what to show on the real lights
+    current: () => wz.entry
+  };
+}

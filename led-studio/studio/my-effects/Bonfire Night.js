@@ -1,0 +1,5 @@
+// Bonfire Night
+// Made with the Effect Wizard in LED Studio. Open it there to change it.
+var composition = {"name":"Bonfire Night","shape":"cone","seconds":16,"base":"#03020c","layers":[{"type":"gradient","start":0,"end":1,"fade":0.04,"opacity":1,"blend":"normal","colors":{"a":"#1a0a2a","b":"#04031a"},"p":{}},{"type":"fire","start":0,"end":1,"fade":0.04,"opacity":1,"blend":"normal","colors":{"a":"#ffd27a","b":"#ff4a00"},"p":{"height":3,"speed":5}},{"type":"fireworks","start":0,"end":1,"fade":0.04,"opacity":1,"blend":"add","colors":{"a":"#ff5a2a","b":"#3ad0ff"},"p":{"bursts":12,"size":7,"glitter":6}},{"type":"fireworks","start":0,"end":1,"fade":0.04,"opacity":1,"blend":"add","colors":{"a":"#b6ff3a","b":"#ffffff"},"p":{"bursts":9,"size":8,"glitter":5}},{"type":"sparkle","start":0,"end":1,"fade":0.04,"opacity":1,"blend":"add","colors":{"a":"#ffffff","b":"#ffe9b0"},"p":{"amount":2}}]};
+var settings = Compose.settings(composition);
+var createAnimation = function (settings) { return Compose.animation(composition, settings); };

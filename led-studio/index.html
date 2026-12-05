@@ -1,0 +1,1244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<title>Remote</title>
+<script>
+  // Tells the server when this page runs into an error, so that it is in the log if someone asks for help.
+  // Only the error's own words and where in the page it happened are sent; at most 20 from one visit.
+  (function () {
+    var sent = 0;
+    function tell(kind, message, where) {
+      if (sent++ >= 20) { return; }
+      try {
+        fetch('api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+          body: JSON.stringify({ kind: String(kind), message: String(message).slice(0, 600), where: String(where || '').slice(0, 200) }) }).catch(function () {});
+      } catch (e) { /* nothing more can be done about it here */ }
+    }
+    window.addEventListener('error', function (e) {
+      tell('error', e.message || 'a file did not load', (String(e.filename || (e.target && (e.target.src || e.target.href)) || '').split('/').pop() || '') + (e.lineno ? ':' + e.lineno + ':' + e.colno : ''));
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e.reason;
+      tell('unfinished job', r && r.message ? r.message : r, r && r.stack ? String(r.stack).split('\n').slice(1, 3).join(' ').replace(/^\s*at\s+/, '').trim() : '');
+    });
+    window.reportProblem = tell;
+  })();
+</script>
+<script>
+  // Light or dark, as chosen on this device (the same choice LED Studio uses), applied before anything is drawn.
+  try { document.documentElement.dataset.theme = (localStorage.getItem('led-theme-remote') || localStorage.getItem('led-theme')) === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0b0c0e; --panel: #111316; --panel-2: #1c1f24; --fillc: #2a2e35; --line: #1f2227; --pit: #08090a;
+    --text: #f4f5f6; --muted: #9499a1; --faint: #9499a1; --soft: #c5c8ce;
+    --accent: #f4f5f6; --accent-ink: #0b0c0e; --mint: #6fe3a5; --bad: #ff9a8f;
+    --track: #15171b; --dot: #5a5f68; --scrim: rgba(4, 5, 6, .76); --pic: transparent;
+    color-scheme: dark;
+  }
+  /* Light mode: the page turns light, but the pictures of the lights stay on a dark ground, where lights can be seen. */
+  :root[data-theme="light"] {
+    --bg: #f5f6f7; --panel: #ffffff; --panel-2: #eceef1; --fillc: #d5d9de; --line: #e3e6ea; --pit: #0f1114;
+    --text: #15171a; --muted: #666c75; --faint: #666c75; --soft: #454a52;
+    --accent: #15171a; --accent-ink: #ffffff; --mint: #23a568; --bad: #c8372b;
+    --track: #e4e7eb; --dot: #b3b8bf; --scrim: rgba(20, 22, 26, .45); --pic: #0f1114;
+    color-scheme: light;
+  }
+  /* a design's card is all picture, with its name and buttons laid over it: it keeps the dark colours */
+  :root[data-theme="light"] .card { --panel: #0f1114; --line: #0f1114; --text: #f4f5f6; --muted: #9499a1; --faint: #9499a1; --soft: #c5c8ce; --mint: #6fe3a5; color: var(--text); }
+  :root[data-theme="light"] #hero-pic, :root[data-theme="light"] .ed-pic { --faint: #9499a1; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 Geist, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 640px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px 48px; }
+  button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  [hidden] { display: none !important; }
+
+  header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 14px; }
+  h1 { position: relative; flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; text-align: center; }
+  #tree-open { max-width: 100%; min-height: 44px; padding: 2px 8px; border-radius: 12px; font-weight: inherit; letter-spacing: inherit; transition: background .15s; }
+  #tree-open:active { background: var(--panel-2); }
+  #tree-open .title { display: flex; align-items: center; justify-content: center; gap: 3px; }
+  #tree-open .title svg { width: 14px; height: 14px; color: var(--muted); margin-right: -17px; }
+  .primary.busy { opacity: .6; }
+  .grow { flex: 1; min-width: 0; }
+  .dname { font-size: 14.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .device .hint { margin-top: 2px; }
+  .status { flex: none; font-size: 12.5px; color: var(--bad); }
+  .status.ok { color: var(--mint); }
+  .chip { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+  #now { display: block; font-weight: 400; letter-spacing: 0; margin: 2px 0 0; color: var(--muted); font-size: 12px; min-height: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #now::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--dot); vertical-align: 1px; }
+  #now.on::before { background: var(--mint); }
+  .head-buttons { display: flex; flex: none; gap: 4px; min-width: 84px; }      /* the same width each side, so the name stays in the middle */
+  .head-buttons.end { justify-content: flex-end; }
+  /* the list under the name: which scene (set of lights) this phone is controlling */
+  #scene-menu { position: absolute; z-index: 15; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: min(340px, 92vw); max-height: min(72dvh, 560px); overflow-y: auto; padding: 6px;
+    text-align: center; background: var(--panel); border-radius: 16px; box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgba(0, 0, 0, .35); font-weight: 400; letter-spacing: 0; }
+  #scene-menu .scene + .scene { border-top: 1px solid var(--line); }
+  #scene-menu .scene-head { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 11px; font-size: 15px; text-align: center; }
+  #scene-menu .scene-head:active { background: var(--panel-2); }
+  #scene-menu .scene.here .scene-head { font-weight: 600; }
+  #scene-menu .tick, #scene-menu .fold { width: 18px; height: 18px; }
+  #scene-menu .tick { color: var(--mint); }
+  #scene-menu .fold { color: var(--muted); transition: transform .15s; }
+  #scene-menu .tick svg, #scene-menu .fold svg { width: 18px; height: 18px; display: block; }
+  #scene-menu .scene-head[aria-expanded="true"] .fold { transform: rotate(180deg); }
+  #scene-menu .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #scene-menu .tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
+  #scene-menu .scene-panel { padding: 2px 12px 12px; font-size: 14px; }
+  #scene-menu .count { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
+  #scene-menu .device { padding: 9px 0; border-top: 1px solid var(--line); }
+  #scene-menu .dtop { display: flex; align-items: center; justify-content: center; gap: 8px; }
+  #scene-menu .dname { flex: none; max-width: 60%; }
+  #scene-menu .hint { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+  #scene-menu .primary { margin-top: 10px; }
+  #scene-menu .primary.choose { background: var(--panel-2); color: var(--text); }
+  #power, #more, #theme-btn { flex: none; width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--panel-2); color: var(--soft); transition: background .2s, color .2s; }
+  #power svg, #more svg, #theme-btn svg { width: 18px; height: 18px; }
+  #theme-btn .moon, :root[data-theme="light"] #theme-btn .sun { display: none; }
+  :root[data-theme="light"] #theme-btn .moon { display: block; }
+  #power.on { background: var(--mint); color: var(--accent-ink); }
+  #power.busy { opacity: .6; }
+  #more.active { color: var(--mint); }
+
+  #hero { display: flex; align-items: stretch; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 6px; margin-bottom: 14px; }
+  #hero-pic { position: relative; flex: none; width: 112px; height: 140px; border-radius: 16px; overflow: hidden; background: var(--pit); }
+  #hero-pic canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .hero-body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 10px 8px 8px 12px; }
+  #hero-label { margin: 0; font-size: 11px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--mint); }
+  #hero-name { margin: 4px 0 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .hero-actions { margin-top: auto; display: flex; gap: 8px; justify-content: flex-end; }
+  #hero-edit { flex: 1; height: 44px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-size: 14px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 7px; }
+  #hero-edit svg { width: 16px; height: 16px; stroke-width: 2; }
+  #hero-fav { flex: none; width: 44px; height: 44px; border-radius: 12px; background: var(--panel-2); display: grid; place-items: center; }
+  #hero-fav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  #hero-fav[aria-pressed="true"] svg { fill: currentColor; }
+
+  .bars { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
+  .bar { position: relative; }
+  .bar .top { position: absolute; left: 0; right: 0; top: 0; height: 54px; padding: 0 18px; display: flex; align-items: center; gap: 10px; pointer-events: none; font-size: 14px; }
+  .bar .top svg { width: 18px; height: 18px; flex: none; }
+  .bar label { flex: 1; font-weight: 500; }
+  .bar output { color: var(--soft); font-variant-numeric: tabular-nums; }
+  .bar.off { opacity: .42; }
+  .bar .hint { margin: 8px 4px 0; color: var(--muted); font-size: 12.5px; }
+  .bar input[type="range"] { display: block; height: 54px; border-radius: 16px; overflow: hidden; background: linear-gradient(to right, var(--fillc) var(--fill), var(--track) var(--fill)); }
+  .bar input[type="range"]::-webkit-slider-runnable-track { height: 54px; background: transparent; border-radius: 0; }
+  .bar input[type="range"]::-webkit-slider-thumb { width: 4px; height: 22px; margin-top: 16px; border-radius: 2px; box-shadow: none; }
+  .bar input[type="range"]::-moz-range-track { height: 54px; background: transparent; }
+  .bar input[type="range"]::-moz-range-progress { background: transparent; }
+  .bar input[type="range"]::-moz-range-thumb { width: 4px; height: 22px; border-radius: 2px; box-shadow: none; }
+
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 6px 16px; margin-bottom: 16px; }
+  .control { padding: 12px 0 8px; }
+  .control + .control { border-top: 1px solid var(--line); }
+  .control .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .panel .control .top svg { display: none; }
+  .control label { flex: 1; font-size: 14.5px; font-weight: 500; }
+  .control output { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .control .hint { margin: 8px 0 4px; color: var(--muted); font-size: 12.5px; }
+  input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 32px; margin: 0; background: transparent; --fill: 50%; }
+  input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--fill), var(--fillc) var(--fill)); }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%; background: var(--accent); border: 0; box-shadow: 0 1px 4px rgba(0, 0, 0, .5); }
+  input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: var(--fillc); }
+  input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+  input[type="range"]::-moz-range-thumb { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); border: 0; }
+
+  .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; padding: 4px; margin-bottom: 14px; background: var(--panel); border-radius: 14px; }
+  .tabs button { height: 40px; border-radius: 10px; color: var(--muted); font-size: 14px; font-weight: 500; transition: background .15s, color .15s; }
+  .tabs button[aria-selected="true"] { background: var(--fillc); color: var(--text); font-weight: 600; }
+  .tabs .count { opacity: .7; font-weight: 500; margin-left: 5px; }
+
+  /* categories made in LED Studio: a row of them to narrow the list down */
+  #cats { display: flex; gap: 6px; margin: -4px -16px 14px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  #cats::-webkit-scrollbar { display: none; }
+  #cats button { flex: none; height: 36px; padding: 0 15px; border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 14px; font-weight: 500; white-space: nowrap; }
+  #cats button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  #list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @media (min-width: 560px) { #list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+  .card { position: relative; border-radius: 18px; overflow: hidden; background: var(--panel); transition: opacity .2s, transform .12s; }
+  .card::after { content: ""; position: absolute; inset: 0; border-radius: 18px; pointer-events: none; box-shadow: inset 0 0 0 1px var(--line); transition: box-shadow .2s; }
+  .card.picked::after { box-shadow: inset 0 0 0 1.5px var(--soft); }
+  .card.current::after { box-shadow: inset 0 0 0 1.5px var(--mint); }
+  .card.busy { opacity: .55; }
+  .card:active { transform: scale(.985); }
+  .play { display: block; width: 100%; text-align: left; border-radius: 18px; }
+  .pic { position: relative; width: 100%; aspect-ratio: 4 / 5; background: var(--pic); }
+  .pic canvas { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 30px); display: block; }
+  .pic .none { position: absolute; inset: 0; display: grid; place-items: center; color: var(--faint); font-size: 13px; }
+  .meta { position: absolute; left: 14px; right: 14px; bottom: 11px; }
+  .name { display: block; font-weight: 500; font-size: 14px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .card.current .name::before { content: ""; display: inline-block; width: 12px; height: 12px; margin-right: 7px; vertical-align: -1px;
+    background: linear-gradient(var(--mint), var(--mint)) 0 100% / 3px 7px no-repeat, linear-gradient(var(--mint), var(--mint)) 4.5px 100% / 3px 12px no-repeat, linear-gradient(var(--mint), var(--mint)) 9px 100% / 3px 9px no-repeat; }
+  .state { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fav { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; color: var(--soft); transition: color .15s, transform .12s; }
+  .fav svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+  .fav[aria-pressed="true"] { color: var(--text); }
+  .fav[aria-pressed="true"] svg { fill: currentColor; }
+  .fav:active { transform: scale(.9); }
+  .fav.edit { right: auto; left: 0; }
+  .fav.edit svg { width: 17px; height: 17px; stroke-width: 1.7; }
+  .fav.pick { top: 8px; right: 8px; width: 30px; height: 30px; border-radius: 50%; background: var(--panel-2); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .fav.pick::after { content: ""; position: absolute; inset: -7px; }
+  .fav.pick svg { width: 15px; height: 15px; stroke-width: 2.2; fill: none !important; }
+  .fav.pick[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+
+  select { font: inherit; font-size: 14px; color: var(--text); background: var(--panel-2); border: 0; border-radius: 10px; padding: 8px 10px; }
+  .primary { display: block; width: 100%; margin-top: 6px; padding: 12px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 14.5px; transition: opacity .15s, background .15s, color .15s; }
+  .primary.stop { background: var(--panel-2); color: var(--text); }
+  .primary:disabled { opacity: .4; cursor: default; }
+
+  #more-sheet, #editor { position: fixed; inset: 0; z-index: 20; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { width: 100%; max-width: 640px; max-height: 94dvh; overflow-y: auto; background: var(--bg); border-top: 1px solid var(--line); border-radius: 24px 24px 0 0; padding: 16px 16px max(18px, env(safe-area-inset-bottom)); }
+  .sheet header { margin-bottom: 12px; }
+  .sheet h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sheet h3 { margin: 20px 4px 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
+  .sheet .panel { margin-bottom: 0; }
+  .closer, #ed-close { flex: none; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--panel-2); color: var(--soft); }
+  .closer svg, #ed-close svg { width: 17px; height: 17px; }
+  .line { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+  .line + .line { border-top: 1px solid var(--line); }
+  .line label { flex: 1; font-size: 14.5px; font-weight: 500; }
+  .line .hint, .sheet p.hint { margin: 0; color: var(--muted); font-size: 12.5px; }
+  .sheet p.hint { padding: 0 4px; margin-top: 8px; }
+  input[type="time"], input[type="text"] { font: inherit; font-size: 15px; color: var(--text); background: var(--panel-2); border: 0; border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  .sched select { flex: 1; min-width: 0; }
+  .sched .remove { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--soft); background: var(--panel-2); }
+  .sched .remove svg { width: 13px; height: 13px; }
+  .ghost { display: block; width: 100%; padding: 12px; border-radius: 12px; font-weight: 500; font-size: 14.5px; color: var(--text); background: var(--panel-2); text-align: center; text-decoration: none; }
+  .ghost + .ghost { margin-top: 8px; }
+  #stored-list .line span { flex: 1; font-size: 14.5px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #stored-list .line.off span { color: var(--muted); }
+  #stored-list button { flex: none; padding: 8px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 500; color: var(--text); background: var(--panel-2); }
+  #as-new { display: flex; gap: 8px; margin-bottom: 10px; }
+  #as-new input { flex: 1; }
+  #as-new .primary { width: auto; margin: 0; padding: 0 20px; flex: none; }
+  .ed-pic { position: relative; height: min(34dvh, 300px); border-radius: 18px; overflow: hidden; background: var(--pit); box-shadow: inset 0 0 0 1px var(--line); }
+  .ed-pic canvas { position: absolute; top: 0; bottom: 0; left: 50%; height: 100%; aspect-ratio: 4 / 5; transform: translateX(-50%); }
+  #ed-status { margin: 10px 4px 8px; min-height: 19px; font-size: 13px; color: var(--muted); }
+  #ed-status.bad { color: var(--bad); }
+  #ed-controls { padding: 4px 16px; margin-bottom: 14px; }
+  #ed-controls:empty { display: none; }
+  .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .swatch { display: flex; gap: 3px; padding: 6px; border-radius: 12px; background: var(--panel-2); }
+  .swatch[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+  .swatch i { display: block; width: 22px; height: 22px; border-radius: 7px; }
+  .own { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 11px 0 4px; color: var(--muted); font-size: 13px; }
+  .own input[type="color"] { width: 40px; height: 30px; padding: 0; border: 0; border-radius: 9px; background: none; }
+  .ed-actions { display: flex; gap: 8px; }
+  .ed-actions .primary { margin-top: 0; flex: 2; }
+  .ed-actions .primary.stop { flex: 1; padding-left: 4px; padding-right: 4px; }
+  #note { color: var(--muted); font-size: 14px; margin: 18px 4px 0; min-height: 20px; white-space: pre-wrap; text-align: center; }
+  #note.bad { color: var(--bad); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="head-buttons">
+      <button id="more" type="button" aria-label="Timers, transitions and backup">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+      </button>
+      <button id="theme-btn" type="button" aria-label="Switch to light mode">
+        <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/></svg>
+        <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>
+      </button>
+    </div>
+    <h1>
+      <button id="tree-open" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="scene-menu">
+        <span class="title"><span id="title-text">Lights</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span>
+        <span id="now">&nbsp;</span>
+      </button>
+      <div id="scene-menu" role="menu" hidden></div>
+    </h1>
+    <div class="head-buttons end">
+      <button id="power" type="button" aria-pressed="false" aria-label="Lights on or off">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.2a8 8 0 1 0 11.4 0"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <section id="hero" aria-label="Now playing" hidden>
+    <div id="hero-pic"></div>
+    <div class="hero-body">
+      <p id="hero-label">Now playing</p>
+      <h2 id="hero-name"></h2>
+      <div class="hero-actions">
+        <button type="button" id="hero-edit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M5 7h7M16 7h3M5 12h3M12 12h7M5 17h9M18 17h1"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>Adjust</button>
+        <button type="button" id="hero-fav" aria-pressed="false" aria-label="Favorite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="bars" aria-label="Controls">
+    <div class="bar" id="bright-row">
+      <input id="bright" type="range" min="5" max="100" step="1" value="100">
+      <div class="top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/></svg>
+        <label for="bright">Brightness</label>
+        <output id="bright-out" for="bright">–</output>
+      </div>
+    </div>
+    <div class="bar" id="speed-row">
+      <input id="speed" type="range" min="25" max="200" step="5" value="100">
+      <div class="top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 17a8.5 8.5 0 1 1 15 0"/><path d="M12 13.5l4-5"/><circle cx="12" cy="14" r="1.2" fill="currentColor"/></svg>
+        <label for="speed">Speed</label>
+        <output id="speed-out" for="speed">–</output>
+      </div>
+      <p class="hint" id="speed-hint" hidden>Speed works on the designs with a moving preview, not on effects stored on the lights.</p>
+    </div>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" id="tab-all" aria-selected="true">All</button>
+    <button type="button" role="tab" id="tab-fav" aria-selected="false">Favorites<span class="count" id="fav-count"></span></button>
+    <button type="button" role="tab" id="tab-list" aria-selected="false">Playlist<span class="count" id="list-count"></span></button>
+  </div>
+
+  <div id="cats" role="group" aria-label="Categories" hidden></div>
+
+  <section class="panel" id="playlist-panel" aria-label="Playlist" hidden>
+    <div class="control">
+      <div class="top">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
+        <label for="every">Change scene every</label>
+        <select id="every">
+          <option value="30">30 seconds</option>
+          <option value="60">1 minute</option>
+          <option value="120">2 minutes</option>
+          <option value="300">5 minutes</option>
+          <option value="600">10 minutes</option>
+          <option value="900">15 minutes</option>
+          <option value="1800">30 minutes</option>
+          <option value="3600">1 hour</option>
+        </select>
+      </div>
+      <div class="top">
+        <label for="pl-transition">Transition</label>
+        <select id="pl-transition"></select>
+      </div>
+      <button type="button" class="primary" id="playlist-go" disabled>Start playlist</button>
+      <p class="hint" id="playlist-hint">Tap the designs below to add them, in the order you want them to play.</p>
+    </div>
+  </section>
+
+  <div id="list"></div>
+  <p id="note">Loading…</p>
+</main>
+
+<div id="more-sheet" role="dialog" aria-modal="true" aria-labelledby="more-title" hidden>
+  <div class="sheet">
+    <header>
+      <h2 id="more-title">Timers and more</h2>
+      <button type="button" class="closer" id="more-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+
+    <h3>Sleep timer</h3>
+    <section class="panel">
+      <div class="line">
+        <label for="sleep">Turn the lights off in</label>
+        <select id="sleep">
+          <option value="">Choose…</option>
+          <option value="15">15 minutes</option>
+          <option value="30">30 minutes</option>
+          <option value="45">45 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="90">1½ hours</option>
+          <option value="120">2 hours</option>
+          <option value="180">3 hours</option>
+          <option value="0">Cancel the timer</option>
+        </select>
+      </div>
+    </section>
+    <p class="hint" id="sleep-note"></p>
+
+    <h3>Every day</h3>
+    <section class="panel" id="sched-list"></section>
+    <button type="button" class="ghost" id="sched-add" style="margin-top:10px">Add a time</button>
+    <p class="hint" id="sched-note"></p>
+
+    <h3>Changing between designs</h3>
+    <section class="panel">
+      <div class="line">
+        <label for="transition">Transition</label>
+        <select id="transition"></select>
+      </div>
+    </section>
+
+    <div id="stored-block" hidden>
+      <h3>Effects stored on the lights</h3>
+      <section class="panel" id="stored-list"></section>
+      <p class="hint">These were put on the lights by their own app. Hiding one only takes it off this remote; nothing on the lights changes.</p>
+    </div>
+
+    <h3>Backup</h3>
+    <a class="ghost" id="backup-get" href="api/backup" download>Download a backup</a>
+    <button type="button" class="ghost" id="backup-put">Restore from a backup…</button>
+    <input type="file" id="backup-file" accept=".zip,application/zip" hidden>
+    <p class="hint" id="backup-note">A backup holds every design with its settings and preview, your favorites, playlist and timers.</p>
+  </div>
+</div>
+
+<div id="editor" role="dialog" aria-modal="true" aria-labelledby="ed-name" hidden>
+  <div class="sheet">
+    <header>
+      <h2 id="ed-name"></h2>
+      <button type="button" id="ed-close" aria-label="Close without saving">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </header>
+    <div class="ed-pic"><canvas id="ed-canvas" aria-hidden="true"></canvas></div>
+    <p id="ed-status"></p>
+    <section class="panel" id="ed-controls" aria-label="Settings"></section>
+    <div id="as-new" hidden>
+      <input type="text" id="as-new-name" maxlength="40" placeholder="Name for the new design" aria-label="Name for the new design">
+      <button type="button" class="primary" id="as-new-go">Create</button>
+    </div>
+    <div class="ed-actions">
+      <button type="button" class="primary stop" id="ed-reset">Reset</button>
+      <button type="button" class="primary stop" id="ed-copy" disabled>Save as new</button>
+      <button type="button" class="primary" id="ed-save" disabled>Save</button>
+    </div>
+  </div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const list = $('list'), note = $('note'), powerBtn = $('power');
+  const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
+  const TUNE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M5 7h7M16 7h3M5 12h3M12 12h7M5 17h9M18 17h1"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>';
+  const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>';
+  let state = null, busy = false, listKey = '', tab = 'all', everyHeld = 0, cat = '', catKey = '';
+  const cards = new Map();      // design id -> { card, fav }
+  const players = new Set();    // previews currently on screen
+
+  // ---- animated preview: the tree's LEDs as glowing dots ----
+  function makePlayer(canvas, p) {
+    const bytes = Uint8Array.from(atob(p.rgb), (c) => c.charCodeAt(0));
+    const player = { canvas, p, bytes, shown: -1, started: performance.now() };
+    new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) { players.add(player); } else { players.delete(player); }
+    }).observe(canvas);
+  }
+
+  function draw(player, now) {
+    const { canvas, p, bytes } = player;
+    const frame = Math.floor((now - player.started) / 1000 * p.fps) % p.frames;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
+    if (!w || !h || (frame === player.shown && canvas.width === w)) { return; }
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    player.shown = frame;
+    const ctx = canvas.getContext('2d');
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, w, h);
+    ctx.globalCompositeOperation = 'lighter';
+    const r = Math.max(1, w / 110), base = frame * p.count * 3, xy = p.xy;
+    for (let i = 0; i < p.count; i++) {
+      const o = base + i * 3, red = bytes[o], green = bytes[o + 1], blue = bytes[o + 2];
+      if (red < 14 && green < 14 && blue < 14) { continue; }
+      ctx.fillStyle = 'rgb(' + red + ',' + green + ',' + blue + ')';
+      ctx.beginPath();
+      ctx.arc((xy[2 * i] * 0.4 + 0.5) * w, (0.94 - xy[2 * i + 1] * 0.86) * h, r, 0, 6.2832);
+      ctx.fill();
+    }
+  }
+
+  function tick(now) {
+    if (!document.hidden) { for (const player of players) { draw(player, now); } }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+
+  async function loadPreview(effect, pic, still) {
+    try {
+      const res = await fetch('api/preview/' + encodeURIComponent(effect.id) + '?v=' + effect.preview + '&s=' + (state && state.scene || ''));   // a design looks different on each scene's lights
+      if (!res.ok) { throw new Error('missing'); }
+      const p = await res.json();
+      if (still && !still()) { return; }           // something else is playing by now
+      const canvas = document.createElement('canvas');
+      canvas.setAttribute('aria-hidden', 'true');
+      pic.textContent = '';
+      pic.append(canvas);
+      makePlayer(canvas, p);
+    } catch (err) { /* leave the "No preview" label */ }
+  }
+
+  // ---- sliders ----
+  const sliders = {
+    bright: { input: $('bright'), out: $('bright-out'), path: 'brightness', text: (v) => v + '%', held: 0, timer: 0 },
+    speed: { input: $('speed'), out: $('speed-out'), path: 'speed', text: (v) => (v / 100).toFixed(2).replace(/\.?0+$/, '') + '×', held: 0, timer: 0 }
+  };
+  function paint(s) {
+    const i = s.input, v = Number(i.value);
+    i.style.setProperty('--fill', ((v - i.min) / (i.max - i.min) * 100) + '%');
+    s.out.textContent = s.text(v);
+  }
+  for (const s of Object.values(sliders)) {
+    const send = () => { clearTimeout(s.timer); s.timer = 0; post(s.path, { value: Number(s.input.value) }); };
+    s.input.addEventListener('input', () => {
+      s.held = Date.now();                       // while a finger is on it, the page's refresh leaves it alone
+      paint(s);
+      if (!s.timer) { s.timer = setTimeout(send, 220); }
+    });
+    s.input.addEventListener('change', send);
+    paint(s);
+  }
+
+  // ---- the list ----
+  function visible(s) {
+    const all = cat ? s.effects.filter((e) => (e.cats || []).includes(cat)) : s.effects;      // the chosen category, if any
+    if (tab === 'fav') { return all.filter((e) => s.favorites.includes(e.id)); }
+    if (tab === 'list') { return all.filter((e) => e.library); }     // only designs the remote streams can cross-fade
+    return all;
+  }
+
+  // The row of categories. Tapping one shows only its designs; tapping it again, or "All", shows everything.
+  function drawCats(s) {
+    const names = s.categories || [];
+    if (!names.includes(cat)) { cat = ''; }
+    const key = names.join('|') + '>' + cat;
+    $('cats').hidden = !names.length;
+    if (key === catKey) { return; }
+    catKey = key;
+    $('cats').textContent = '';
+    for (const name of [''].concat(names)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = name || 'All';
+      b.setAttribute('aria-pressed', String(cat === name));
+      b.addEventListener('click', () => { cat = cat === name ? '' : name; if (state) { show(state); } });
+      $('cats').append(b);
+    }
+  }
+
+  function sendPlaylist(ids, on) {
+    post('playlist', { ids, seconds: Number($('every').value), on });
+  }
+  function togglePick(id) {
+    if (!state) { return; }
+    const ids = state.playlist.ids.slice(), at = ids.indexOf(id);
+    if (at >= 0) { ids.splice(at, 1); } else { ids.push(id); }
+    state.playlist.ids = ids;
+    show(state);                                   // answer the tap straight away
+    sendPlaylist(ids, state.playlist.on && ids.length > 0);
+  }
+
+  function build(s) {
+    list.textContent = '';
+    cards.clear();
+    for (const p of players) { if (!p.canvas.isConnected) { players.delete(p); } }   // the big preview up top keeps playing
+    for (const e of visible(s)) {
+      const card = document.createElement('article');
+      card.className = 'card';
+      const play = document.createElement('button');
+      play.type = 'button';
+      play.className = 'play';
+      play.setAttribute('aria-label', 'Play ' + e.name);
+      const pic = document.createElement('div');
+      pic.className = 'pic';
+      const none = document.createElement('span');
+      none.className = 'none';
+      none.textContent = e.preview ? '' : 'No preview';
+      pic.append(none);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      const name = document.createElement('span');
+      name.className = 'name';
+      name.textContent = e.name;
+      const st = document.createElement('span');
+      st.className = 'state';
+      meta.append(name, st);
+      play.append(pic, meta);
+      const picking = tab === 'list';
+      const fav = document.createElement('button');
+      fav.type = 'button';
+      fav.className = picking ? 'fav pick' : 'fav';
+      if (picking) {
+        play.setAttribute('aria-label', 'Add or remove ' + e.name);
+        play.addEventListener('click', () => togglePick(e.id));
+        fav.addEventListener('click', () => togglePick(e.id));
+      } else {
+        play.addEventListener('click', () => act('play', { id: e.id }, card));
+        fav.innerHTML = STAR;
+        fav.addEventListener('click', () => {
+          const on = fav.getAttribute('aria-pressed') !== 'true';
+          fav.setAttribute('aria-pressed', String(on));        // answer the tap straight away
+          post('favorite', { id: e.id, on });
+        });
+      }
+      card.append(play, fav);
+      if (!picking && e.editable) {
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.className = 'fav edit';
+        edit.innerHTML = TUNE;
+        edit.setAttribute('aria-label', 'Change the settings of ' + e.name);
+        edit.addEventListener('click', () => openEditor(e));
+        card.append(edit);
+      }
+      list.append(card);
+      cards.set(e.id, { card, fav, st, name: e.name });
+      if (e.preview) { loadPreview(e, pic); }
+    }
+  }
+
+  // ---- the card up top: what is on the tree right now ----
+  let heroKey = null;
+  function drawHero(s, playing) {
+    const showing = s.on && !!playing;
+    $('hero').hidden = !showing;
+    if (!showing) { heroKey = null; $('hero-pic').textContent = ''; return; }
+    const key = playing.id + ':' + playing.preview;
+    if (key !== heroKey) {
+      heroKey = key;
+      $('hero-pic').textContent = '';
+      if (playing.preview) { loadPreview(playing, $('hero-pic'), () => heroKey === key); }
+    }
+    $('hero-label').textContent = s.playlist.on ? 'Playlist · now playing' : 'Now playing';
+    $('hero-name').textContent = playing.name;
+    $('hero-edit').hidden = !playing.editable;
+    const isFav = s.favorites.includes(playing.id);
+    $('hero-fav').setAttribute('aria-pressed', String(isFav));
+    $('hero-fav').setAttribute('aria-label', (isFav ? 'Remove ' : 'Add ') + playing.name + (isFav ? ' from favorites' : ' to favorites'));
+  }
+  $('hero-edit').addEventListener('click', () => {
+    const e = state && state.effects.find((x) => x.id === state.current);
+    if (e) { openEditor(e); }
+  });
+  $('hero-fav').addEventListener('click', () => {
+    if (!state || !state.current) { return; }
+    const on = $('hero-fav').getAttribute('aria-pressed') !== 'true';
+    $('hero-fav').setAttribute('aria-pressed', String(on));        // answer the tap straight away
+    post('favorite', { id: state.current, on });
+  });
+
+  // The name at the top is chosen in LED Studio ("Mobile view").
+  function showTitle(s) {
+    const title = s.title || 'Lights';
+    if ($('title-text').textContent !== title) { $('title-text').textContent = title; document.title = title; }
+  }
+
+  function show(s) {
+    showTitle(s);
+    drawCats(s);
+    state = s;
+    powerBtn.classList.toggle('on', s.on);
+    powerBtn.classList.remove('busy');
+    powerBtn.setAttribute('aria-pressed', String(s.on));
+    const playing = s.effects.find((e) => e.id === s.current);
+    const now = $('now');
+    now.textContent = '';
+    now.textContent = s.finding ? 'Showing the string ends' : s.previewing ? 'LED Studio is trying out a design' : (s.on ? 'On' : 'Off') + (s.leds ? ' · ' + s.leds.toLocaleString('en-US') + ' lights' : '') + (s.synced ? ' · in sync' : '');
+    now.classList.toggle('on', s.on);
+    if (unfolded.panel && unfolded.id === s.scene && !$('scene-menu').hidden) { drawSceneDetails(unfolded.panel, s, s.scene); }
+    drawHero(s, playing);
+    if (s.on && s.sleep > 0) { now.append(' · off in ' + Math.max(1, Math.round(s.sleep / 60)) + ' min'); }
+    $('more').classList.toggle('active', s.sleep > 0 || s.schedule.length > 0);
+    if (!$('more-sheet').hidden) { drawMore(s); }
+
+    for (const [key, value] of [['bright', s.brightness], ['speed', s.speed]]) {
+      const sl = sliders[key];
+      if (Date.now() - sl.held > 2500 && Number(sl.input.value) !== value) { sl.input.value = value; paint(sl); }
+    }
+    const speedOff = !s.can_speed;
+    sliders.speed.input.disabled = speedOff;
+    $('speed-row').classList.toggle('off', speedOff);
+    $('speed-hint').hidden = !(speedOff && s.on && playing);
+
+    $('fav-count').textContent = s.favorites.length ? s.favorites.filter((f) => s.effects.some((e) => e.id === f)).length : '';
+    const picks = s.playlist.ids;
+    $('list-count').textContent = picks.length || '';
+    $('playlist-panel').hidden = tab !== 'list';
+    const every = $('every');
+    if (Date.now() - everyHeld > 2500 && Number(every.value) !== s.playlist.seconds) {
+      if (![...every.options].some((o) => Number(o.value) === s.playlist.seconds)) { every.add(new Option(s.playlist.seconds + ' seconds', s.playlist.seconds)); }
+      every.value = s.playlist.seconds;
+    }
+    const plTr = $('pl-transition');
+    if (plTr.options.length !== s.transitions.length) { plTr.textContent = ''; for (const k of s.transitions) { plTr.add(new Option(TRANSITION_NAMES[k] || k, k)); } }
+    if (Date.now() - moreHeld > 2500) { plTr.value = s.transition; }
+    const go = $('playlist-go');
+    go.disabled = !picks.length;
+    go.textContent = s.playlist.on ? 'Stop playlist' : 'Start playlist';
+    go.classList.toggle('stop', s.playlist.on);
+    $('playlist-hint').textContent = !picks.length ? 'Tap the designs below to add them, in the order you want them to play.'
+      : s.playlist.on ? 'Playing ' + picks.length + ' scene' + (picks.length === 1 ? '' : 's') + ' in turn, fading from one to the next.'
+      : picks.length + ' scene' + (picks.length === 1 ? '' : 's') + ' chosen. The numbers show the order.';
+    // Only rebuild the cards when the list itself changed, so previews keep playing between refreshes.
+    const shown = visible(s);
+    const key = tab + '|' + cat + '|' + shown.map((e) => e.id + ':' + e.name + ':' + e.preview + ':' + e.editable).join('|');
+    if (key !== listKey) { listKey = key; build(s); }
+    for (const [id, c] of cards) {
+      const current = s.on && id === s.current, isFav = s.favorites.includes(id);
+      c.card.classList.toggle('current', current);
+      c.card.classList.remove('busy');
+      if (tab === 'list') {
+        const at = picks.indexOf(id);
+        c.card.classList.toggle('picked', at >= 0);
+        c.st.textContent = current ? 'Playing' : at >= 0 ? 'In the playlist' : 'Tap to add';
+        c.fav.setAttribute('aria-pressed', String(at >= 0));
+        c.fav.setAttribute('aria-label', (at >= 0 ? 'Remove ' : 'Add ') + c.name + (at >= 0 ? ' from the playlist' : ' to the playlist'));
+        if (at >= 0) { c.fav.textContent = at + 1; } else if (!c.fav.firstElementChild) { c.fav.innerHTML = PLUS; }
+        continue;
+      }
+      c.st.textContent = current ? 'Playing' : 'Tap to play';
+      c.fav.setAttribute('aria-pressed', String(isFav));
+      c.fav.setAttribute('aria-label', (isFav ? 'Remove ' : 'Add ') + c.name + (isFav ? ' from favorites' : ' to favorites'));
+    }
+    if (s.setup === false) { note.className = ''; note.textContent = 'The lights have not been set up yet. Open LED Studio on a computer and follow the setup there.'; }
+    else if (s.problems.length) { note.className = 'bad'; note.textContent = s.problems.join('\n'); }
+    else if (!s.effects.length) { note.className = ''; note.textContent = 'No designs yet.'; }
+    else if (!shown.length && cat) { note.className = ''; note.textContent = 'Nothing in ' + cat + (tab === 'fav' ? ' among your favorites.' : ' yet.'); }
+    else if (!shown.length && tab === 'list') { note.className = ''; note.textContent = 'No designs to choose from yet.'; }
+    else if (!shown.length) { note.className = ''; note.textContent = 'No favorites yet. Tap the star on a design to keep it here.'; }
+    else if (tab === 'list' && s.effects.some((e) => !e.library)) { note.className = ''; note.textContent = 'Effects stored on the lights cannot be part of a playlist.'; }
+    else { note.className = ''; note.textContent = ''; }
+  }
+
+  let latest = 0;
+  async function refresh() {
+    if (busy || document.hidden) { return; }
+    const mine = ++latest;
+    try {
+      const res = await fetch('api/state');
+      if (res.status === 401) { location.reload(); return; }      // a PIN has been set: the reload shows the keypad
+      const s = await res.json();
+      if (mine === latest) { show(s); }
+    } catch (err) { note.className = 'bad'; note.textContent = 'Cannot reach the server.'; }
+  }
+
+  // Small changes (sliders, favorites): send, and take the newest answer.
+  async function post(what, body) {
+    const mine = ++latest;
+    const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 20000);      // never leave the buttons waiting for good
+    try {
+      const res = await fetch('api/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: giveUp.signal });
+      if (res.status === 401) { location.reload(); return; }
+      const s = await res.json();
+      if (mine === latest && s.effects) { show(s); }
+    } catch (err) { note.className = 'bad'; note.textContent = 'That did not go through. Try again.'; }
+    finally { clearTimeout(timer); }
+  }
+
+  // Playing a design or switching the lights: one at a time.
+  async function act(what, body, element) {
+    if (busy) { return; }
+    busy = true;
+    if (element) { element.classList.add('busy'); }
+    await post(what, body);
+    if (element) { element.classList.remove('busy'); }
+    busy = false;
+  }
+
+  // ---- editing a design: its sliders and colours, with the phone itself redrawing the design ----
+  const ed = { design: null, layout: null, settings: null, sig: '', anim: null, worker: null, run: 0, player: null, timer: 0, saving: false };
+  const edStatus = (text, bad) => { $('ed-status').textContent = text; $('ed-status').className = bad ? 'bad' : ''; };
+
+  async function openEditor(e) {
+    const mine = ++ed.run;                       // so a slow answer for a design that has since been closed is dropped
+    $('ed-name').textContent = e.name;
+    $('ed-controls').textContent = '';
+    $('ed-save').disabled = true; $('ed-copy').disabled = true;
+    $('as-new').hidden = true; $('as-new-name').value = '';
+    $('editor').hidden = false;
+    document.body.style.overflow = 'hidden';
+    edStatus('Loading…');
+    ed.settings = null; ed.sig = ''; ed.anim = null;
+    try {
+      if (!ed.layout) {
+        const L = await (await fetch('layout.json')).json();
+        ed.layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount };
+      }
+      const res = await fetch('api/design/' + encodeURIComponent(e.id));
+      if (!res.ok) { throw new Error('missing'); }
+      const design = await res.json();
+      if (mine !== ed.run) { return; }
+      ed.design = design;
+      generate(ed.design.settings);
+    } catch (err) { if (mine === ed.run) { edStatus('This design cannot be edited here.', true); } }
+  }
+
+  function closeEditor() {
+    if (ed.saving) { return; }                    // let a save finish: closing half way left the design half saved
+    if (ed.worker) { ed.worker.terminate(); ed.worker = null; }
+    clearTimeout(ed.timer);
+    if (ed.player) { players.delete(ed.player); ed.player = null; }
+    ed.run++;
+    $('editor').hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  // Runs the design's script with the chosen settings and shows the result in the sheet.
+  function generate(overrides) {
+    if (ed.worker) { ed.worker.terminate(); }
+    const mine = ++ed.run;
+    const worker = ed.worker = new Worker('effect-worker.js');
+    edStatus('Drawing…');
+    const giveUp = setTimeout(() => { if (mine === ed.run) { worker.terminate(); edStatus('That took too long on this phone. Try a shorter loop.', true); } }, 45000);
+    worker.onmessage = (ev) => {
+      if (mine !== ed.run) { return; }
+      clearTimeout(giveUp);
+      const m = ev.data;
+      if (m.type === 'error') { edStatus('This design hit a problem: ' + m.message, true); window.reportProblem('design', m.message, 'adjusting a design'); return; }
+      ed.anim = { fps: m.fps, frames: m.frameCount, count: m.ledCount, data: new Uint8Array(m.data) };
+      // Keep the settings the controls on screen are wired to; swapping in the copy that came back left the
+      // sliders changing an old copy, so only the first change ever took effect.
+      if (!ed.settings || edSig(m.settings) !== ed.sig) { ed.settings = m.settings; }
+      drawControls();
+      const p = buildPreview(ed.anim);
+      if (ed.player) { players.delete(ed.player); }
+      ed.player = { canvas: $('ed-canvas'), p, bytes: p.bytes, shown: -1, started: performance.now() };
+      players.add(ed.player);
+      $('ed-save').disabled = false; $('ed-copy').disabled = false;
+      edStatus((m.frameCount / m.fps).toFixed(0) + ' second loop. Save to put it on the lights.');
+    };
+    worker.onerror = () => { if (mine === ed.run) { clearTimeout(giveUp); edStatus('This design could not be drawn on this phone.', true); } };
+    worker.postMessage({ script: ed.design.script, coords: ed.layout.coords, maxFrameRate: ed.design.fps || 12, movieCapacity: 2000, profile: 'rgb', overrides: overrides || null });
+  }
+  function regenerateSoon() {
+    $('ed-save').disabled = true; $('ed-copy').disabled = true;
+    clearTimeout(ed.timer);
+    ed.timer = setTimeout(() => generate(ed.settings), 250);
+  }
+
+  function cssColour(h) {
+    const m = /^(0x|#)?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(h).trim());
+    return m ? '#' + m[2] : '#000000';
+  }
+
+  const edSig = (list) => JSON.stringify((list || []).map((s) => [s.paramName, s.type, s.minValue, s.maxValue, (s.options || []).length, s.type === 'color-well' ? s.defaultValue : 0]));
+  function drawControls() {
+    const list = ed.settings || [];
+    const sig = edSig(list);
+    if (sig === ed.sig) { return; }                // same controls as before: leave them alone so a drag is not interrupted
+    ed.sig = sig;
+    const box = $('ed-controls');
+    box.textContent = '';
+    list.forEach((s, index) => {
+      const row = document.createElement('div');
+      row.className = 'control';
+      const top = document.createElement('div');
+      top.className = 'top';
+      const label = document.createElement('label');
+      label.textContent = s.title || s.paramName || 'Setting';
+      top.append(label);
+      row.append(top);
+      if (s.type === 'slider') {
+        const out = document.createElement('output');
+        const input = document.createElement('input');
+        input.type = 'range'; input.min = s.minValue; input.max = s.maxValue; input.step = 1; input.value = s.defaultValue;
+        input.id = 'ed-s' + index; label.htmlFor = input.id;
+        const paintIt = () => { input.style.setProperty('--fill', ((input.value - input.min) / (input.max - input.min || 1) * 100) + '%'); out.textContent = input.value; };
+        input.addEventListener('input', () => { s.defaultValue = Number(input.value); paintIt(); regenerateSoon(); });
+        paintIt();
+        top.append(out);
+        row.append(input);
+      } else if (s.type === 'color-well' && Array.isArray(s.options)) {
+        const sw = document.createElement('div');
+        sw.className = 'swatches';
+        s.options.forEach((pal, pi) => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.className = 'swatch';
+          b.setAttribute('aria-pressed', String(pi === s.defaultValue));
+          b.setAttribute('aria-label', 'Colour set ' + (pi + 1));
+          (Array.isArray(pal) ? pal : [pal]).forEach((c) => { const dot = document.createElement('i'); dot.style.background = cssColour(c); b.append(dot); });
+          b.addEventListener('click', () => { s.defaultValue = pi; ed.sig = ''; drawControls(); regenerateSoon(); });
+          sw.append(b);
+        });
+        row.append(sw);
+        const chosen = s.options[s.defaultValue];
+        if (Array.isArray(chosen)) {
+          const own = document.createElement('div');
+          own.className = 'own';
+          own.append('Change a colour:');
+          chosen.forEach((c, ci) => {
+            const m = /^(0x|#)?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(c).trim());
+            if (!m) { return; }
+            const input = document.createElement('input');
+            input.type = 'color'; input.value = '#' + m[2].toLowerCase();
+            input.setAttribute('aria-label', (s.title || 'Colour') + ', colour ' + (ci + 1));
+            input.addEventListener('input', () => {
+              chosen[ci] = (m[1] || '') + input.value.slice(1).toUpperCase() + (m[3] || '');
+              const dot = sw.children[s.defaultValue].children[ci];
+              if (dot) { dot.style.background = input.value; }
+              regenerateSoon();
+            });
+            own.append(input);
+          });
+          row.append(own);
+        }
+      } else { return; }
+      box.append(row);
+    });
+  }
+
+  // A small moving picture of the design: a few hundred LEDs seen from the front, far side dimmed as branches would.
+  function buildPreview(a) {
+    const c = ed.layout.coords, n = a.count;
+    let minY = Infinity, maxY = -Infinity;
+    const xs = [], zs = [];
+    for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); xs.push(c[3 * i]); zs.push(c[3 * i + 2]); }
+    xs.sort((p, q) => p - q); zs.sort((p, q) => p - q);
+    const tx = xs[n >> 1], tz = zs[n >> 1], keep = [];
+    for (let i = 0; i < n; i++) { if (Math.abs(c[3 * i]) <= 1.15 && Math.abs(c[3 * i + 2]) <= 1.15) { keep.push(i); } }
+    const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
+    const stepFrame = Math.max(1, Math.ceil(a.frames / 120)), frames = Math.ceil(a.frames / stepFrame);
+    const xy = [], seen = [];
+    for (const i of leds) {
+      xy.push(+c[3 * i].toFixed(3), +((c[3 * i + 1] - minY) / (maxY - minY || 1)).toFixed(3));
+      const dx = c[3 * i] - tx, dz = c[3 * i + 2] - tz, away = Math.hypot(dx, dz);
+      if (away < 0.15) { seen.push(1); continue; }
+      const s = Math.max(0, Math.min(1, (-dz / away + 0.45) / 0.8)), dim = 0.12 + 0.88 * s * s * (3 - 2 * s);
+      seen.push(1 + (dim - 1) * Math.max(0, Math.min(1, (away - 0.15) / 0.25)));
+    }
+    const bytes = new Uint8Array(frames * leds.length * 3);
+    for (let f = 0, o = 0; f < frames; f++) {
+      const base = f * stepFrame * n * 4;
+      for (let q = 0; q < leds.length; q++) {
+        const s = base + leds[q] * 4, w = a.data[s + 3], vis = seen[q];
+        bytes[o++] = Math.min(255, a.data[s] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 1] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 2] + w) * vis;
+      }
+    }
+    return { v: 1, fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes };
+  }
+
+  // Turns the design into what each controller needs: its own LEDs, corrected for how LEDs respond (gamma 2.5),
+  // one controller after another. The four-colour string takes white first.
+  function controllerBytes(a) {
+    const lut = new Uint8Array(256);
+    for (let v = 0; v < 256; v++) { lut[v] = Math.floor(Math.pow(v / 255, 2.5) * 255); }
+    const n = a.count, parts = [];
+    let total = 0;
+    for (const d of ed.layout.devices) {
+      const four = d.profile === 'RGBW', per = four ? 4 : 3, out = new Uint8Array(a.frames * d.leds * per);
+      for (let f = 0, o = 0; f < a.frames; f++) {
+        let s = (f * n + d.offset) * 4;
+        for (let i = 0; i < d.leds; i++, s += 4) {
+          const r = a.data[s], g = a.data[s + 1], b = a.data[s + 2], w = a.data[s + 3];
+          if (four) { out[o++] = lut[w]; out[o++] = lut[r]; out[o++] = lut[g]; out[o++] = lut[b]; }
+          else { out[o++] = lut[Math.min(255, r + w)]; out[o++] = lut[Math.min(255, g + w)]; out[o++] = lut[Math.min(255, b + w)]; }
+        }
+      }
+      parts.push(out); total += out.length;
+    }
+    const all = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) { all.set(part, at); at += part.length; }
+    return all;
+  }
+
+  function newId() {
+    const b = new Uint8Array(16);
+    crypto.getRandomValues(b);
+    const h = Array.from(b, (v) => v.toString(16).padStart(2, '0')).join('').toUpperCase();
+    return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20);
+  }
+
+  // asNew: keep the original as it is and store this version as a separate design under another name.
+  async function saveDesign(asNew) {
+    const a = ed.anim;
+    let d = ed.design;
+    if (!a || !d || ed.saving || !ed.player) { return; }
+    const p = ed.player.p;
+    if (asNew) {
+      const name = $('as-new-name').value.trim();
+      if (!name) { edStatus('Give the new design a name.', true); $('as-new-name').focus(); return; }
+      if (state && state.effects.some((e) => e.name.toLowerCase() === name.toLowerCase())) { edStatus('There is already a design called that.', true); return; }
+      d = { id: newId(), name, script: d.script, fps: d.fps, isNew: true };
+    }
+    ed.saving = true;
+    $('ed-save').disabled = true; $('ed-copy').disabled = true;
+    edStatus('Saving…');
+    try {
+      const send = async (path, body, type) => {
+        const res = await fetch(path, { method: 'POST', headers: type ? { 'Content-Type': type } : {}, body });
+        if (!res.ok) { throw new Error((await res.json().catch(() => ({}))).error || 'The remote refused it.'); }
+      };
+      const id = encodeURIComponent(d.id);
+      await send('api/library/' + id + '?name=' + encodeURIComponent(d.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a), 'application/octet-stream');
+      let bin = '';
+      for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
+      await send('api/preview/' + id, JSON.stringify({ v: 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
+      await send('api/settings/' + id, JSON.stringify(ed.settings), 'application/json');
+      if (d.isNew) { await send('api/script/' + id, d.script, 'text/plain'); }    // the script goes last: it is what makes the copy editable
+      ed.saving = false;
+      closeEditor();
+      refresh();
+    } catch (err) {
+      ed.saving = false;
+      $('ed-save').disabled = false; $('ed-copy').disabled = false;
+      edStatus('Could not save: ' + err.message, true);
+    }
+  }
+
+  $('ed-close').addEventListener('click', closeEditor);
+  $('ed-save').addEventListener('click', () => saveDesign(false));
+  $('ed-copy').addEventListener('click', () => {
+    if ($('as-new').hidden) { $('as-new').hidden = false; $('as-new-name').value = (ed.design ? ed.design.name : '') + ' 2'; $('as-new-name').focus(); $('as-new-name').select(); }
+    else { saveDesign(true); }
+  });
+  $('as-new-go').addEventListener('click', () => saveDesign(true));
+  $('as-new-name').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { saveDesign(true); } });
+  $('ed-reset').addEventListener('click', () => { if (ed.design) { ed.sig = ''; ed.settings = null; generate(null); } });
+  $('editor').addEventListener('click', (ev) => { if (ev.target === $('editor')) { closeEditor(); } });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('editor').hidden) { closeEditor(); } });
+
+  // ---- timers, transitions and backup ----
+  const TRANSITION_NAMES = { fade: 'Fade', rise: 'Rise from the bottom', fall: 'Fall from the top', spin: 'Sweep round', spiral: 'Spiral', sparkle: 'Sparkle', random: 'A different one each time' };
+  const X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  let moreHeld = 0, schedKey = null, storedKey = null;
+
+  function schedChoices(s) {
+    const list = [['off|', 'Turn the lights off'], ['on|', 'Turn on, as they were'], ['on|playlist', 'Start the playlist']];
+    for (const e of s.effects) { if (e.library) { list.push(['on|' + e.id, 'Play ' + e.name]); } }
+    return list;
+  }
+  function sendSchedule() {
+    const entries = [...document.querySelectorAll('#sched-list .sched')].map((row) => {
+      const [action, what] = row.querySelector('select').value.split('|');
+      return { time: row.querySelector('input').value, action, what };
+    }).filter((e) => /^\d\d:\d\d$/.test(e.time));
+    moreHeld = Date.now();
+    schedKey = JSON.stringify(entries);
+    if (state) { state.schedule = entries; }
+    post('schedule', { entries });
+  }
+  function addSchedRow(s, entry) {
+    const row = document.createElement('div');
+    row.className = 'line sched';
+    const time = document.createElement('input');
+    time.type = 'time'; time.value = entry.time; time.setAttribute('aria-label', 'Time');
+    const what = document.createElement('select');
+    what.setAttribute('aria-label', 'What happens');
+    for (const [value, label] of schedChoices(s)) { what.add(new Option(label, value)); }
+    what.value = entry.action + '|' + (entry.what || '');
+    if (what.selectedIndex < 0) { what.value = entry.action === 'off' ? 'off|' : 'on|'; }
+    const remove = document.createElement('button');
+    remove.type = 'button'; remove.className = 'remove'; remove.innerHTML = X_ICON; remove.setAttribute('aria-label', 'Remove this time');
+    time.addEventListener('change', sendSchedule);
+    what.addEventListener('change', sendSchedule);
+    remove.addEventListener('click', () => { row.remove(); sendSchedule(); drawSchedEmpty(); });
+    row.append(time, what, remove);
+    $('sched-list').append(row);
+  }
+  function drawSchedEmpty() {
+    const none = !document.querySelector('#sched-list .sched');
+    $('sched-list').hidden = none;
+  }
+  function drawMore(s) {
+    const settled = Date.now() - moreHeld > 2500;
+    if (settled) {
+      const sleep = $('sleep');
+      sleep.value = '';
+      $('sleep-note').textContent = s.sleep > 0 ? 'The lights will go off in about ' + Math.max(1, Math.round(s.sleep / 60)) + ' minutes.' : '';
+      const tr = $('transition');
+      if (tr.options.length !== s.transitions.length) { tr.textContent = ''; for (const k of s.transitions) { tr.add(new Option(TRANSITION_NAMES[k] || k, k)); } }
+      tr.value = s.transition;
+    }
+    const key = JSON.stringify(s.schedule);
+    if (key !== schedKey && settled) {
+      schedKey = key;
+      $('sched-list').textContent = '';
+      for (const e of s.schedule) { addSchedRow(s, e); }
+      drawSchedEmpty();
+    }
+    // effects the Twinkly app stored on the lights: each can be hidden from this remote, or shown again
+    const stored = s.stored || [], storedSig = JSON.stringify(stored);
+    $('stored-block').hidden = !stored.length;
+    if (storedSig !== storedKey) {
+      storedKey = storedSig;
+      const box = $('stored-list');
+      box.textContent = '';
+      for (const e of stored) {
+        const row = document.createElement('div'), name = document.createElement('span'), btn = document.createElement('button');
+        row.className = 'line' + (e.hidden ? ' off' : '');
+        name.textContent = e.name + (e.hidden ? ' · hidden' : '');
+        btn.type = 'button';
+        btn.textContent = e.hidden ? 'Show' : 'Hide';
+        btn.addEventListener('click', () => { btn.disabled = true; post('hide', { id: e.id, on: !e.hidden }).then(() => { btn.disabled = false; }); });
+        row.append(name, btn);
+        box.append(row);
+      }
+    }
+    $('sched-note').textContent = 'These happen every day. The remote\'s own clock says ' + s.clock + '; if that is not the time where you are, the server\'s time zone needs setting.';
+  }
+  function openMore() { if (!state) { return; } schedKey = null; moreHeld = 0; $('more-sheet').hidden = false; document.body.style.overflow = 'hidden'; drawMore(state); refresh(); }
+  function closeMore() { $('more-sheet').hidden = true; document.body.style.overflow = ''; }
+
+  // Light or dark: this page's own choice, kept on this device (LED Studio keeps its own).
+  function showTheme() {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.querySelector('meta[name="theme-color"]').content = light ? '#f5f6f7' : '#0b0c0e';
+    $('theme-btn').setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
+  }
+  showTheme();
+  $('theme-btn').addEventListener('click', () => {
+    const theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = theme;
+    showTheme();
+    try { localStorage.setItem('led-theme-remote', theme); } catch (err) { /* private browsing: the choice lasts until the page closes */ }
+  });
+  $('more').addEventListener('click', openMore);
+  $('more-close').addEventListener('click', closeMore);
+  $('more-sheet').addEventListener('click', (ev) => { if (ev.target === $('more-sheet')) { closeMore(); } });
+  $('sleep').addEventListener('change', () => { if ($('sleep').value !== '') { moreHeld = 0; post('sleep', { minutes: Number($('sleep').value) }); } });
+  $('transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('transition').value }); });
+  $('pl-transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('pl-transition').value }); });
+  $('sched-add').addEventListener('click', () => { if (state) { addSchedRow(state, { time: '17:00', action: 'on', what: '' }); drawSchedEmpty(); sendSchedule(); } });
+  $('backup-put').addEventListener('click', () => $('backup-file').click());
+  $('backup-file').addEventListener('change', async () => {
+    const file = $('backup-file').files[0];
+    $('backup-file').value = '';
+    if (!file || !confirm('Restore from "' + file.name + '"?\n\nDesigns in the backup replace ones here with the same name, and favorites, playlist and timers go back to how they were when it was made. Designs that are only here are kept.')) { return; }
+    $('backup-note').textContent = 'Restoring…';
+    try {
+      const res = await fetch('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file });
+      const r = await res.json();
+      if (!res.ok) { throw new Error(r.error || 'The remote refused it.'); }
+      $('backup-note').textContent = 'Restored ' + r.restored + ' designs.';
+      listKey = ''; schedKey = null;
+      refresh();
+    } catch (err) { $('backup-note').textContent = 'Could not restore: ' + err.message; }
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('more-sheet').hidden) { closeMore(); } });
+
+  // ---- what the tree is made of, and finding the ends of its strings ----
+  // Tapping the name at the top lists the scenes. Each one is folded up until it is tapped; opened, it shows the
+  // devices it is made of and the button for finding the ends of its strands, and can be chosen to control.
+  const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  const FOLD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
+  const unfolded = { id: null, panel: null };       // the scene whose details are showing, if any
+  const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) { n.className = cls; } if (text !== undefined) { n.textContent = text; } return n; };
+
+  function closeScenes() { $('scene-menu').hidden = true; $('tree-open').setAttribute('aria-expanded', 'false'); unfolded.id = null; unfolded.panel = null; }
+
+  // What is inside an opened scene: its devices, whether each is answering, and finding the ends of its strands.
+  function drawSceneDetails(panel, s, id) {
+    panel.textContent = '';
+    const devices = Array.isArray(s.devices) ? s.devices : [];
+    if (!devices.length) { panel.append(node('p', 'hint', s.setup === false ? 'No lights have been set up for this scene yet.' : 'This scene has no devices.')); }
+    else { panel.append(node('p', 'count', devices.length + ' device' + (devices.length === 1 ? '' : 's') + ' · ' + (s.leds || 0).toLocaleString('en-US') + ' lights')); }
+    for (const d of devices) {
+      const row = node('div', 'device');
+      const top = node('div', 'dtop');
+      if (s.finding && d.colour) { const dot = node('i', 'chip'); dot.style.background = d.colour.css; top.append(dot); }
+      top.append(node('span', 'dname', d.name), node('span', d.online ? 'status ok' : 'status', d.online ? 'Connected' : 'Not answering'));
+      const about = [d.leds.toLocaleString('en-US') + ' lights', d.strands > 1 ? d.strands + ' strands' : '', d.kind === 'RGBW' ? 'colour + white' : 'colour', d.product];
+      if (s.finding && d.colour) { about.unshift('ends lit ' + d.colour.name); }
+      row.append(top, node('div', 'hint', about.filter(Boolean).join(' · ')));
+      panel.append(row);
+    }
+    if (devices.some((d) => d.colour)) {
+      const n = s.end_leds || 3;
+      const go = node('button', 'primary' + (s.finding ? ' stop' : ''), s.finding ? 'Stop and go back' : 'Find strand ends');
+      go.type = 'button';
+      go.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        go.classList.add('busy');
+        try {
+          const res = await fetch('api/ends', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': id }, body: JSON.stringify({ on: !s.finding }) });
+          if (res.status === 401) { location.reload(); return; }
+          const fresh = await res.json();
+          if (unfolded.id === id && unfolded.panel === panel) { drawSceneDetails(panel, fresh, id); }
+          if (state && id === state.scene) { refresh(); }
+        } catch (err) { go.classList.remove('busy'); }
+      });
+      panel.append(go, node('p', 'hint', s.finding ? 'The last ' + n + ' lights of every strand are lit, one colour per string. They stay lit until you stop, pick a design or turn the lights off.'
+        : 'Lights the last ' + n + ' lights of every strand, one colour per string, so both ends of a string can be found.'));
+    }
+    if (state && id !== state.scene) {
+      const choose = node('button', 'primary choose', 'Control this scene');
+      choose.type = 'button';
+      choose.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        document.cookie = 'led_scene=' + encodeURIComponent(id) + '; path=/; max-age=31536000; samesite=lax';
+        location.reload();      // everything on the page belongs to the scene: start again with the new one
+      });
+      panel.append(choose);
+    }
+  }
+
+  function openScenes() {
+    if (!state) { return; }
+    const menu = $('scene-menu');
+    menu.textContent = '';
+    unfolded.id = null; unfolded.panel = null;
+    for (const sc of state.scenes || []) {
+      const here = sc.id === state.scene;
+      const item = node('div', 'scene' + (here ? ' here' : ''));
+      const head = node('button', 'scene-head');
+      head.type = 'button';
+      head.setAttribute('aria-expanded', 'false');
+      const tick = node('span', 'tick'), fold = node('span', 'fold');
+      if (here) { tick.innerHTML = TICK; }
+      fold.innerHTML = FOLD;
+      const label = node('span', 'label', sc.name);
+      if (sc.synced) { label.append(node('span', 'tag', 'Sync group ' + sc.group)); }
+      head.append(tick, label, fold);
+      const panel = node('div', 'scene-panel');
+      panel.hidden = true;
+      head.addEventListener('click', async (ev) => {
+        ev.stopPropagation();
+        const opening = panel.hidden;
+        for (const other of menu.querySelectorAll('.scene')) {          // one open at a time
+          other.querySelector('.scene-panel').hidden = true;
+          other.querySelector('.scene-head').setAttribute('aria-expanded', 'false');
+        }
+        unfolded.id = null; unfolded.panel = null;
+        if (!opening) { return; }
+        panel.hidden = false;
+        head.setAttribute('aria-expanded', 'true');
+        unfolded.id = sc.id; unfolded.panel = panel;
+        if (here) { drawSceneDetails(panel, state, sc.id); return; }
+        panel.textContent = '';
+        panel.append(node('p', 'hint', 'Loading…'));
+        try {
+          const res = await fetch('api/state', { headers: { 'X-Scene': sc.id } });
+          if (res.status === 401) { location.reload(); return; }
+          const other = await res.json();
+          if (unfolded.panel === panel) { drawSceneDetails(panel, other, sc.id); }
+        } catch (err) { if (unfolded.panel === panel) { panel.textContent = ''; panel.append(node('p', 'hint', 'Could not reach this scene.')); } }
+      });
+      item.append(head, panel);
+      menu.append(item);
+    }
+    menu.hidden = false;
+    $('tree-open').setAttribute('aria-expanded', 'true');
+  }
+  $('tree-open').addEventListener('click', (ev) => { ev.stopPropagation(); if ($('scene-menu').hidden) { openScenes(); } else { closeScenes(); } });
+  $('scene-menu').addEventListener('click', (ev) => ev.stopPropagation());
+  document.addEventListener('click', () => { if (!$('scene-menu').hidden) { closeScenes(); } });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeScenes(); } });
+
+  function setTab(next) {
+    tab = next;
+    $('tab-all').setAttribute('aria-selected', String(next === 'all'));
+    $('tab-fav').setAttribute('aria-selected', String(next === 'fav'));
+    $('tab-list').setAttribute('aria-selected', String(next === 'list'));
+    if (state) { show(state); }
+  }
+  $('tab-all').addEventListener('click', () => setTab('all'));
+  $('tab-fav').addEventListener('click', () => setTab('fav'));
+  $('tab-list').addEventListener('click', () => setTab('list'));
+  $('every').addEventListener('change', () => {
+    everyHeld = Date.now();
+    if (state) { state.playlist.seconds = Number($('every').value); sendPlaylist(state.playlist.ids, state.playlist.on); }
+  });
+  $('playlist-go').addEventListener('click', () => { if (state) { sendPlaylist(state.playlist.ids, !state.playlist.on); } });
+  powerBtn.addEventListener('click', () => { if (state) { act('power', { on: !state.on }, powerBtn); } });
+  document.addEventListener('visibilitychange', refresh);
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,1 @@
+{"port":8091,"controllers":[{"name":"T1","ip":"127.0.0.1","leds":600,"bytes":3},{"name":"T2","ip":"127.0.0.1","leds":400,"bytes":4},{"name":"T3","ip":"127.0.0.1","leds":600,"bytes":3},{"name":"T4","ip":"127.0.0.1","leds":74,"bytes":3}]}
