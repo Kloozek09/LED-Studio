@@ -8,5 +8,5 @@
 // Setup Wizard makes the light's map there.
 
 export const MODELS = {
-  H7076: { file: 'models/govee-h7076.glb', height: 0.26, size: 0.16, what: 'Govee up-down wall light' }
+  H7076: { file: 'models/govee-h7076.glb', height: 0.26, size: 0.22, what: 'Govee up-down wall light' }
 };
