@@ -1,6 +1,6 @@
 // The setup wizard: finds the lights on the network, lets the user choose a group (or one set), reads its
 // 3D map from the lights and stores the result as this server's setup. It opens by itself the first time LED Studio
-// is used and can be opened again from "Set up lights…". It only reads from the lights; nothing on them changes.
+// is used and can be opened again from "Setup Wizard". It only reads from the lights; nothing on them changes.
 import { TreeViewer } from './viewer.js';
 
 const SET_COLOURS = [[255, 70, 60], [70, 220, 110], [70, 140, 255], [255, 200, 40], [255, 90, 190], [60, 220, 220], [190, 130, 255], [255, 150, 60]];
@@ -565,7 +565,7 @@ function check(w, problem) {
   const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
-    el('p', { textContent: `${lights(n)} on ${L.devices.length} controller${L.devices.length === 1 ? '' : 's'}. Each set is shown in its own colour. Drag to turn it.` }),
+    el('p', { textContent: `${lights(n)} ${holders(r.controllers, L.devices.length)}. Each set is shown in its own colour. Drag to turn it.` }),
     canvas, legend, whereRow, nameRow,
     adding ? whereHint : null,
     flat.length ? el('p', { className: 'setup-warn', textContent: `${flat.join(' and ')} ${flat.length === 1 ? 'has' : 'have'} not been mapped in 3D in the lights' own app, so effects will not look right there. Map ${flat.length === 1 ? 'it' : 'them'} in the app, then press "Read again".` }) : null,
@@ -593,6 +593,16 @@ function check(w, problem) {
 }
 
 // ---------- 4: save ----------
+
+// What the lights just read hang on, in words: string lights are on controllers, Hue lights in an entertainment
+// area, and a Govee light is its own device.
+const kindOf = (controllers) => { const kinds = new Set((controllers || []).map((c) => c.kind || 'twinkly')); return kinds.size === 1 ? [...kinds][0] : 'mixed'; };
+function holders(controllers, count) {
+  const kind = kindOf(controllers);
+  if (kind === 'hue') { return `in ${count} entertainment area${count === 1 ? '' : 's'}`; }
+  if (kind === 'govee') { return `on ${count} Govee light${count === 1 ? '' : 's'}`; }
+  return `on ${count} controller${count === 1 ? '' : 's'}`;
+}
 
 async function save(w) {
   const r = w.read;
@@ -629,13 +639,15 @@ async function save(w) {
   if (!w.alive) { return; }
   const remote = location.origin + '/';
   show(w, 4, 'Your lights are ready', [
-    el('p', { textContent: `${lights(r.layout.ledCount)} on ${r.layout.devices.length} controller${r.layout.devices.length === 1 ? '' : 's'} ${w.into && w.savedName ? 'have joined the scene "' + w.savedName + '"' : 'are set up' + (w.savedName ? ' as the scene "' + w.savedName + '"' : '')}. What to do next:` }),
+    el('p', { textContent: `${lights(r.layout.ledCount)} ${holders(r.controllers, r.layout.devices.length)} ${w.into && w.savedName ? 'have joined the scene "' + w.savedName + '"' : 'are set up' + (w.savedName ? ' as the scene "' + w.savedName + '"' : '')}. What to do next:` }),
     el('ol', { className: 'setup-list' },
       el('li', {}, el('b', { textContent: 'Pick an effect' }), ' from the list on the left to see it on the 3D picture of your lights.'),
       el('li', {}, el('b', { textContent: 'Preview on lights' }), ' shows it on the real lights while you watch.'),
       el('li', {}, 'Every effect is put on the ', el('b', { textContent: 'mobile view' }), ' for you, where anyone at home can play it from a phone: ', el('a', { href: remote, textContent: remote, target: '_blank', rel: 'noopener' })),
-      el('li', {}, 'If a few lights sit far from the rest in the picture, ', el('b', { textContent: 'Fix stray lights' }), ' under Tools puts them back in line.')),
-    el('p', { className: 'setup-hint', textContent: 'You can run this setup again at any time from "Set up lights…" at the top left, for example after re-mapping the lights or adding a set.' })
+      kindOf(r.controllers) === 'hue' ? el('li', {}, 'The picture places each light where the ', el('b', { textContent: 'Hue app' }), ' has it in the entertainment area. To move one, move it there, then run this setup again.')
+        : kindOf(r.controllers) === 'govee' ? el('li', {}, 'To give these lights a different shape or number of sections, run this setup again.')
+          : el('li', {}, 'If a few lights sit far from the rest in the picture, ', el('b', { textContent: 'Fix stray lights' }), ' under Tools puts them back in line.')),
+    el('p', { className: 'setup-hint', textContent: 'You can run this setup again at any time from "Setup Wizard" on the left, for example after re-mapping the lights or adding a set.' })
   ], [['Open LED Studio', () => location.reload(), 'primary']]);
   w.firstRun = true;      // the page behind is out of date now: the only way on is to reload
 }
