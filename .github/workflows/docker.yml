@@ -1,0 +1,90 @@
+# Builds the container image, tries it out, and publishes it to ghcr.io/kloozek09/led-studio:
+# "latest" whenever the program changes on main, and a tag of its own for each release.
+name: Container image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - led-studio/**
+      - docker/**
+      - Dockerfile
+      - .dockerignore
+      - .github/workflows/docker.yml
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build it for this machine
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: led-studio:test
+
+      # The container is started for real: its pages must answer, the effects that come with it must be in the
+      # data folder, an effect saved in it must land there too, and it must stop promptly when asked.
+      - name: Try it out
+        run: |
+          set -eu
+          mkdir data
+          docker run -d --name trial -p 8080:8080 -e TZ=Europe/London -v "$PWD/data:/data" led-studio:test
+          for i in $(seq 1 30); do
+            if curl -fs http://127.0.0.1:8080/studio/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fs http://127.0.0.1:8080/studio/ >/dev/null
+          curl -fs http://127.0.0.1:8080/ >/dev/null
+          echo "effects in the data folder: $(sudo ls data/my-effects | wc -l)"
+          test "$(sudo ls data/my-effects | wc -l)" -ge 100
+          curl -fs -X PUT -H "Origin: http://127.0.0.1:8080" --data-binary "// made in the trial" "http://127.0.0.1:8080/studio/api/my-effects/Trial%20Effect"
+          sudo test -f "data/my-effects/Trial Effect.js"
+          sudo test -f data/logs/led-studio.log
+          docker exec trial python /start.py --healthy
+          docker exec trial sh -c 'test -L /app/studio/my-effects && date'
+          began=$(date +%s)
+          docker stop -t 20 trial
+          took=$(( $(date +%s) - began ))
+          echo "stopping took ${took} s"
+          test "$took" -lt 10
+          docker start trial
+          sleep 5
+          curl -fs http://127.0.0.1:8080/studio/ >/dev/null
+          sudo test -f "data/my-effects/Trial Effect.js"
+          docker logs trial
+          docker rm -f trial
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest
+            type=ref,event=tag
+
+      - name: Build for PCs and Raspberry Pis, and publish
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64,linux/arm/v7
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
