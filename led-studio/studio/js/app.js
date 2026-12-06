@@ -125,14 +125,61 @@ async function fillThumbs() {
     if (thumbs.has(e.name)) { continue; }
     let t;
     try {
-      const a = await drawDesign(e);
-      const p = previewOf(Object.assign({ ledCount: state.layout.ledCount }, a));
-      t = { fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, bytes: p.bytes, seconds: a.frameCount / a.fps };
+      t = await wholeCard(e);                     // an effect made for the whole scene is pictured on the whole scene
+      if (!t) {
+        const a = await drawDesign(e);
+        const p = previewOf(Object.assign({ ledCount: state.layout.ledCount }, a));
+        t = { fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, bytes: p.bytes, seconds: a.frameCount / a.fps };
+      }
     } catch (err) { t = { error: err.message }; }
     thumbs.set(e.name, t);
     const c = cards.find((x) => x.entry.name === e.name);
     if (c) { labelCard(c); c.shown = -1; }
   }
+}
+
+// Effects made for the whole scene (Effect Wizard, "My whole scene") have a category of their own, which they
+// are put in by themselves, and their cards show every set of lights instead of only the scene LED Studio is on.
+const WHOLE = 'Whole scene';
+let cardRoom = null;
+async function inWholeCategory(name) {
+  if ((cats.effects[name] || []).includes(WHOLE)) { return; }
+  if (!cats.categories.includes(WHOLE)) { cats.categories.push(WHOLE); }
+  cats.effects[name] = (cats.effects[name] || []).concat(WHOLE);
+  await saveCats();
+  if (ui.page === 'effects') { renderCatRow(); }
+}
+
+// The card of a whole-scene effect: the scene seen from the front and a little above, so that things standing
+// nearer sit lower in the picture. Gives nothing back for an ordinary effect.
+async function wholeCard(entry) {
+  const res = await fetch(entry.url);
+  if (!res.ok) { throw new Error('Could not load ' + entry.name + '.'); }
+  const script = await res.text(), comp = compositionOf(script);
+  if (!comp || !comp.room) { return null; }
+  inWholeCategory(entry.name);
+  cardRoom = cardRoom || loadRoom();
+  let room = null;
+  try { room = await cardRoom; } catch (err) { cardRoom = null; }
+  if (!room || room.parts.length < 2) { return null; }
+  const a = (await drawScript(script, null, null, room)).anim, n = room.count, v = room.view;
+  const stepLed = Math.max(1, Math.ceil(n / 1100)), stepFrame = Math.max(1, Math.ceil(a.frameCount / 120)), frames = Math.ceil(a.frameCount / stepFrame);
+  const leds = [], raw = [];
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < n; i += stepLed) {
+    const y = (v[3 * i + 1] + v[3 * i + 2] * 0.3) * 0.52;         // the card is drawn 0.52 as tall, per unit, as it is wide
+    leds.push(i); raw.push(v[3 * i] * 1.08, y);
+    lo = Math.min(lo, y); hi = Math.max(hi, y);
+  }
+  const lift = (1 - (lo + hi)) / 2, xy = raw.map((value, k) => +(k % 2 ? value + lift : value).toFixed(3));
+  const bytes = new Uint8Array(frames * leds.length * 3);
+  for (let f = 0, o = 0; f < frames; f++) {
+    for (const i of leds) {
+      const s = (f * stepFrame * n + i) * 4, w = a.data[s + 3];
+      bytes[o++] = Math.min(255, a.data[s] + w); bytes[o++] = Math.min(255, a.data[s + 1] + w); bytes[o++] = Math.min(255, a.data[s + 2] + w);
+    }
+  }
+  return { fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes, seconds: a.frameCount / a.fps, whole: true };
 }
 
 // Paints the cards that are on screen: each light as a small dot, seen from the front.
@@ -163,7 +210,8 @@ function paintThumb(canvas, t, f) {
     const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
     if (r + g + b < 30) { continue; }
     ctx.fillStyle = `rgb(${r},${g},${b})`;
-    ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - 1.3, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - 1.3, 2.6, 2.6);
+    const dot = t.whole ? 1.8 : 2.6;
+    ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - dot / 2, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - dot / 2, dot, dot);
   }
 }
 

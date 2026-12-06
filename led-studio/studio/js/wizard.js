@@ -704,6 +704,10 @@ export function createWizard(host) {
     const same = !!hit && !!wz.entry && wz.entry.name === hit.name;
     if (hit && !same && !confirm('Replace your existing effect "' + name + '"?')) { return; }
     wz.comp.name = name;
+    if (wz.comp.room) {                      // whole-scene effects have a category of their own
+      if (!host.cats.categories.includes('Whole scene')) { host.cats.categories.push('Whole scene'); }
+      if (!wz.cats.includes('Whole scene')) { wz.cats.push('Whole scene'); }
+    }
     const script = scriptOf(wz.comp);
     if (script.length > 280 * 1024) { setStatus('This effect is too large to save. Use fewer "One of my effects" layers.', 'error'); return; }
     try {
