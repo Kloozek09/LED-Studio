@@ -534,3 +534,10 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-help { margin-top: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 @media (max-width: 900px) { .sb-wrap { grid-template-columns: minmax(0, 1fr) 240px; } .sb-hint { display: none; } }
 #wz-show[hidden] { display: none; }
+
+/* the bar along the top of the wizard's timeline: drag it to show more or fewer layers */
+#wz-grip { flex: none; height: 11px; margin-bottom: -4px; cursor: ns-resize; touch-action: none; position: relative; }
+#wz-grip::after { content: ""; position: absolute; left: 50%; top: 4px; width: 44px; height: 3px; margin-left: -22px; border-radius: 2px; background: var(--line-strong); transition: background .15s, width .15s, margin .15s; }
+#wz-grip:hover::after, #wz-grip.on::after, #wz-grip:focus-visible::after { background: var(--accent); width: 72px; margin-left: -36px; }
+#wz-grip:focus-visible { outline: none; }
+#wz-timeline.sized { max-height: none; }

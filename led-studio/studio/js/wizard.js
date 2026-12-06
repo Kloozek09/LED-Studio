@@ -994,6 +994,41 @@ export function createWizard(host) {
       if (wz.viewer) { wz.viewer.setOption('autoRotate', wz.rotate); }
     });
     $('#wz-add').addEventListener('click', addLayer);
+
+    // The bar along the top of the timeline is dragged to make the timeline taller (more layers in view) or
+    // shorter (more room for the picture). The height is remembered on this device.
+    const grip = $('#wz-grip'), tl = $('#wz-timeline');
+    const setHeight = (px, keep) => {
+      if (!px) { tl.style.height = ''; tl.classList.remove('sized'); }
+      else {
+        const most = Math.max(170, $('#wz-body').clientHeight - 150);        // always leave some of the picture
+        tl.style.height = Math.round(Math.max(150, Math.min(most, px))) + 'px';
+        tl.classList.add('sized');
+      }
+      if (keep) { try { if (px) { localStorage.setItem('led-wizard-timeline', tl.style.height); } else { localStorage.removeItem('led-wizard-timeline'); } } catch (err) { /* it still works for this visit */ } }
+    };
+    try { setHeight(parseInt(localStorage.getItem('led-wizard-timeline'), 10) || 0, false); } catch (err) { /* the usual height */ }
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button) { return; }
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      grip.classList.add('on');
+      const y0 = e.clientY, h0 = tl.getBoundingClientRect().height;
+      const move = (ev) => setHeight(h0 + (y0 - ev.clientY), false);
+      const done = () => {
+        grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', done); grip.removeEventListener('pointercancel', done);
+        grip.classList.remove('on');
+        setHeight(tl.getBoundingClientRect().height, true);
+      };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', done); grip.addEventListener('pointercancel', done);
+    });
+    grip.addEventListener('dblclick', () => setHeight(0, true));
+    grip.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') { return; }
+      e.preventDefault();
+      setHeight(tl.getBoundingClientRect().height + (e.key === 'ArrowUp' ? 30 : -30), true);
+    });
+    window.addEventListener('resize', () => { if (tl.classList.contains('sized')) { setHeight(parseInt(tl.style.height, 10), false); } });
     $('#wz-undo').addEventListener('click', () => step(-1));
     $('#wz-redo').addEventListener('click', () => step(1));
     $('#wz-new').addEventListener('click', leaveToStart);
