@@ -19,6 +19,7 @@ Make your own light effects on a PC and play them from a phone.
 Port's can be changed in the advanced tab.
 - **LED Studio**, at `http://<server>:8080/studio/`: design effects on a 3D view of your lights.
 - **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your Wi-Fi.
+- **Save to lights**: put a design on the Twinkly controller itself, and it plays with LED Studio turned off. ([How it works](SAVE-TO-LIGHTS.md))
 
 
 <p>
