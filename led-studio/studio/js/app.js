@@ -56,7 +56,7 @@ function showPage(page) {
   $('#page-sync').hidden = page !== 'sync';
   $('#page-devices').hidden = page !== 'devices';
   $('#page-builder').hidden = page !== 'builder';
-  if (page === 'builder') { builder.shown(); } else { builder.hidden(); }
+  if (page === 'builder') { builder.shown(); } else { builder.hidden(); if (builder.takeMoved()) { publishAll(); } }
   $('#page-advanced').hidden = page !== 'advanced';
   if (page === 'advanced') { $('#port-note').textContent = ''; loadPorts(); loadLogging(); }
   $('#page-protect').hidden = page !== 'protect';

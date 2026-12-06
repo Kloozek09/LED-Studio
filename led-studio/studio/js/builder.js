@@ -507,6 +507,7 @@ export function createBuilder() {
       if (!res.ok) { throw new Error(await res.text()); }
       for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } }
       note.textContent = 'Saved';
+      if (Object.keys(sending).length) { B.moved = true; }
       note.classList.remove('bad');
     } catch (err) {
       note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
@@ -812,5 +813,8 @@ export function createBuilder() {
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
 
-  return { shown, hidden };
+  // True once after something has been moved: effects drawn for the whole scene then need drawing again.
+  const takeMoved = () => { const was = !!B.moved; B.moved = false; return was; };
+
+  return { shown, hidden, takeMoved };
 }

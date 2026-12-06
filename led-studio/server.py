@@ -148,6 +148,7 @@ def load_engine(scene):
                     "categories": categories,
                     "log": log,
                     "hue_keys": hue_keys,
+                    "scene_mark": scene_mark,
                     "hue_keep": hue_keep,
                     "mirror": lambda path, body: mirror(scene, path, body)}
     spec.loader.exec_module(engine)
@@ -238,6 +239,21 @@ def builder():
             objects[s["id"]] = place
     return {"objects": objects, "grid": saved.get("grid") if saved.get("grid") in GRID_STEPS else 0.5,
             "snap": saved.get("snap") is not False}
+
+
+def scene_mark():
+    """A fingerprint of the whole scene: every scene's 3D map, and where the Scene Builder has each. A design drawn
+    for the whole scene remembers it, so that LED Studio can tell when the design has to be drawn again."""
+    mark = hashlib.sha1()
+    for s in SCENES:
+        mark.update(s["id"].encode("utf-8"))
+        try:
+            with open(scene_files(s["id"])[1], "rb") as f:
+                mark.update(f.read())
+        except OSError:
+            pass
+    mark.update(json.dumps(builder()["objects"], sort_keys=True).encode("utf-8"))
+    return mark.hexdigest()[:16]
 
 
 def save_builder(body):

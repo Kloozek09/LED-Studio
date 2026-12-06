@@ -1042,6 +1042,29 @@ class Streamer:
 STREAMER = Streamer()
 
 
+# ---------- which map a design was drawn for ----------
+# A design on the mobile view is a recording made for the lights' 3D map as it was when the design was drawn. When
+# the map is read again or corrected, every design has to be drawn again or it plays in the wrong places. So each
+# design remembers the map it was drawn for, and LED Studio is told "changed" for any that no longer match: it
+# then redraws them by itself, whenever it is next open, however the map came to change.
+
+WHOLE_SCENE = re.compile(br'^var composition = \{.*"room":true', re.M)      # an Effect Wizard effect made for the whole scene
+
+
+def map_mark():
+    """A fingerprint of this scene's 3D map as it is now."""
+    try:
+        with open(LAYOUT, "rb") as f:
+            return hashlib.sha1(f.read()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def scene_mark():
+    """A fingerprint of the whole scene: every scene's map and where the Scene Builder has each of them."""
+    return SCENE.get("scene_mark", lambda: "")()                # noqa: F821
+
+
 def save_design(uid, query, raw):
     name = (query.get("name") or ["Design"])[0][:60]
     try:
@@ -1054,7 +1077,7 @@ def save_design(uid, query, raw):
     with open(os.path.join(LIBRARY, uid + ".bin"), "wb") as f:
         f.write(raw)
     with open(os.path.join(LIBRARY, uid + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"id": uid, "name": name, "fps": fps, "frames": frames}, f)
+        json.dump({"id": uid, "name": name, "fps": fps, "frames": frames, "map": map_mark(), "scene": scene_mark()}, f)
     if was_playing:
         with ACTION:                            # pick up the new version straight away
             scenes, seconds = STREAMER.playlist, STREAMER.seconds
@@ -1541,7 +1564,8 @@ def studio_publish_status():
     """For every effect saved in LED Studio: is it on this scene's mobile view, and made from the script as it is now?
     LED Studio uses this to put effects on the mobile view by itself. 'ok', 'changed' (the script has been edited
     since) or 'missing'."""
-    out, fits = [], {m["id"] for m in library_designs()}
+    out, fits = [], {m["id"]: m for m in library_designs()}
+    here, everywhere = map_mark(), None
     for file in sorted(os.listdir(MY_EFFECTS)) if os.path.isdir(MY_EFFECTS) else []:
         if not file.endswith(".js") or not EFFECT_NAME.match(file[:-3]):
             continue
@@ -1549,7 +1573,15 @@ def studio_publish_status():
         if uid in fits:
             try:
                 with open(os.path.join(MY_EFFECTS, file), "rb") as a, open(os.path.join(LIBRARY, uid + ".js"), "rb") as b:
-                    state = "ok" if a.read() == b.read() else "changed"
+                    script = b.read()
+                    state = "ok" if a.read() == script else "changed"
+                if state == "ok":
+                    # Drawn for the map as it is now? (A whole-scene effect: for every scene's map and place.)
+                    if WHOLE_SCENE.search(script):
+                        everywhere = scene_mark() if everywhere is None else everywhere
+                        state = "ok" if fits[uid].get("scene") == everywhere else "changed"
+                    else:
+                        state = "ok" if fits[uid].get("map") == here else "changed"
             except OSError:
                 state = "changed"
         entry = {"name": file[:-3], "id": uid, "state": state}
