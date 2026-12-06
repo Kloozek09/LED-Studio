@@ -659,9 +659,21 @@ def saved_playlist():
 
 def get_state():
     def read(c):
-        info = {"mode": c.call("GET", "led/mode"), "movies": c.call("GET", "movies").get("movies", [])}
+        info = {"mode": c.call("GET", "led/mode"), "movies": []}
+        # Not every model of controller keeps effects of its own or reports a brightness (a 4-port Plus controller
+        # may not). One that answers but refuses either question is still a working device; only one that has
+        # stopped answering is a problem.
+        try:
+            info["movies"] = c.call("GET", "movies").get("movies", [])
+        except ControllerError:
+            if c.down:
+                raise
         if c is CONTROLLERS[0]:
-            info["brightness"] = c.call("GET", "led/out/brightness")
+            try:
+                info["brightness"] = c.call("GET", "led/out/brightness")
+            except ControllerError:
+                if c.down:
+                    raise
         return info
 
     results, errors = on_all(read)

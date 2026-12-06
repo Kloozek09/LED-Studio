@@ -2,6 +2,7 @@
 
 **Compatibility**
 - Twinkly Gen2 controllers
+- Twinkly Plus 4-port controller (TWPLUS-C-4P-23US), new in 1.31. Checked against a simulated one only so far: if you have one, please say how it goes.
 
 **This is just the start. The plan is to bring in more ecosystems providing widespread capability under one server.**
 
