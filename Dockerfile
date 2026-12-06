@@ -1,0 +1,25 @@
+# LED Studio and the Remote in a container. How to use it is in INSTALL-DOCKER.md.
+FROM python:3.12-alpine
+
+# Time zones, so that timers fire at the local time given in TZ.
+RUN apk add --no-cache tzdata
+
+COPY led-studio/ /app/
+COPY docker/start.py /start.py
+
+# The effects that come with it are kept aside: start.py copies them into the data folder, where the ones you
+# make are kept too, so that nothing of yours is inside the container itself.
+RUN mv /app/studio/my-effects /app/studio/bundled-effects && rm -f /app/install.sh
+
+# Everything that is yours (your lights' setup, effects, scenes, settings, logs) lives in /data.
+ENV LED_STUDIO_DATA=/data \
+    LED_STUDIO_CONFIG=/data/config.json \
+    LED_STUDIO_LAYOUT=/data/layout.json \
+    PYTHONUNBUFFERED=1
+VOLUME /data
+EXPOSE 8080
+
+# Python stops cleanly on this signal even as the container's first program.
+STOPSIGNAL SIGINT
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["python", "/start.py", "--healthy"]
+ENTRYPOINT ["python", "/start.py"]

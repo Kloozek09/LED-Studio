@@ -1,0 +1,10 @@
+# Only the program and its start-up script go into the container.
+.git
+docs
+windows
+dist
+*.md
+led-studio/install.sh
+led-studio/logs
+led-studio/config.json
+led-studio/layout.json

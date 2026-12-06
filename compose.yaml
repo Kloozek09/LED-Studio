@@ -1,0 +1,16 @@
+# LED Studio and the Remote in Docker. How to use this file is in INSTALL-DOCKER.md.
+#   docker compose up -d --build
+services:
+  led-studio:
+    build: https://github.com/Kloozek09/LED-Studio.git#main
+    container_name: led-studio
+    restart: unless-stopped
+    # On the host's own network, so that it can find your lights and send to them. This is for a Linux host.
+    # On Docker Desktop (Windows or Mac) take this line out and use the "ports" lines below instead.
+    network_mode: host
+    # ports:
+    #   - "8080:8080"
+    environment:
+      - TZ=Europe/London          # your time zone, so that timers fire at the right time of day
+    volumes:
+      - ./led-studio-data:/data   # your lights' setup, effects, scenes, settings and logs

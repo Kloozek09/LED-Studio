@@ -1,0 +1,79 @@
+# Run in Docker
+
+For a computer that is **on the same network as your lights**, stays switched on, and has Docker with Docker Compose. A Linux computer is best, because there the container can use the computer's own network.
+
+This is new. LED Studio was built and tested on Windows and Ubuntu; the container has not yet been confirmed on a real Docker setup, so if something goes wrong please send a problem report (see below).
+
+## Install
+
+1. Make a folder for it and fetch the compose file:
+
+   ```bash
+   mkdir led-studio && cd led-studio
+   curl -L -o compose.yaml https://raw.githubusercontent.com/Kloozek09/LED-Studio/main/compose.yaml
+   ```
+
+2. Open `compose.yaml` and change `TZ` to your own time zone (for example `America/New_York`), so that timers fire at the right time of day.
+
+3. Start it:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+   The first start builds the container from this repository, which takes a minute or two.
+
+4. In a browser, open `http://<that computer's address>:8080/studio/`. Its Setup Wizard tells you what to do in your lights' own app, then finds them.
+
+Phones use `http://<that computer's address>:8080/`. Add it to the home screen.
+
+Everything that is yours (your lights' setup, effects, scenes, settings and logs) is kept in the `led-studio-data` folder next to `compose.yaml`, not inside the container, so it survives updates.
+
+## The network
+
+- **On a Linux computer** the compose file puts the container on the computer's own network (`network_mode: host`). Nothing more is needed: it can search for your lights and reach them.
+- **On Docker Desktop (Windows or Mac)**, or if you would rather not use the host's network: in `compose.yaml`, take out the `network_mode: host` line and remove the `#` from the two `ports` lines. The container can then still reach your lights, but its search cannot see them. In the Setup Wizard, type each set's address into the address box and press **Add** instead. With `ports`, leave the port set to 8080 on LED Studio's Advanced page.
+
+## With Home Assistant
+
+- **Home Assistant running in Docker:** run this beside it on the same computer. You can paste the `led-studio` service from `compose.yaml` into the compose file you already use.
+- **Home Assistant OS:** it only runs containers that are packaged as add-ons, and LED Studio is not available as an add-on yet.
+
+LED Studio stays a page of its own; it does not add your lights to Home Assistant.
+
+## Day to day
+
+| To do this | Run this (in the folder with `compose.yaml`) |
+|---|---|
+| Restart it | `docker compose restart` |
+| Stop it | `docker compose stop` |
+| See what it is saying | `docker compose logs --tail 50`, or the files in `led-studio-data/logs` |
+| Forgot a PIN | `docker compose exec led-studio python /app/server.py --clear-pin` |
+| Cannot reach it after changing a port | `docker compose exec led-studio python /app/server.py --reset-ports`, then restart it |
+
+## If something does not work
+
+In LED Studio, open **Advanced** and press **Download report**, and send that file when asking for help. It says what the server has been doing, errors included, and holds no PINs or passwords.
+
+If LED Studio will not open at all, send the files in `led-studio-data/logs` and what this prints:
+
+```bash
+docker compose logs --tail 100
+```
+
+## Update
+
+```bash
+docker compose build --no-cache --pull
+docker compose up -d
+```
+
+Effects that come with a new version are added; the ones you have changed or deleted are left as they are.
+
+## Remove
+
+```bash
+docker compose down
+```
+
+Then delete the folder. Deleting `led-studio-data` deletes your setup and effects.

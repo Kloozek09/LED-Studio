@@ -24,6 +24,7 @@ It goes on a computer that is on the same network as your lights and stays switc
    - **Windows:** download `LED-Studio-Windows-Setup.zip`, open it, and run the setup program inside. More in [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md).
    - **Mac:** download `LED-Studio-macOS.tar.gz`, unpack it in your home folder, and run `bash install.sh` in the `led-studio` folder. More in [INSTALL-MAC.md](INSTALL-MAC.md).
    - **Linux (Ubuntu, Debian, Raspberry Pi):** download `LED-Studio-Linux.tar.gz`, unpack it, and run `bash install.sh` in the `led-studio` folder. More in [INSTALL-LINUX.md](INSTALL-LINUX.md).
+   - **Docker:** fetch `compose.yaml` and run `docker compose up -d --build`. More in [INSTALL-DOCKER.md](INSTALL-DOCKER.md).
 2. Open LED Studio. Its Setup Wizard tells you what to do in your lights' own app, then finds them and reads their map.
 
 ## On a Raspberry Pi
