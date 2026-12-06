@@ -2,7 +2,7 @@
 
 **Compatibility**
 - Twinkly Gen2 controllers
-- Twinkly controller-plus (In progress)
+- Twinkly controller-plus (In progress, added but experimental) 
 - Hue (In progress)
 - Govee (In progress)
 
