@@ -1,8 +1,12 @@
 # LED Studio and the Remote in a container. How to use it is in INSTALL-DOCKER.md.
 FROM python:3.12-alpine
 
+# The newest fixes for what the base image comes with. pip is not needed here, so it goes.
 # Time zones, so that timers fire at the local time given in TZ.
-RUN apk add --no-cache tzdata
+RUN apk upgrade --no-cache \
+ && apk add --no-cache tzdata \
+ && python -m pip uninstall -y --root-user-action=ignore pip \
+ && rm -rf /usr/local/lib/python3*/ensurepip /root/.cache
 
 COPY led-studio/ /app/
 COPY docker/start.py /start.py
