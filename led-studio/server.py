@@ -659,6 +659,19 @@ class Listener(ThreadingHTTPServer):
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
 
+    def shutdown_request(self, request):
+        """Lets the other end hang up first. Apple's container port forwarder throws away whatever a slower device
+        (a phone on Wi-Fi) has not received yet when this end closes, which cut larger answers short."""
+        give_up = time.monotonic() + 60
+        try:
+            while time.monotonic() < give_up:
+                request.settimeout(max(0.01, give_up - time.monotonic()))
+                if not request.recv(65536):
+                    break
+        except OSError:
+            pass
+        super().shutdown_request(request)
+
 
 def valid_port(value):
     return isinstance(value, int) and not isinstance(value, bool) and 1024 <= value <= 65535
