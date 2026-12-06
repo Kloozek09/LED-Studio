@@ -1975,22 +1975,26 @@ GOVEE_SHAPES = ("line", "column", "ring", "frame", "spiral")
 
 
 def _h7076():
-    """Where the eight sections of the up-down wall light sit, as a map: the model in studio/models/govee-h7076.glb
-    divided by its height (0.26), depth turned round. Found by lighting one section at a time on a real one
-    (December 2026): 0 to 3 run up the left strip as you face it, 4 to 7 up the right strip. Section 3 also shows
-    at the very bottom of the right strip, so the right strip's own four sit a little higher. The big lights at
-    the top and bottom cannot be coloured apart: both show the colour of section 0."""
+    """Where the sections of the up-down wall light sit, as a map: the model in studio/models/govee-h7076.glb
+    divided by its height (0.26), depth turned round. Found on a real one in December 2026, by lighting one
+    section at a time and from the drawing in the maker's own app:
+      0        the large top and bottom lights, which cannot be told apart this way and always share a colour
+               (drawn here on the top light)
+      1 - 17   up the left strip, as you face the light
+      18 - 34  up the right strip
+    The light takes a frame of 35 or 36 colours; it ignores a frame of 37 or more. Given fewer, it stretches them
+    over its sections (which is how 8 colours came to show four to a strip, with one spilling across)."""
     tall, side, deep, low, run = 0.26, 0.0658, 0.0147, 0.028, 0.206
-    left = [(-side / tall, (low + run * (k + 0.5) / 4) / tall, deep / tall) for k in range(4)]
-    right = [(side / tall, (low + run * (k + 1.5) / 5) / tall, deep / tall) for k in range(4)]
-    return [round(v, 5) for p in left + right for v in p]
+    strip = [(low + run * (k + 0.5) / 17) / tall for k in range(17)]
+    places = [(0.0, 0.99, 0.0)] + [(-side / tall, y, deep / tall) for y in strip] + [(side / tall, y, deep / tall) for y in strip]
+    return [round(v, 5) for p in places for v in p]
 
 
 # Govee lights whose make-up LED Studio knows, by model number: how many sections each takes and where they sit.
 # The wizard then has nothing to ask, and the Scene Builder draws the light's 3D model (studio/js/models.js).
 GOVEE_KNOWN = {
-    "H7076": {"what": "up-down wall light", "sections": 8, "strings": [[0, 4], [4, 4]], "coords": _h7076(),
-              "note": "Four sections run up each side strip. Its large top and bottom lights follow the colour of the lowest section on the left."},
+    "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(),
+              "note": "Seventeen sections run up each side strip. Its large top and bottom lights are one section more: they always share a colour."},
 }
 
 
