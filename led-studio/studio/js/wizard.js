@@ -498,7 +498,7 @@ export function createWizard(host) {
   // or each set gets its own copy.
   function whereSection(L) {
     const r = wz.room;
-    if (!r) { return section('Where', el('p', { className: 'empty-note', textContent: 'Loading your scene…' })); }
+    if (!r) { return section('Apply layer to', el('p', { className: 'empty-note', textContent: 'Loading your scene…' })); }
     const all = r.parts.map((p) => p.id);
     const chosen = () => { const ids = Array.isArray(L.only) ? L.only.filter((id) => all.includes(id)) : []; return ids.length ? ids : all; };
     const chips = el('div', { className: 'chip-row' });
@@ -530,7 +530,7 @@ export function createWizard(host) {
         kids.push(sliderField('Each set starts after the one before by', 0, most, 0.1, Math.min(most, +((L.gap || 0) * wz.comp.seconds).toFixed(1)), (x) => x.toFixed(1) + ' s', (x) => { L.gap = +(x / wz.comp.seconds).toFixed(4); changed(); }));
       }
     }
-    return section('Where', ...kids);
+    return section('Apply layer to', ...kids);
   }
 
   function drawInspector() {
