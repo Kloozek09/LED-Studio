@@ -1,5 +1,7 @@
 ❤️If you enjoy this consider chipping in so i can buy more lights to test! https://ko-fi.com/kloozek09 ❤️
 
+# Join on reddit! Share your effects, make requests, point out any bugs or features that could be altered to make life easier  - https://www.reddit.com/r/LEDstudio/
+
 **Compatibility**
 - Twinkly Gen2 controllers
 - Twinkly controller-plus (added but experimental, someone let me know!) 
