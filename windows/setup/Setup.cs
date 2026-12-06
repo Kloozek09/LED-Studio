@@ -537,7 +537,7 @@ static class Core
         else
         {
             after = "";
-            foreach (string name in new[] { "server.py", "engine.py", "dtls_psk.py", "hue.py", "index.html", "lock.html", "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json", InstalledExe })
+            foreach (string name in new[] { "server.py", "engine.py", "dtls_psk.py", "hue.py", "govee.py", "index.html", "lock.html", "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json", InstalledExe })
             {
                 after += "del /f /q \"" + Path.Combine(dir, name) + "\" & ";
             }

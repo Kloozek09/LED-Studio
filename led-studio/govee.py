@@ -1,0 +1,198 @@
+"""Talking to Govee lights over the home network.
+
+A Govee light only listens to other programs once "LAN Control" has been switched on for it in the Govee Home
+app (in the light's settings; not every model has the switch). After that it is plain UDP on fixed ports:
+
+  4001  a search goes here, to the group address 239.255.255.250 (or straight to one light)
+  4002  where the lights answer: only one program on a computer can listen there at a time
+  4003  commands to a light
+
+Two things are spoken. The first is the part Govee publishes: search, on/off, brightness, one colour for the whole
+light, and "how are you set". The second is how programs that sync lights to a screen send a colour for every
+section of a light many times a second (the "razer" command). Govee does not document that one; it is used here
+the way the OpenRGB project works it out: switch the mode on, send frames, and the light goes back to what it
+was doing when the mode is switched off, or by itself about a minute after the frames stop.
+
+Nothing here changes how a light is set up. Nothing is stored on a light.
+"""
+import base64
+import json
+import socket
+import struct
+import threading
+import time
+
+GROUP = "239.255.255.250"
+SEARCH_PORT, ANSWER_PORT, COMMAND_PORT = 4001, 4002, 4003
+MOST = 255                                          # colours in one frame
+
+_lock = threading.Lock()
+_listener = None                                    # the one socket on the answer port, once it is needed
+_waiting = []                                       # [(address or None, command, list to add answers to)]
+_send = None
+
+
+class GoveeError(Exception):
+    pass
+
+
+def _own_address():
+    """This machine's address on the home network (nothing is sent to find it out)."""
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("10.255.255.255", 1))
+        mine = probe.getsockname()[0]
+        probe.close()
+        return mine
+    except OSError:
+        return None
+
+
+def _listen():
+    """Starts listening for the lights' answers, once. Raises GoveeError if another program has the port."""
+    global _listener, _send
+    with _lock:
+        if _listener is not None:
+            return
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.bind(("", ANSWER_PORT))
+        except OSError:
+            sock.close()
+            raise GoveeError("Another program on this computer is already listening for Govee lights (port %d). Only one can at a time." % ANSWER_PORT)
+        mine = _own_address()
+        if mine:
+            try:
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(GROUP) + socket.inet_aton(mine))
+                sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(mine))
+            except OSError:
+                pass
+        _listener = sock
+        _send = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        threading.Thread(target=_receive, daemon=True).start()
+
+
+def _receive():
+    while True:
+        try:
+            data, sender = _listener.recvfrom(4096)
+        except OSError:
+            time.sleep(0.2)
+            continue
+        try:
+            msg = json.loads(data.decode("utf-8", "replace")).get("msg", {})
+            command, body = msg.get("cmd"), msg.get("data") or {}
+        except (ValueError, AttributeError):
+            continue
+        if not isinstance(body, dict):
+            continue
+        with _lock:
+            for address, wanted, answers in _waiting:
+                if wanted == command and address in (None, sender[0]):
+                    answers.append((sender[0], body))
+
+
+def _collect(address, command, send, seconds, first=True):
+    """Sends with send(), then gathers the answers to one command for a while (or until the first, if first)."""
+    _listen()
+    answers = []
+    entry = (address, command, answers)
+    with _lock:
+        _waiting.append(entry)
+    try:
+        end, sent = time.monotonic() + seconds, 0.0
+        while time.monotonic() < end:
+            if time.monotonic() - sent > 0.9:
+                sent = time.monotonic()
+                send()
+            if first and answers:
+                break
+            time.sleep(0.05)
+    finally:
+        with _lock:
+            _waiting.remove(entry)
+    return answers
+
+
+def command(ip, name, data=None):
+    """Sends one command to a light. Nothing comes back for most of them."""
+    _listen()
+    try:
+        _send.sendto(json.dumps({"msg": {"cmd": name, "data": data or {}}}).encode(), (ip, COMMAND_PORT))
+    except OSError as e:
+        raise GoveeError("That light cannot be reached (%s)." % e.__class__.__name__)
+
+
+def search(seconds=3.0, also=()):
+    """The lights that answer: {address: {"sku", "id", "hard", "soft"}}. also: addresses to ask directly as well."""
+    ask = json.dumps({"msg": {"cmd": "scan", "data": {"account_topic": "reserve"}}}).encode()
+
+    def send():
+        for target in [(GROUP, SEARCH_PORT)] + [(ip, SEARCH_PORT) for ip in also]:
+            try:
+                _send.sendto(ask, target)
+            except OSError:
+                pass
+    found = {}
+    for sender, d in _collect(None, "scan", send, seconds, first=False):
+        found[sender] = {"sku": str(d.get("sku") or "")[:20], "id": str(d.get("device") or "")[:40],
+                         "hard": str(d.get("wifiVersionHard") or "")[:20], "soft": str(d.get("wifiVersionSoft") or "")[:20]}
+    return found
+
+
+def how_set(ip, seconds=1.5):
+    """How a light is set right now: {"on", "brightness", "colour": (r, g, b)}, or None if it does not answer."""
+    answers = _collect(ip, "devStatus", lambda: command(ip, "devStatus"), seconds)
+    if not answers:
+        return None
+    d = answers[0][1]
+    c = d.get("color") if isinstance(d.get("color"), dict) else {}
+    try:
+        return {"on": bool(int(d.get("onOff", 0))), "brightness": int(d.get("brightness", 100)),
+                "colour": (int(c.get("r", 0)), int(c.get("g", 0)), int(c.get("b", 0)))}
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------- a colour for every section, many times a second ----------
+
+def _packet(kind, payload):
+    body = bytes([0xBB]) + struct.pack(">H", len(payload)) + bytes([kind]) + payload
+    check = 0
+    for b in body:
+        check ^= b
+    return body + bytes([check])
+
+
+LIVE_ON, LIVE_OFF = _packet(0xB1, b"\x01"), _packet(0xB1, b"\x00")
+
+
+def frame(colours, blend=True):
+    """One frame: colours is the bytes red, green, blue for each section, in order (at most 255 sections).
+    blend: let the light shade smoothly from each colour to the next along its length."""
+    count = min(len(colours) // 3, MOST)
+    return _packet(0xB0, bytes([1 if blend else 0, count]) + bytes(colours[:count * 3]))
+
+
+def live_text(packet):
+    """The command that carries a packet, ready to send."""
+    return json.dumps({"msg": {"cmd": "razer", "data": {"pt": base64.b64encode(packet).decode("ascii")}}}).encode()
+
+
+def live(ip, on):
+    command(ip, "razer", {"pt": base64.b64encode(LIVE_ON if on else LIVE_OFF).decode("ascii")})
+
+
+def live_state(ip, seconds=1.2):
+    """True if the light says it is in the frame-by-frame mode, False if it says it is not, None if it does not
+    say (it is away, or it is a model that does not answer this question)."""
+    answers = _collect(ip, "status", lambda: command(ip, "status"), seconds)
+    for _, d in answers:
+        try:
+            raw = base64.b64decode(str(d.get("pt") or ""))
+        except ValueError:
+            continue
+        if len(raw) == 6 and raw[0] == 0xBB and raw[3] == 0xB2:
+            return bool(raw[4])
+    return None

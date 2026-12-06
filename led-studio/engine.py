@@ -47,6 +47,7 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import govee
 import hue
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -436,8 +437,150 @@ class HueArea:
             info["name"], info["model"], len(area["channels"]), "being streamed to" if area["active"] else "idle", self.channels)
 
 
+# ---------- Govee: one light on the home network, as one device ----------
+# A light takes a colour for each of a number of sections along its length and shades between them. It does not
+# say how many sections it has, so that number is chosen when it is set up, and so is the shape it hangs in.
+# When the feed stops the light goes back by itself to whatever it was showing in its own app.
+
+class GoveeLight:
+    kind = "govee"
+    RENEW = 20.0                                    # seconds between telling the light to stay in the frame-by-frame mode
+    GAP = 0.045                                     # the least time between frames: these lights take about twenty a second
+
+    def __init__(self, name, ip, leds, sku=""):
+        self.name, self.ip, self.leds, self.bytes_per_led = name, ip, leds, 3
+        self.sku = sku
+        self.token = None                           # (a sign-in is a thing of another kind of device)
+        self.lock = threading.Lock()
+        self.down = False
+        self.live = False
+        self.was_on = True
+        self.renewed = self.sent = 0.0
+        self.level = None                           # brightness, 0 to 1; read from this scene's memory when first needed
+        self.dimmer = (None, None)
+
+    def ready(self):
+        return self.live
+
+    def go_live(self):
+        with self.lock:
+            try:
+                if not self.live:
+                    before = govee.how_set(self.ip)
+                    if before is None:
+                        raise govee.GoveeError("it is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
+                    self.was_on = before["on"]
+                    if not before["on"]:
+                        govee.command(self.ip, "turn", {"value": 1})
+                govee.live(self.ip, True)
+                self.renewed = time.monotonic()
+                self.live = True
+                if self.down:
+                    note("%s (%s) is answering again" % (self.name, self.ip))
+                self.down = False
+            except govee.GoveeError as e:
+                self.live = False
+                if not self.down:
+                    note("%s (%s) could not start: %s" % (self.name, self.ip, e))
+                self.down = True
+                raise ControllerError("%s: %s" % (self.name, e))
+
+    def send(self, sock, block):
+        if not self.live:
+            return
+        now = time.monotonic()
+        if now - self.sent < self.GAP:
+            return
+        self.sent = now
+        if self.level is None:
+            self.level = number(recall().get("level", 100), 100, 1, 100) / 100.0
+        if self.level < 0.995:
+            if self.dimmer[0] != self.level:
+                self.dimmer = (self.level, bytes(int(v * self.level) for v in range(256)))
+            block = bytes(block).translate(self.dimmer[1])
+        try:
+            if now - self.renewed > self.RENEW:     # left alone, the light drops out of the mode after about a minute
+                self.renewed = now
+                sock.sendto(govee.live_text(govee.LIVE_ON), (self.ip, govee.COMMAND_PORT))
+            sock.sendto(govee.live_text(govee.frame(block)), (self.ip, govee.COMMAND_PORT))
+        except OSError:
+            pass                                    # this machine's own network dropped for a moment: carry on
+
+    def mode(self):
+        return "rt" if self.live else "off"         # not being fed means the light is its owner's again
+
+    def live_mode(self):
+        """While feeding it: is the light still in the frame-by-frame mode? Its owner may have picked something
+        in the Govee app. A light that does not answer this question is taken to be, as long as it answers at all."""
+        try:
+            state = govee.live_state(self.ip)
+            if state is None and govee.how_set(self.ip) is None:
+                if not self.down:
+                    note("%s (%s) has stopped answering" % (self.name, self.ip))
+                self.down = True
+                raise ControllerError("%s is not answering" % self.name)
+        except govee.GoveeError as e:
+            raise ControllerError("%s: %s" % (self.name, e))
+        return "movie" if state is False else "rt"
+
+    def set_mode(self, mode):
+        if mode != "rt":
+            self.end_live()
+
+    def end_live(self):
+        """Hands the light back: out of the frame-by-frame mode, and off again if it was off before."""
+        with self.lock:
+            if not self.live:
+                return
+            self.live = False
+            try:
+                govee.live(self.ip, False)
+                if not self.was_on:
+                    govee.command(self.ip, "turn", {"value": 0})
+            except govee.GoveeError as e:
+                note("%s (%s) could not be handed back cleanly: %s" % (self.name, self.ip, e))
+
+    def set_brightness(self, value):
+        self.level = value / 100.0
+        remember(level=value)
+
+    def status(self, lead):
+        if self.down:
+            raise ControllerError("%s is not answering" % self.name)
+        if self.level is None:
+            self.level = number(recall().get("level", 100), 100, 1, 100) / 100.0
+        return {"mode": {"mode": self.mode()}, "movies": [], "brightness": {"mode": "enabled", "value": int(round(self.level * 100))}}
+
+    def probe(self):
+        try:
+            answered = govee.how_set(self.ip) is not None
+        except govee.GoveeError:
+            answered = False
+        if not answered:
+            raise ControllerError("%s is not answering" % self.name)
+        self.live = False                           # it has been away: it will have dropped out of the mode
+        self.down = False
+
+    def play_stored(self, uid):
+        raise ControllerError("%s does not have that effect stored" % self.name)
+
+    def describe(self):
+        try:
+            how, mode = govee.how_set(self.ip), None
+            if how is not None:
+                mode = govee.live_state(self.ip)
+        except govee.GoveeError as e:
+            return "a Govee %s; %s" % (self.sku or "light", e)
+        if how is None:
+            return "a Govee %s: NOT answering" % (self.sku or "light")
+        return "a Govee %s: answering, %s, brightness %s; frame-by-frame mode: %s" % (
+            self.sku or "light", "on" if how["on"] else "off", how["brightness"], {True: "on", False: "off", None: "it does not say"}[mode])
+
+
 def make_controller(entry):
     """The device a line of the controllers file describes."""
+    if entry.get("kind") == "govee":
+        return GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
     if is_hue(str(entry["ip"])):
         return HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
     return Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
@@ -1703,6 +1846,81 @@ def setup_hue_read(ip, area_id):
                        "ledCount": n, "strings": [[0, n]], "coords": coords}}
 
 
+# ----- setting up a Govee light -----
+# A light does not say how many sections it has or how it is hung, so the wizard asks: the number of sections
+# becomes its number of lights here, and the shape gives each one a place.
+
+GOVEE_SHAPES = ("line", "column", "ring", "frame", "spiral")
+
+
+def govee_places(shape, n):
+    """Where each of n sections sits for a shape: [x, up, z, ...], inside a box one unit high."""
+    coords = []
+    for i in range(n):
+        t = i / (n - 1) if n > 1 else 0.5
+        if shape == "column":
+            p = (0.0, t, 0.0)
+        elif shape == "ring":
+            a = 2 * math.pi * i / n
+            p = (0.5 * math.cos(a), 0.5 + 0.5 * math.sin(a), 0.0)
+        elif shape == "frame":                      # round a rectangle twice as wide as it is high, from the bottom left
+            d = 6.0 * i / n
+            p = (-1 + d, 0.0, 0.0) if d < 2 else (1.0, d - 2, 0.0) if d < 3 else (1 - (d - 3), 1.0, 0.0) if d < 5 else (-1.0, 1 - (d - 5), 0.0)
+        elif shape == "spiral":                     # wound round a cone, bottom to top
+            turns = max(2.0, n / 12.0)
+            r = 0.6 * (1 - 0.85 * t)
+            p = (r * math.cos(2 * math.pi * turns * t), t, r * math.sin(2 * math.pi * turns * t))
+        else:
+            p = (-1 + 2 * t, 0.5, 0.0)
+        coords += [round(p[0], 5), round(p[1], 5), round(p[2], 5)]
+    return coords
+
+
+def setup_govee_find(extra):
+    """Govee lights that answer the search, and any at addresses typed in."""
+    try:
+        found = govee.search(also=[ip for ip in extra if home_address(ip)])
+    except govee.GoveeError as e:
+        raise StudioError(str(e))
+    devices = []
+    for ip, d in sorted(found.items()):
+        if not home_address(ip):
+            continue
+        mine = next((c for c in CONTROLLERS if c.ip == ip), None)
+        devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
+                        "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
+    note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
+    return {"devices": devices}
+
+
+def setup_govee_read(body):
+    """What setup_save needs for one Govee light: the sections and shape the wizard was given."""
+    ip, shape = str(body.get("ip") or ""), str(body.get("shape") or "line")
+    try:
+        n = int(body.get("sections"))
+    except (TypeError, ValueError):
+        n = 0
+    if not home_address(ip):
+        raise StudioError("Choose a light first.")
+    if not 1 <= n <= govee.MOST:
+        raise StudioError("The number of sections must be between 1 and %d." % govee.MOST)
+    if shape not in GOVEE_SHAPES:
+        raise StudioError("Choose how the light is hung.")
+    try:
+        how = govee.how_set(ip)
+    except govee.GoveeError as e:
+        raise StudioError(str(e))
+    if how is None:
+        raise StudioError("That light is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
+    sku = re.sub(r"[^A-Za-z0-9-]", "", str(body.get("sku") or ""))[:20]
+    name = " ".join(str(body.get("name") or "").split())[:60] or ("Govee " + sku).strip()
+    return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku}],
+            "report": [{"name": name, "leds": n, "strands": 1, "source": "govee", "mapped3d": True}],
+            "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": n, "offset": 0,
+                                    "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
+                       "ledCount": n, "strings": [[0, n]], "coords": govee_places(shape, n)}}
+
+
 def setup_parts(body):
     """The controllers and the layout in what the wizard wants saved, or None if it does not hold together."""
     try:
@@ -1717,6 +1935,12 @@ def setup_parts(body):
                 if len(channels) != item["leds"] or any(not 0 <= x <= 255 for x in channels):
                     return None
                 item.update(kind="hue", bytes=3, channels=channels)
+            else:                                       # a Govee light: said to be one, or already set up as one
+                known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
+                if c.get("kind") == "govee" or (c.get("kind") is None and known is not None and known.kind == "govee"):
+                    if not 1 <= item["leds"] <= govee.MOST:
+                        return None
+                    item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
             controllers.append(item)
         total = sum(c["leds"] for c in controllers)
         ok = (1 <= len(controllers) <= 16 and len({c["ip"] for c in controllers}) == len(controllers)
@@ -1880,7 +2104,7 @@ def apply_action(path, body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Remote/20"
+    server_version = "Remote/21"
 
     def _send(self, status, body, content_type="application/json; charset=utf-8", cache="no-store", policy=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -2029,7 +2253,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 ips = [ip for ip in body.get("ips", []) if isinstance(ip, str)][:32] if isinstance(body.get("ips", []), list) else []
-                if sub == "api/setup/hue/find":
+                if sub == "api/setup/govee/find":
+                    self._send(200, setup_govee_find(ips))
+                elif sub == "api/setup/govee/read":
+                    self._send(200, setup_govee_read(body))
+                elif sub == "api/setup/hue/find":
                     self._send(200, setup_hue_find(ips))
                 elif sub == "api/setup/hue/pair":
                     self._send(200, setup_hue_pair(str(body.get("ip") or "")))

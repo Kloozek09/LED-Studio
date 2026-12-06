@@ -97,10 +97,11 @@ function welcome(w) {
     el('p', { textContent: 'LED Studio plays effects on smart lights you already own. Three things need doing first, in the app that came with your lights:' }),
     todo,
     el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
-    el('p', { className: 'setup-hint', textContent: 'Lights on a Philips Hue bridge are added a different way: choose "Add Hue lights".' }),
+    el('p', { className: 'setup-hint', textContent: 'Philips Hue lights (on a Hue bridge) and Govee lights are added a different way: choose "Add Hue lights" or "Add Govee lights".' }),
     now
   ], [
     w.firstRun ? null : ['Close', () => close(w), 'quiet'],
+    ['Add Govee lights', () => goveeFind(w)],
     ['Add Hue lights', () => hueFind(w)],
     ['Find my lights', () => { w.back = w.again = null; find(w); }, 'primary']
   ].filter(Boolean));
@@ -167,7 +168,7 @@ function choose(w, problem) {
   const away = [];
   for (const sc of w.scenes || []) {
     for (const d of sc.devices) {
-      if (!byIp.has(d.ip) && d.type !== 'hue') { away.push(el('span', { className: 'setup-device' }, el('b', { textContent: d.name }), ` · ${sc.name} · ${lights(d.leds)} · ${where(d.ip)} · did not answer just now`)); }
+      if (!byIp.has(d.ip) && (d.type || 'twinkly') === 'twinkly') { away.push(el('span', { className: 'setup-device' }, el('b', { textContent: d.name }), ` · ${sc.name} · ${lights(d.leds)} · ${where(d.ip)} · did not answer just now`)); }
     }
   }
   const previous = old.length + away.length ? previouslyAdded(old.length + away.length, !fresh,
@@ -208,6 +209,122 @@ function choose(w, problem) {
   w.choice = null;
   const only = f.choices.filter((c) => !inUse(c));
   if (only.length === 1 && only[0].complete) { pick(only[0], list.firstElementChild); }      // one new set: select it straight away
+}
+
+// ---------- Govee lights: find one, say how many sections it has and how it is hung ----------
+// A Govee light does not say either of those, so they are asked. These join the ordinary steps again at "Does
+// this look like your lights?". Nothing on the light is changed.
+
+const GOVEE_SHAPES = [['line', 'A straight line'], ['column', 'A line going up'], ['ring', 'A ring'], ['frame', 'Round a frame (a window, a door, a TV)'], ['spiral', 'Wound round a tree or a post']];
+
+async function goveeFind(w) {
+  w.at = 'govee-find';
+  w.govee = w.govee || { extra: [], devices: [], device: null, sections: 0, shape: 'line', name: '' };
+  fetchScenes(w);
+  show(w, 2, 'Looking for your Govee lights…', [el('p', { className: 'setup-hint', textContent: 'Asking the Govee lights on your network to answer. This takes a few seconds.' })],
+    [['Back', () => welcome(w), 'quiet']]);
+  try {
+    w.govee.devices = (await ask('govee/find', { ips: w.govee.extra })).devices;
+  } catch (err) {
+    if (!w.alive || w.at !== 'govee-find') { return; }
+    show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => goveeFind(w), 'primary']]);
+    return;
+  }
+  if (w.alive && w.at === 'govee-find') { goveeDevices(w); }
+}
+
+function goveeDevices(w, problem) {
+  w.at = 'govee-devices';
+  const g = w.govee, list = el('div', { className: 'setup-choices' }), all = [];
+  let next = null;
+  const pick = (device, card) => {
+    g.device = device;
+    for (const c of all) { c.classList.toggle('on', c === card); c.setAttribute('aria-checked', String(c === card)); }
+    if (next) { next.disabled = false; }
+  };
+  for (const d of g.devices) {
+    const card = el('button', { type: 'button', className: 'setup-choice' }, el('strong', { textContent: d.name }),
+      el('span', { className: 'setup-device', textContent: [d.sku, d.ip, d.leds ? lights(d.leds) : ''].filter(Boolean).join(' · ') }),
+      d.scene ? el('span', { className: 'setup-tag', textContent: 'Scene: ' + d.scene }) : null);
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', 'false');
+    card.addEventListener('click', () => pick(d, card));
+    all.push(card);
+    list.append(card);
+  }
+  list.setAttribute('role', 'radiogroup');
+  const address = el('input', { type: 'text', placeholder: '192.168.1.50', inputMode: 'decimal', autocomplete: 'off' });
+  address.setAttribute('aria-label', 'Address of a Govee light');
+  const add = el('button', { type: 'button', textContent: 'Add' });
+  const addNow = () => {
+    const ip = address.value.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { goveeDevices(w, 'That does not look like an address. It should be four numbers, such as 192.168.1.50.'); return; }
+    if (!g.extra.includes(ip)) { g.extra.push(ip); }
+    goveeFind(w);
+  };
+  add.addEventListener('click', addNow);
+  address.addEventListener('keydown', (e) => { if (e.key === 'Enter') { addNow(); } });
+  const none = !g.devices.length;
+  const row = show(w, 2, none ? 'No Govee lights answered' : 'Choose a Govee light', [
+    none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch.' })
+      : el('p', { textContent: g.devices.length === 1 ? 'This light answered. Select it to carry on.' : 'These lights answered. Choose one; the others can be added afterwards, to the same scene or to their own.' }),
+    none ? null : list,
+    none ? null : el('p', { className: 'setup-hint', textContent: 'A light that is missing needs "LAN Control" switched on in its settings in the Govee Home app. Not every model has that switch.' }),
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
+    el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Know its address?' }),
+      el('p', { className: 'setup-hint', textContent: 'Type the light\'s address to ask it directly. LAN Control still has to be on.' }),
+      el('div', { className: 'setup-line' }, address, add))
+  ], [
+    ['Back', () => welcome(w), 'quiet'],
+    ['Search again', () => goveeFind(w)],
+    ['Continue', () => goveeShape(w), 'primary', true]
+  ]);
+  next = row.lastElementChild;
+  if (none) { next.hidden = true; }
+  g.device = null;
+  if (g.devices.length === 1) { pick(g.devices[0], list.firstElementChild); }
+}
+
+function goveeShape(w, problem) {
+  const g = w.govee, d = g.device;
+  if (!d) { return; }
+  w.at = 'govee-shape';
+  const nameInput = el('input', { type: 'text', value: g.name || d.name, maxLength: 40, id: 'govee-name' });
+  const sections = el('input', { type: 'number', min: 1, max: 255, step: 1, value: g.sections || d.leds || 20, id: 'govee-sections', inputMode: 'numeric' });
+  const shape = el('select', { id: 'govee-shape' });
+  for (const [id, label] of GOVEE_SHAPES) { shape.append(new Option(label, id, false, id === g.shape)); }
+  const keep = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = shape.value; };
+  show(w, 2, 'Describe this light', [
+    el('p', { textContent: 'A Govee light does not say how it is made or how it is hung, so tell LED Studio here. Both can be changed later by running this setup again.' }),
+    el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
+    el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Sections' }), sections),
+    el('p', { className: 'setup-hint', textContent: 'How many stretches of the light can each show their own colour. The Govee app shows them when you colour the light by section. If you are not sure, 20 is a good start: the light shades smoothly from one to the next.' }),
+    el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-shape', textContent: 'How it is hung' }), shape),
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
+  ], [
+    ['Back', () => { keep(); goveeDevices(w); }, 'quiet'],
+    ['Continue', () => { keep(); goveeRead(w); }, 'primary']
+  ]);
+}
+
+async function goveeRead(w) {
+  const g = w.govee, d = g.device;
+  if (!(g.sections >= 1 && g.sections <= 255)) { goveeShape(w, 'The number of sections must be between 1 and 255.'); return; }
+  w.at = 'govee-read';
+  show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
+  try {
+    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name });
+  } catch (err) {
+    if (!w.alive || w.at !== 'govee-read') { return; }
+    goveeShape(w, err.message);
+    return;
+  }
+  if (!w.alive || w.at !== 'govee-read') { return; }
+  w.choice = { ips: [d.ip] };
+  w.found = { devices: [{ ip: d.ip, scene: d.scene || null }] };
+  w.back = () => goveeShape(w);
+  w.again = () => goveeRead(w);
+  check(w);
 }
 
 // ---------- lights on a Hue bridge: find the bridge, be let in, choose an entertainment area ----------
@@ -417,6 +534,7 @@ function check(w, problem) {
     const sw = el('i'); sw.style.background = `rgb(${colour.join(',')})`;
     legend.append(el('div', { className: 'legend-row' }, sw,
       el('span', { textContent: info.source === 'hue' ? `${d.name}: ${lights(d.leds)}, placed as in the Hue app`
+        : info.source === 'govee' ? `${d.name}: ${lights(d.leds)}, placed as you described`
         : `${d.name}: ${lights(d.leds)}, ${info.strands} strand${info.strands === 1 ? '' : 's'}, ${info.mapped3d ? 'mapped in 3D' : 'not mapped in 3D'}` })));
   });
   // The scene's name: the one these lights already have, else this scene's if it has no lights yet, else a new one.
@@ -491,7 +609,7 @@ async function save(w) {
       const shift = old.ledCount;
       body = {
         name: target.name,
-        controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3 })).concat(r.controllers),      // (the server knows which of these are Hue areas)
+        controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3, kind: d.type })).concat(r.controllers),
         layout: {
           ledCount: shift + r.layout.ledCount,
           devices: old.devices.map((d, i) => Object.assign({}, d, { ip: target.devices[i].ip })).concat(r.layout.devices.map((d) => Object.assign({}, d, { offset: d.offset + shift }))),
