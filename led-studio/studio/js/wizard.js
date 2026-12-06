@@ -187,11 +187,12 @@ export function createWizard(host) {
         wz.viewKey = key;
         const round = !room && Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
         if (room) {
-          // A room holds far more lights in the same picture than one tree does: smaller dots with little glow keep them apart.
-          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size * 0.5, halo: 0.12, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
+          // A room holds far more lights in the same picture than one tree does: each is a small plain disc with a
+          // clean edge and no glow, so they stay apart.
+          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size * 0.2, halo: 0, crisp: true, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
           wz.viewer.setLayout(room.view, room.strings);
         } else {
-          Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), halo: 0.5, exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
+          Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), halo: 0.5, crisp: false, exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
           wz.viewer.setLayout(coords, model ? model.strings : layout.strings);
         }
         wz.rgb = new Uint8Array(a.ledCount * 3);
@@ -242,7 +243,7 @@ export function createWizard(host) {
     if (wz.needCam && canvas.clientWidth) {
       wz.needCam = false;
       wz.viewer.resetCamera();
-      if (wz.comp.room) { wz.viewer.yaw = 0.3; wz.viewer.pitch = 0.3; }                          // a room is seen from a little above
+      if (wz.comp.room) { wz.viewer.yaw = 0.3; wz.viewer.pitch = 0.3; wz.viewer.pan = [0, (wz.room ? wz.room.high : 1) / 2 - 0.5, 0]; }                          // a room is seen from a little above
       else if (wz.viewer.opts.hideFar === false) { wz.viewer.yaw = 0; wz.viewer.pitch = 0.03; }  // flat shapes are seen from the front
     }
     wz.viewer.render(dt);

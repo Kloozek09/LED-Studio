@@ -62,7 +62,7 @@ export async function loadRoom() {
   }
   const groups = new Set(parts.map((p) => p.group));
   return {
-    parts, count: first, coords: Float64Array.from(world), view, strings: parts.map((p) => [p.first, p.count]),
+    parts, count: first, coords: Float64Array.from(world), view, high: (hi[1] - lo[1]) / scale || 0, strings: parts.map((p) => [p.first, p.count]),
     capacity: Math.min(2000, ...parts.map((p) => p.capacity)), current: listed.current,
     together: parts.length < 2 || (groups.size === 1 && !groups.has(0)),       // one sync group: it plays on everything at once
     key: JSON.stringify([parts.map((p) => [p.id, p.count]), saved.objects])
