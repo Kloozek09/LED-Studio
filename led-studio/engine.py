@@ -1309,6 +1309,53 @@ def setup_broadcast(seconds=2.5):
     return found
 
 
+def setup_neighbours():
+    """The addresses to ask one by one, from LED_STUDIO_FIND_IN: home networks such as 192.168.1.0/24, with commas
+    between them. Empty unless it is set. Each can hold at most 256 addresses, and there can be four."""
+    hosts = []
+    for text in [t.strip() for t in os.environ.get("LED_STUDIO_FIND_IN", "").split(",") if t.strip()][:4]:
+        try:
+            net = ipaddress.IPv4Network(text, strict=False)
+        except ValueError:
+            net = None
+        if net is None or not net.is_private or net.prefixlen < 24:
+            note("LED_STUDIO_FIND_IN: %s was left out. It should be a home network such as 192.168.1.0/24, and no larger." % ascii(text[:40]))
+            continue
+        hosts += [str(ip) for ip in net.hosts()]
+    return hosts
+
+
+def setup_ask_each(hosts):
+    """Puts the broadcast's question to each address in turn, for a container whose own network keeps broadcasts in.
+    Returns the addresses that answered."""
+    found = set()
+    if not hosts:
+        return found
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+
+        def listen(seconds):
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                sock.settimeout(max(0.001, end - time.monotonic()))
+                try:
+                    data, sender = sock.recvfrom(1024)
+                except OSError:                             # nothing yet, or an address with nobody at it
+                    continue
+                if b"OK" in data and sender[1] == 5555 and sender[0] in asked:
+                    found.add(sender[0])
+
+        asked = set(hosts)
+        for _ in range(2):                                  # a busy device can miss one
+            for host in hosts:
+                try:
+                    sock.sendto(b"\x01discover", (host, 5555))
+                except OSError:
+                    pass
+                listen(0.004)                               # not all at once: a router may drop a burst
+            listen(0.8)
+    return found
+
+
 def setup_describe(ip):
     """What one device says about itself, or None if nothing Twinkly answers at that address."""
     c = setup_controller(ip)
@@ -1339,7 +1386,8 @@ def setup_describe(ip):
 def setup_find(extra):
     """Looks for lights: everything that answers the broadcast, the ones already in use, and any addresses typed in.
     Returns the devices and the ways they can be used: each group made in the Twinkly app, and each device alone."""
-    ips = setup_broadcast() | {c.ip for c in CONTROLLERS} | {ip for ip in extra if home_address(ip)}
+    each = POOL.submit(setup_ask_each, setup_neighbours())      # while the broadcast is out
+    ips = setup_broadcast() | each.result() | {c.ip for c in CONTROLLERS} | {ip for ip in extra if home_address(ip)}
     futures = [POOL.submit(setup_describe, ip) for ip in sorted(ips)]
     devices = [d for d in (f.result() for f in futures) if d]
     note("Looking for lights: tried %d addresses (%s), %d answered: %s" % (

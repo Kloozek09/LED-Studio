@@ -20,6 +20,9 @@ added later keep their files in <data>/scenes/<id>/.
                                                                                        page, else the port in the config, else 8080
   --clear-pin       forget the PINs (the mobile view's and Preset Protection's), then stop. A running server notices at once.
   --reset-ports     forget the ports chosen on the Advanced page, then stop. Restart the server for it to take effect.
+
+Only as an environment variable: LED_STUDIO_FIND_IN, a home network such as 192.168.1.0/24. The Setup Wizard's search
+then also asks each address in it, for a container whose own network keeps the usual broadcast in.
 """
 import hashlib
 import hmac
