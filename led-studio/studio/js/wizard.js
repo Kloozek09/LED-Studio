@@ -187,10 +187,11 @@ export function createWizard(host) {
         wz.viewKey = key;
         const round = !room && Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
         if (room) {
-          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size * 1.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
+          // A room holds far more lights in the same picture than one tree does: smaller dots with little glow keep them apart.
+          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size * 0.5, halo: 0.12, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
           wz.viewer.setLayout(room.view, room.strings);
         } else {
-          Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
+          Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), halo: 0.5, exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
           wz.viewer.setLayout(coords, model ? model.strings : layout.strings);
         }
         wz.rgb = new Uint8Array(a.ledCount * 3);

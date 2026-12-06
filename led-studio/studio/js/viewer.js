@@ -28,14 +28,15 @@ varying vec3 vCol;
 varying float vFace;
 uniform float uExposure;
 uniform float uOff;
+uniform float uHalo;      // how much glow there is round each light
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
   float core = smoothstep(0.34, 0.20, d);
-  float halo = pow(1.0 - d, 2.6) * 0.5;
+  float halo = pow(1.0 - d, 2.6) * uHalo;
   vec3 c = vCol * uExposure * vFace;
   float peak = max(max(c.r, c.g), c.b);
-  vec3 lit = c * (core + halo) + vec3(core * peak * 0.3);
+  vec3 lit = c * (core + halo) + vec3(core * peak * 0.6 * uHalo);
   vec3 unlit = vec3(0.085, 0.09, 0.10) * core * uOff * vFace;
   gl_FragColor = vec4(lit + unlit, 1.0);
 }`;
@@ -102,8 +103,9 @@ export class TreeViewer {
     this.colBuf = gl.createBuffer();
     this.count = 0;
     this.strings = [];
-    this.opts = { yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true };
+    this.opts = { yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
     this.yaw = 0.6; this.pitch = 0.12; this.dist = 0;
+    this.pan = [0, 0, 0];           // how far the view has been slid sideways and up (middle mouse button)
     this.mvp = null;
     this._bindInput();
   }
@@ -143,7 +145,7 @@ export class TreeViewer {
   }
 
   resetCamera() {
-    this.yaw = 0.6; this.pitch = 0.12;
+    this.yaw = 0.6; this.pitch = 0.12; this.pan = [0, 0, 0];
     // Far enough back to fit the tree's height and its width in the current canvas shape.
     const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1);
     const t = Math.tan(0.35);
@@ -171,8 +173,9 @@ export class TreeViewer {
 
     const ty = this.opts.yScale * 0.5;
     const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-    const eye = [Math.sin(this.yaw) * cp * this.dist, ty + sp * this.dist, Math.cos(this.yaw) * cp * this.dist];
-    this.mvp = multiply(perspective(0.7, w / h, 0.1, 100), lookAt(eye, [0, ty, 0]));
+    const at = [this.pan[0], ty + this.pan[1], this.pan[2]];
+    const eye = [at[0] + Math.sin(this.yaw) * cp * this.dist, at[1] + sp * this.dist, at[2] + Math.cos(this.yaw) * cp * this.dist];
+    this.mvp = multiply(perspective(0.7, w / h, 0.1, 100), lookAt(eye, at));
 
     gl.viewport(0, 0, w, h);
     gl.clearColor(0.016, 0.02, 0.028, 1);
@@ -197,6 +200,7 @@ export class TreeViewer {
     gl.uniformMatrix4fv(gl.getUniformLocation(this.points, 'uMVP'), false, this.mvp);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * (this.few || 1) * h);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uExposure'), this.opts.exposure);
+    gl.uniform1f(gl.getUniformLocation(this.points, 'uHalo'), this.opts.halo);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uOff'), this.opts.showOff ? 1 : 0);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uTrunk'), this.trunk[0], this.trunk[1]);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uEye'), eye[0], eye[2]);
@@ -234,15 +238,28 @@ export class TreeViewer {
     let lastX = 0, lastY = 0;
     c.addEventListener('pointerdown', (e) => {
       this.dragging = true; lastX = e.clientX; lastY = e.clientY;
+      this.sliding = e.button === 1;                  // the middle button slides the view; the others turn it
+      if (this.sliding) { e.preventDefault(); }
       c.setPointerCapture(e.pointerId);
     });
+    c.addEventListener('mousedown', (e) => { if (e.button === 1) { e.preventDefault(); } });      // not the browser's own scrolling
     c.addEventListener('pointermove', (e) => {
       if (!this.dragging) { return; }
+      if (this.sliding) {
+        // Along the screen: sideways is square to where the camera looks, up is the camera's own up.
+        const cp = Math.cos(this.pitch), z = [Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp];
+        const xl = Math.hypot(z[2], z[0]) || 1, x = [z[2] / xl, 0, -z[0] / xl];
+        const y = [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]];
+        const k = this.dist * Math.tan(0.35) * 2 / (c.clientHeight || 1), dx = e.clientX - lastX, dy = e.clientY - lastY;
+        this.pan = this.pan.map((v, a) => Math.max(-6, Math.min(6, v - x[a] * dx * k + y[a] * dy * k)));
+        lastX = e.clientX; lastY = e.clientY;
+        return;
+      }
       this.yaw -= (e.clientX - lastX) * 0.008;
       this.pitch = Math.max(-1.2, Math.min(1.4, this.pitch + (e.clientY - lastY) * 0.006));
       lastX = e.clientX; lastY = e.clientY;
     });
-    const end = () => { this.dragging = false; };
+    const end = () => { this.dragging = false; this.sliding = false; };
     c.addEventListener('pointerup', end);
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => {
