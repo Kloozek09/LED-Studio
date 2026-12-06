@@ -1,7 +1,7 @@
 ❤️If you enjoy this consider chipping in so i can buy more lights to test! https://ko-fi.com/kloozek09 ❤️
 
-# Compatibility 
-Twinkly Gen2 controllers
+**Compatibility**
+- Twinkly Gen2 controllers
 
 **This is just the start. The plan is to bring in more ecosystems providing widespread capability under one server.**
 
