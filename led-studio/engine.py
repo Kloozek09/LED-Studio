@@ -2010,8 +2010,9 @@ def _h7076():
 # Govee lights whose make-up LED Studio knows, by model number: how many sections each takes and where they sit.
 # The wizard then has nothing to ask, and the Scene Builder draws the light's 3D model (studio/js/models.js).
 GOVEE_KNOWN = {
-    # gap: fed faster than ten frames a second, this light is too busy to answer anything else.
-    "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(), "gap": 0.1,
+    # gap: fed much faster than twelve frames a second, this light is too busy to answer anything else. Measured on a
+    # real one: at 12 a second it answered 11 questions of 12, at 15 ten, at 18 eight, at 20 four.
+    "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(), "gap": 0.083,
               "note": "Seventeen sections run up each side strip. Its large top and bottom lights are one section more: they always share a colour."},
 }
 
