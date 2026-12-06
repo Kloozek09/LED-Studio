@@ -522,7 +522,7 @@ export function createWizard(host) {
     }
     const kids = [chips];
     if (L.type !== 'effect') {
-      kids.push(selectField('How it is laid out', [{ value: 'room', label: 'One picture across the whole scene' }, { value: 'per', label: 'Its own copy on each set of lights' }], L.per ? 'per' : 'room', (x) => {
+      kids.push(selectField('Layout Style', [{ value: 'room', label: 'Entire scene as one object' }, { value: 'per', label: 'Scaled per object' }], L.per ? 'per' : 'room', (x) => {
         if (x === 'per') { L.per = true; } else { delete L.per; delete L.gap; }
         drawInspector(); changed(true);
       }));
