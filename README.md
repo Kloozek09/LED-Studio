@@ -5,6 +5,7 @@
 - Twinkly controller-plus (added but experimental, someone let me know!) 
 - Hue (In progress)
 - Govee (In progress)
+- Scene builder (In progress) - demo https://streamable.com/n0c87r
 
 **This is just the start. The plan is to bring in more ecosystems providing widespread compatibility under one server.**
 
