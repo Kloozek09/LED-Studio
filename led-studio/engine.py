@@ -245,9 +245,20 @@ class Controller:
 
     def status(self, lead):
         """Its mode and the effects stored on it; the leader of a group also says how bright the group is."""
-        info = {"mode": self.call("GET", "led/mode"), "movies": self.call("GET", "movies").get("movies", [])}
+        info = {"mode": self.call("GET", "led/mode"), "movies": []}
+        # Not every model of controller keeps effects of its own or reports a brightness. One that answers but
+        # refuses either question is still a working device; only one that has stopped answering is a problem.
+        try:
+            info["movies"] = self.call("GET", "movies").get("movies", [])
+        except ControllerError:
+            if self.down:
+                raise
         if lead:
-            info["brightness"] = self.call("GET", "led/out/brightness")
+            try:
+                info["brightness"] = self.call("GET", "led/out/brightness")
+            except ControllerError:
+                if self.down:
+                    raise
         return info
 
     def probe(self):
