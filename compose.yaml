@@ -1,8 +1,8 @@
 # LED Studio and the Remote in Docker. How to use this file is in INSTALL-DOCKER.md.
-#   docker compose up -d --build
+#   docker compose up -d
 services:
   led-studio:
-    build: https://github.com/Kloozek09/LED-Studio.git#main
+    image: ghcr.io/kloozek09/led-studio:latest
     container_name: led-studio
     restart: unless-stopped
     # On the host's own network, so that it can find your lights and send to them. This is for a Linux host.

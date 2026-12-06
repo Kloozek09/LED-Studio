@@ -2,7 +2,7 @@
 
 For a computer that is **on the same network as your lights**, stays switched on, and has Docker with Docker Compose. A Linux computer is best, because there the container can use the computer's own network.
 
-This is new. LED Studio was built and tested on Windows and Ubuntu; the container has not yet been confirmed on a real Docker setup, so if something goes wrong please send a problem report (see below).
+The image is `ghcr.io/kloozek09/led-studio`, built for ordinary PCs and for Raspberry Pis. Every time it is built it is also started and tried out: its pages must answer and its effects must end up in the data folder. What has not yet been confirmed is a container driving real lights, so if something goes wrong please send a problem report (see below).
 
 ## Install
 
@@ -18,16 +18,20 @@ This is new. LED Studio was built and tested on Windows and Ubuntu; the containe
 3. Start it:
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
-
-   The first start builds the container from this repository, which takes a minute or two.
 
 4. In a browser, open `http://<that computer's address>:8080/studio/`. Its Setup Wizard tells you what to do in your lights' own app, then finds them.
 
 Phones use `http://<that computer's address>:8080/`. Add it to the home screen.
 
 Everything that is yours (your lights' setup, effects, scenes, settings and logs) is kept in the `led-studio-data` folder next to `compose.yaml`, not inside the container, so it survives updates.
+
+Without a compose file, this one command does the same on a Linux computer (put your own time zone in it):
+
+```bash
+docker run -d --name led-studio --network host --restart unless-stopped -e TZ=Europe/London -v "$PWD/led-studio-data:/data" ghcr.io/kloozek09/led-studio:latest
+```
 
 ## The network
 
@@ -64,7 +68,7 @@ docker compose logs --tail 100
 ## Update
 
 ```bash
-docker compose build --no-cache --pull
+docker compose pull
 docker compose up -d
 ```
 
