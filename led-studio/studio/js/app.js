@@ -1042,7 +1042,7 @@ async function readTreeMap() {
   if (go) { go.disabled = true; }
   setStatus('Reading the map from the controllers…');
   try {
-    const res = await fetch('api/tree/layout?' + TREE_TEST.slice(1));
+    const res = await fetch('api/tree/layout');
     if (!res.ok) { throw new Error(await res.text() || 'The controllers could not be reached.'); }
     const got = await res.json(), L = state.layout;
     if (got.ledCount !== L.ledCount || got.coords.length !== L.coords.length) {
@@ -1346,9 +1346,6 @@ function renderSettings(force) {
 
 // ---------- the real tree ----------
 // "Preview" streams frames live and stores nothing. Nothing here can store an effect on the controllers.
-// (The old ?test=1 switch is ignored by the server now: which controllers it talks to is set in its config file.)
-
-const TREE_TEST = '';
 const tree = { previewing: false, beatTimer: 0, sendTimer: 0, sentAnim: null, busy: false };
 
 // What is on screen now, drawn for the real lights: the open effect, or the one in the Effect Wizard.
@@ -1369,7 +1366,7 @@ function treeButtons(on) {
 }
 
 async function treeCall(path, body) {
-  const res = await fetch('api/tree/' + path + (path.includes('?') ? TREE_TEST : TREE_TEST.replace('&', '?')), { method: 'POST', body });
+  const res = await fetch('api/tree/' + path, { method: 'POST', body });
   const text = await res.text();
   if (!res.ok) { throw new Error(text || 'The lights did not answer.'); }
   return text ? JSON.parse(text) : {};
@@ -1654,8 +1651,7 @@ function bindUi() {
   $('#delete').addEventListener('click', remove);
   $('#status').addEventListener('click', () => jumpToLine(state.errorLine));
   $('#tree-preview').addEventListener('click', () => (tree.previewing ? stopTreePreview() : startTreePreview()));
-  window.addEventListener('pagehide', () => { if (tree.previewing) { navigator.sendBeacon('api/tree/stop' + TREE_TEST.replace('&', '?')); } });
-  if (TREE_TEST) { setTreeStatus('Test mode: sending to the pretend controller on this PC, not the real lights.'); }
+  window.addEventListener('pagehide', () => { if (tree.previewing) { navigator.sendBeacon('api/tree/stop'); } });
   $('#gen-fps').addEventListener('change', (e) => {
     const v = Math.max(1, Math.min(60, Math.round(Number(e.target.value) || 12)));
     e.target.value = v; state.fps = v; run(true);

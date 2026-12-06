@@ -22,8 +22,22 @@ It goes on a computer that is on the same network as your lights and stays switc
 
 1. Get the download for your computer from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/latest), and install it:
    - **Windows:** download `LED-Studio-Windows-Setup.zip`, open it, and run the setup program inside. More in [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md).
-   - **Ubuntu:** download `LED-Studio-Ubuntu.tar.gz`, unpack it, and run `bash install.sh` in the `led-studio` folder. More in [INSTALL-UBUNTU.md](INSTALL-UBUNTU.md).
+   - **Linux (Ubuntu, Debian, Raspberry Pi):** download `LED-Studio-Linux.tar.gz`, unpack it, and run `bash install.sh` in the `led-studio` folder. More in [INSTALL-LINUX.md](INSTALL-LINUX.md).
 2. Open LED Studio. Its Setup Wizard tells you what to do in your lights' own app, then finds them and reads their map.
+
+## On a Raspberry Pi
+
+A Raspberry Pi is a good home for it: small, quiet and always on. A **Pi 3 or newer** is recommended, running Raspberry Pi OS or Ubuntu, on a network cable if you can. On the Pi, in a terminal:
+
+```bash
+cd ~
+wget -O LED-Studio-Linux.tar.gz https://github.com/Kloozek09/LED-Studio/releases/latest/download/LED-Studio-Linux.tar.gz
+tar -xzf LED-Studio-Linux.tar.gz
+cd led-studio
+bash install.sh
+```
+
+It prints two addresses. Open the LED Studio one from a PC on the same network and follow its Setup Wizard; the Pi needs no screen after that. It was built and tested on Windows and Ubuntu and has not yet been confirmed on a real Pi, so please say how it goes. More in [INSTALL-LINUX.md](INSTALL-LINUX.md).
 
 ## Use it
 
