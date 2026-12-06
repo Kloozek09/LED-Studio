@@ -125,7 +125,8 @@ def load_engine(scene):
     engine = importlib.util.module_from_spec(spec)
     engine.SCENE = {"id": scene["id"], "config": config, "layout": layout, "data": data, "alive": True,
                     "name": lambda: scene["name"],
-                    "scenes": lambda: [{"id": s["id"], "name": s["name"], "synced": in_sync(s), "group": group_of(s)} for s in SCENES],
+                    "scenes": lambda: [{"id": s["id"], "name": s["name"], "synced": in_sync(s), "group": group_of(s),
+                                        "devices": len(s["engine"].CONTROLLERS), "away": sum(1 for c in s["engine"].CONTROLLERS if c.down)} for s in SCENES],
                     "used_by": lambda ip: used_by(ip, scene["id"]),
                     "synced": lambda: in_sync(scene),
                     "categories": categories,
@@ -182,7 +183,8 @@ def scene_list(current):
         out.append({"id": s["id"], "name": s["name"], "leds": sum(c.leds for c in controllers),
                     "controllers": [c.name for c in controllers], "setup": bool(controllers), "synced": in_sync(s),
                     "group": group_of(s), "with": [o["name"] for o in partners(s)],
-                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB"}
+                    "away": sum(1 for c in controllers if c.down),          # how many of its devices are not answering
+                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "online": not c.down}
                                 for c in controllers]})
     return {"scenes": out, "current": current}
 
@@ -275,7 +277,7 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.31"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.32"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
 LOG_LIMIT = 1024 * 1024

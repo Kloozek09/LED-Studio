@@ -89,8 +89,9 @@
   #scene-menu .fold { color: var(--muted); transition: transform .15s; }
   #scene-menu .tick svg, #scene-menu .fold svg { width: 18px; height: 18px; display: block; }
   #scene-menu .scene-head[aria-expanded="true"] .fold { transform: rotate(180deg); }
-  #scene-menu .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #scene-menu .tag { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
+  #scene-menu .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+  #scene-menu .tag { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 11.5px; font-weight: 500; vertical-align: 1px; }
+  #scene-menu .tag.away { color: var(--bad); }
   #scene-menu .scene-panel { padding: 2px 12px 12px; font-size: 14px; }
   #scene-menu .count { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
   #scene-menu .device { padding: 9px 0; border-top: 1px solid var(--line); }
@@ -638,7 +639,9 @@
     const playing = s.effects.find((e) => e.id === s.current);
     const now = $('now');
     now.textContent = '';
-    now.textContent = s.finding ? 'Showing the string ends' : s.previewing ? 'LED Studio is trying out a design' : (s.on ? 'On' : 'Off') + (s.leds ? ' · ' + s.leds.toLocaleString('en-US') + ' lights' : '') + (s.synced ? ' · in sync' : '');
+    // none of this scene's devices is answering: say so, instead of "Off" as if it could be switched on
+    const away = (s.devices || []).length > 0 && s.devices.every((d) => !d.online);
+    now.textContent = away ? 'Not connected' : s.finding ? 'Showing the string ends' : s.previewing ? 'LED Studio is trying out a design' : (s.on ? 'On' : 'Off') + (s.leds ? ' · ' + s.leds.toLocaleString('en-US') + ' lights' : '') + (s.synced ? ' · in sync' : '');
     now.classList.toggle('on', s.on);
     if (unfolded.panel && unfolded.id === s.scene && !$('scene-menu').hidden) { drawSceneDetails(unfolded.panel, s, s.scene); }
     drawHero(s, playing);
@@ -1184,6 +1187,7 @@
       fold.innerHTML = FOLD;
       const label = node('span', 'label', sc.name);
       if (sc.synced) { label.append(node('span', 'tag', 'Sync group ' + sc.group)); }
+      if (sc.away) { label.append(node('span', 'tag away', sc.away >= sc.devices ? 'Not connected' : sc.away + ' not connected')); }
       head.append(tick, label, fold);
       const panel = node('div', 'scene-panel');
       panel.hidden = true;

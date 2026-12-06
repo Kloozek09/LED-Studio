@@ -873,8 +873,10 @@ def health():
     tries it again every so often and, when it answers, puts it back to work: into the live feed if one is
     running. It also notices a set that was switched off and on again while a design was playing (it comes back
     showing its own thing) and brings it back into the feed."""
+    turn = 0
     while SCENE.get("alive", True):                 # noqa: F821
         time.sleep(15)
+        turn += 1
         try:
             for c in list(CONTROLLERS):
                 streaming = STREAMER.alive()
@@ -891,6 +893,10 @@ def health():
                             continue                # the lights are being run from their own app: the feed is about to step aside
                         if not c.token or c.call("GET", "led/mode").get("mode") != "rt":
                             c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+                    elif not streaming and turn % 2 == 1:
+                        # Nothing is playing, so nothing else would notice a set that has been unplugged: ask it
+                        # how it is, twice a minute. If it does not answer it is marked as away (and noted in the log).
+                        c.call("GET", "led/mode")
                 except ControllerError:
                     pass
         except Exception as e:                   # never let one bad moment stop the checking
