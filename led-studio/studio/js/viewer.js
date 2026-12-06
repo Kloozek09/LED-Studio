@@ -3,6 +3,7 @@
 const POINT_VS = `
 attribute vec3 aPos;
 attribute vec3 aCol;
+attribute float aScale;  // this light's own size, as a share of the usual one (1 unless setScales says otherwise)
 uniform mat4 uMVP;
 uniform float uSize;
 uniform vec2 uTrunk;     // where the trunk is (x, z)
@@ -13,7 +14,7 @@ varying float vFace;
 void main() {
   vec4 p = uMVP * vec4(aPos, 1.0);
   gl_Position = p;
-  gl_PointSize = clamp(uSize / p.w, 2.0, 256.0);
+  gl_PointSize = clamp(uSize * aScale / p.w, 2.0, 256.0);
   vCol = aCol;
   vec2 out2 = aPos.xz - uTrunk;
   float away = length(out2);
@@ -101,6 +102,7 @@ export class TreeViewer {
     this.lines = compile(gl, LINE_VS, LINE_FS);
     this.posBuf = gl.createBuffer();
     this.colBuf = gl.createBuffer();
+    this.scaleBuf = gl.createBuffer();
     this.count = 0;
     this.strings = [];
     this.opts = { yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
@@ -120,7 +122,16 @@ export class TreeViewer {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, this.colBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(this.count * 3), gl.DYNAMIC_DRAW);
+    this.setScales(null);
     this.rebuild();
+  }
+
+  // Gives each light a size of its own (1 = the usual size), for a picture holding sets of lights that are far
+  // more tightly packed than others. null puts them all back to the usual size.
+  setScales(scales) {
+    const gl = this.gl;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.scaleBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, scales && scales.length === this.count ? scales : new Float32Array(this.count).fill(1), gl.STATIC_DRAW);
   }
 
   // Twinkly: x left/right, y 0 (bottom) to 1 (top), z depth. The tree is drawn taller than its 0..1 height.
@@ -205,7 +216,10 @@ export class TreeViewer {
     gl.uniform2f(gl.getUniformLocation(this.points, 'uTrunk'), this.trunk[0], this.trunk[1]);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uEye'), eye[0], eye[2]);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uHideFar'), this.opts.hideFar ? 1 : 0);
-    const aPos = gl.getAttribLocation(this.points, 'aPos'), aCol = gl.getAttribLocation(this.points, 'aCol');
+    const aPos = gl.getAttribLocation(this.points, 'aPos'), aCol = gl.getAttribLocation(this.points, 'aCol'), aScale = gl.getAttribLocation(this.points, 'aScale');
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.scaleBuf);
+    gl.enableVertexAttribArray(aScale);
+    gl.vertexAttribPointer(aScale, 1, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
     gl.enableVertexAttribArray(aPos);
     gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
@@ -213,6 +227,7 @@ export class TreeViewer {
     gl.enableVertexAttribArray(aCol);
     gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
     gl.drawArrays(gl.POINTS, 0, this.count);
+    gl.disableVertexAttribArray(aScale);
   }
 
   // Index of the LED nearest to a mouse position (CSS pixels inside the canvas), or -1.

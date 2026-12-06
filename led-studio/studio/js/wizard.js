@@ -187,9 +187,10 @@ export function createWizard(host) {
         wz.viewKey = key;
         const round = !room && Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
         if (room) {
-          // Each light is drawn as small as its set is in the picture, so a set looks here as it does on its own.
-          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size * room.dot, halo: 0.5, closest: 0.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
+          // Each set's lights are drawn at a size to suit how closely they are packed in this picture (room.scales).
+          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size, halo: 0.5, closest: 0.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
           wz.viewer.setLayout(room.view, room.strings);
+          wz.viewer.setScales(room.scales);
         } else {
           Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), halo: 0.5, closest: 0, exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
           wz.viewer.setLayout(coords, model ? model.strings : layout.strings);

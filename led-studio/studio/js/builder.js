@@ -330,7 +330,9 @@ export function createBuilder() {
     g.font = '500 12px Geist, system-ui, sans-serif';
     g.textAlign = 'center';
 
-    for (const o of B.objects) {
+    // Names: the chosen set's first, then the others wherever a name would not sit on top of one already written.
+    const written = [];
+    for (const o of B.objects.slice().sort((a, b) => (b.id === B.selected) - (a.id === B.selected))) {
       const on = o.id === B.selected, c = corners(o).map(project);
       if (on && c.every(Boolean)) {
         g.strokeStyle = 'rgba(244, 245, 246, .38)'; g.lineWidth = 1; g.setLineDash([4, 4]);
@@ -344,7 +346,9 @@ export function createBuilder() {
       if (foot) {
         const text = o.name + (o.away ? ' (not connected)' : '');
         g.fillStyle = 'rgba(8, 9, 10, .72)';
-        const wide = g.measureText(text).width + 14;
+        const wide = g.measureText(text).width + 14, box = [foot[0] - wide / 2, foot[1] + 10, wide, 20];
+        if (written.some((w) => box[0] < w[0] + w[2] && w[0] < box[0] + box[2] && box[1] < w[1] + w[3] && w[1] < box[1] + box[3])) { continue; }
+        written.push(box);
         g.beginPath(); g.roundRect(foot[0] - wide / 2, foot[1] + 10, wide, 20, 10); g.fill();
         g.fillStyle = on ? '#f4f5f6' : '#9499a1';
         g.fillText(text, foot[0], foot[1] + 24);
