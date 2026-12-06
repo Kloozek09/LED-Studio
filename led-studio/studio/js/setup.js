@@ -88,7 +88,7 @@ function welcome(w) {
   const now = count ? previouslyAdded(count, false,
     el('p', { className: 'setup-hint', textContent: `Already set up: ${lights(total)} in ${scenes.length === 1 ? 'one scene' : scenes.length + ' scenes'}. Close this to keep them as they are, or carry on to add lights or read a map again.` }),
     ...scenes.map((s) => el('div', { className: 'setup-scene' }, el('strong', { textContent: s.name }),
-      ...s.devices.map((c) => el('span', { className: 'setup-device' }, el('b', { textContent: c.name }), ` · ${lights(c.leds)} · ${c.ip}`))))) : null;
+      ...s.devices.map((c) => el('span', { className: 'setup-device' }, el('b', { textContent: c.name }), ` · ${lights(c.leds)} · ${where(c.ip)}`))))) : null;
   const todo = el('ol', { className: 'setup-list' },
     el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi.' }), ' Each set should show up in that app and change when you pick a colour there.'),
     el('li', {}, el('b', { textContent: 'Group them, if you have more than one set.' }), ' Sets that make up one display should be joined into one group in that app.'),
@@ -97,10 +97,12 @@ function welcome(w) {
     el('p', { textContent: 'LED Studio plays effects on smart lights you already own. Three things need doing first, in the app that came with your lights:' }),
     todo,
     el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
+    el('p', { className: 'setup-hint', textContent: 'Lights on a Philips Hue bridge are added a different way: choose "Add Hue lights".' }),
     now
   ], [
     w.firstRun ? null : ['Close', () => close(w), 'quiet'],
-    ['Find my lights', () => find(w), 'primary']
+    ['Add Hue lights', () => hueFind(w)],
+    ['Find my lights', () => { w.back = w.again = null; find(w); }, 'primary']
   ].filter(Boolean));
 }
 
@@ -165,7 +167,7 @@ function choose(w, problem) {
   const away = [];
   for (const sc of w.scenes || []) {
     for (const d of sc.devices) {
-      if (!byIp.has(d.ip)) { away.push(el('span', { className: 'setup-device' }, el('b', { textContent: d.name }), ` · ${sc.name} · ${lights(d.leds)} · ${d.ip} · did not answer just now`)); }
+      if (!byIp.has(d.ip) && d.type !== 'hue') { away.push(el('span', { className: 'setup-device' }, el('b', { textContent: d.name }), ` · ${sc.name} · ${lights(d.leds)} · ${where(d.ip)} · did not answer just now`)); }
     }
   }
   const previous = old.length + away.length ? previouslyAdded(old.length + away.length, !fresh,
@@ -208,6 +210,186 @@ function choose(w, problem) {
   if (only.length === 1 && only[0].complete) { pick(only[0], list.firstElementChild); }      // one new set: select it straight away
 }
 
+// ---------- lights on a Hue bridge: find the bridge, be let in, choose an entertainment area ----------
+// These join the ordinary steps again at "Does this look like your lights?". The bridge is only read from; the
+// one thing that changes on it is that it adds LED Studio to the apps it lets in, once its button is pressed.
+
+const where = (ip) => String(ip).split('#')[0];      // an area's address is its bridge's address and the area's id
+
+async function hueFind(w) {
+  w.at = 'hue-find';
+  w.hue = w.hue || { extra: [], bridges: [], bridge: null, areas: [], area: null };
+  fetchScenes(w);
+  show(w, 2, 'Looking for your Hue bridge…', [el('p', { className: 'setup-hint', textContent: 'Asking the bridges on your network to answer. This takes a few seconds.' })],
+    [['Back', () => welcome(w), 'quiet']]);
+  try {
+    w.hue.bridges = (await ask('hue/find', { ips: w.hue.extra })).bridges;
+  } catch (err) {
+    if (!w.alive || w.at !== 'hue-find') { return; }
+    show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => hueFind(w), 'primary']]);
+    return;
+  }
+  if (w.alive && w.at === 'hue-find') { hueBridges(w); }
+}
+
+function hueBridges(w, problem) {
+  w.at = 'hue-bridges';
+  const h = w.hue, list = el('div', { className: 'setup-choices' }), all = [];
+  let next = null;
+  const pick = (bridge, card) => {
+    h.bridge = bridge;
+    for (const c of all) { c.classList.toggle('on', c === card); c.setAttribute('aria-checked', String(c === card)); }
+    if (next) { next.disabled = false; }
+  };
+  for (const b of h.bridges) {
+    const card = el('button', { type: 'button', className: 'setup-choice' }, el('strong', { textContent: b.name }),
+      el('span', { className: 'setup-device', textContent: [b.model, b.ip].filter(Boolean).join(' · ') }),
+      b.paired ? el('span', { className: 'setup-tag', textContent: 'Already lets LED Studio in' }) : null);
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', 'false');
+    card.addEventListener('click', () => pick(b, card));
+    all.push(card);
+    list.append(card);
+  }
+  list.setAttribute('role', 'radiogroup');
+  const address = el('input', { type: 'text', placeholder: '192.168.1.50', inputMode: 'decimal', autocomplete: 'off' });
+  address.setAttribute('aria-label', 'Address of the Hue bridge');
+  const add = el('button', { type: 'button', textContent: 'Add' });
+  const addNow = () => {
+    const ip = address.value.trim();
+    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) { hueBridges(w, 'That does not look like an address. It should be four numbers, such as 192.168.1.50.'); return; }
+    if (!h.extra.includes(ip)) { h.extra.push(ip); }
+    hueFind(w);
+  };
+  add.addEventListener('click', addNow);
+  address.addEventListener('keydown', (e) => { if (e.key === 'Enter') { addNow(); } });
+  const none = !h.bridges.length;
+  const row = show(w, 2, none ? 'No Hue bridge answered' : 'Choose your Hue bridge', [
+    none ? el('p', { textContent: 'Check the bridge is plugged in and on the same network as this server, then search again.' })
+      : el('p', { textContent: h.bridges.length === 1 ? 'This bridge answered. Select it to carry on.' : 'These bridges answered. Choose the one your lights are on.' }),
+    none ? null : list,
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
+    el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Bridge missing from the list?' }),
+      el('p', { className: 'setup-hint', textContent: 'Type its address. The Hue app shows it under Settings, in the bridge\'s details, as "IP address".' }),
+      el('div', { className: 'setup-line' }, address, add))
+  ], [
+    ['Back', () => welcome(w), 'quiet'],
+    ['Search again', () => hueFind(w)],
+    ['Continue', () => huePair(w), 'primary', true]
+  ]);
+  next = row.lastElementChild;
+  if (none) { next.hidden = true; }
+  h.bridge = null;
+  if (h.bridges.length === 1) { pick(h.bridges[0], list.firstElementChild); }
+}
+
+// The bridge lets a new app in for half a minute after its button is pressed, so this keeps asking for a while.
+async function huePair(w) {
+  const h = w.hue, bridge = h.bridge;
+  if (!bridge) { return; }
+  if (bridge.paired) { hueAreas(w); return; }
+  w.at = 'hue-pair';
+  const run = (h.run = (h.run || 0) + 1);
+  show(w, 2, 'Press the button on the bridge', [
+    el('p', { textContent: 'Press the round button on top of your Hue bridge now. That is how a bridge lets a new app in.' }),
+    el('p', { className: 'setup-hint', textContent: `Waiting for the button on ${bridge.name}. You have about a minute.` })
+  ], [['Back', () => hueBridges(w), 'quiet']]);
+  const until = Date.now() + 70000;
+  while (w.alive && w.at === 'hue-pair' && h.run === run && Date.now() < until) {
+    try {
+      if ((await ask('hue/pair', { ip: bridge.ip })).paired) {
+        bridge.paired = true;
+        if (w.alive && w.at === 'hue-pair' && h.run === run) { hueAreas(w); }
+        return;
+      }
+    } catch (err) {
+      if (w.alive && w.at === 'hue-pair' && h.run === run) {
+        show(w, 2, 'The bridge did not let LED Studio in', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => hueBridges(w), 'quiet'], ['Try again', () => huePair(w), 'primary']]);
+      }
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (w.alive && w.at === 'hue-pair' && h.run === run) {
+    show(w, 2, 'The button was not pressed in time', [el('p', { textContent: 'Nothing was changed. Press the button on the bridge and try again; LED Studio notices within a couple of seconds.' })],
+      [['Back', () => hueBridges(w), 'quiet'], ['Try again', () => huePair(w), 'primary']]);
+  }
+}
+
+async function hueAreas(w, problem) {
+  w.at = 'hue-areas';
+  const h = w.hue;
+  show(w, 2, 'Reading the bridge…', [el('p', { className: 'setup-hint', textContent: 'Asking the bridge for its entertainment areas.' })], [['Back', () => hueBridges(w), 'quiet']]);
+  try {
+    h.areas = (await ask('hue/areas', { ip: h.bridge.ip })).areas;
+  } catch (err) {
+    if (!w.alive || w.at !== 'hue-areas') { return; }
+    show(w, 2, 'The bridge could not be read', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => hueBridges(w), 'quiet'], ['Try again', () => hueAreas(w), 'primary']]);
+    return;
+  }
+  if (!w.alive || w.at !== 'hue-areas') { return; }
+  const list = el('div', { className: 'setup-choices' }), all = [];
+  let next = null;
+  const pick = (area, card) => {
+    h.area = area;
+    for (const c of all) { c.classList.toggle('on', c === card); c.setAttribute('aria-checked', String(c === card)); }
+    if (next) { next.disabled = false; }
+  };
+  for (const a of h.areas) {
+    const card = el('button', { type: 'button', className: 'setup-choice' }, el('strong', { textContent: `${a.name} · ${lights(a.leds)}` }),
+      a.lights.length ? el('span', { className: 'setup-device', textContent: a.lights.join(', ') }) : null,
+      a.leds ? null : el('span', { className: 'setup-warn', textContent: 'This area has no lights in it yet. Add some in the Hue app.' }),
+      a.busy ? el('span', { className: 'setup-warn', textContent: 'Something is streaming to this area right now. LED Studio can only use it when nothing else is.' }) : null,
+      a.scene ? el('span', { className: 'setup-tag', textContent: 'Scene: ' + a.scene }) : null);
+    card.setAttribute('role', 'radio');
+    card.setAttribute('aria-checked', 'false');
+    card.disabled = !a.leds;
+    card.addEventListener('click', () => pick(a, card));
+    all.push(card);
+    list.append(card);
+  }
+  list.setAttribute('role', 'radiogroup');
+  const none = !h.areas.length;
+  const row = show(w, 2, none ? 'This bridge has no entertainment area yet' : 'Choose an entertainment area', [
+    el('p', { textContent: none
+      ? 'LED Studio plays on an "entertainment area": a set of lights you choose and place in the Hue app. In the Hue app, open Settings, then Entertainment areas, make one with the lights you want, and come back here.'
+      : 'An entertainment area is a set of lights you chose and placed in the Hue app. LED Studio plays on one area at a time; each light in it is one light here. To change which lights are in it, edit it in the Hue app.' }),
+    none ? null : list,
+    el('p', { className: 'setup-hint', textContent: 'While an effect plays, the lights in the area do not answer to switches or the Hue app. When it stops, LED Studio puts each light back as it was.' }),
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
+  ], [
+    ['Back', () => hueBridges(w), 'quiet'],
+    ['Look again', () => hueAreas(w)],
+    ['Read these lights', () => hueRead(w), 'primary', true]
+  ]);
+  next = row.lastElementChild;
+  if (none) { next.hidden = true; }
+  h.area = null;
+  const usable = h.areas.filter((a) => a.leds);
+  if (usable.length === 1) { pick(usable[0], all[h.areas.indexOf(usable[0])]); }
+}
+
+async function hueRead(w) {
+  const h = w.hue;
+  if (!h.area) { return; }
+  w.at = 'hue-read';
+  show(w, 3, 'Reading the area…', [el('p', { className: 'setup-hint', textContent: 'Asking the bridge where each light is.' })], [['Back', () => hueAreas(w), 'quiet']]);
+  try {
+    w.read = await ask('hue/read', { ip: h.bridge.ip, area: h.area.id });
+  } catch (err) {
+    if (!w.alive || w.at !== 'hue-read') { return; }
+    hueAreas(w, err.message);
+    return;
+  }
+  if (!w.alive || w.at !== 'hue-read') { return; }
+  // what the ordinary steps expect to find: the choice that was made, and which scene (if any) already has it
+  w.choice = { ips: [h.area.address] };
+  w.found = { devices: [{ ip: h.area.address, scene: h.area.scene || null }] };
+  w.back = () => hueAreas(w);
+  w.again = () => hueRead(w);
+  check(w);
+}
+
 // ---------- 3: read the map and check it ----------
 
 async function read(w) {
@@ -234,7 +416,8 @@ function check(w, problem) {
     for (let k = d.offset; k < d.offset + d.leds; k++) { rgb.set(colour, k * 3); }
     const sw = el('i'); sw.style.background = `rgb(${colour.join(',')})`;
     legend.append(el('div', { className: 'legend-row' }, sw,
-      el('span', { textContent: `${d.name}: ${lights(d.leds)}, ${info.strands} strand${info.strands === 1 ? '' : 's'}, ${info.mapped3d ? 'mapped in 3D' : 'not mapped in 3D'}` })));
+      el('span', { textContent: info.source === 'hue' ? `${d.name}: ${lights(d.leds)}, placed as in the Hue app`
+        : `${d.name}: ${lights(d.leds)}, ${info.strands} strand${info.strands === 1 ? '' : 's'}, ${info.mapped3d ? 'mapped in 3D' : 'not mapped in 3D'}` })));
   });
   // The scene's name: the one these lights already have, else this scene's if it has no lights yet, else a new one.
   const known = w.found ? w.found.devices.filter((d) => w.choice.ips.includes(d.ip) && d.scene).map((d) => d.scene)[0] : null;
@@ -271,8 +454,8 @@ function check(w, problem) {
     changing && !adding && w.status.designs ? el('p', { className: 'setup-hint', textContent: `This replaces the current setup. The ${w.status.designs} design${w.status.designs === 1 ? '' : 's'} on the mobile view were made for the lights as they are set up now: if the lights are different, those designs drop off it until they are sent again from here.` }) : null,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
-    ['Back', () => choose(w), 'quiet'],
-    ['Read again', () => read(w)],
+    ['Back', w.back || (() => choose(w)), 'quiet'],
+    ['Read again', w.again || (() => read(w))],
     ['Use these lights', () => save(w), 'primary']
   ]);
   w.viewer = new TreeViewer(canvas);
@@ -308,7 +491,7 @@ async function save(w) {
       const shift = old.ledCount;
       body = {
         name: target.name,
-        controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3 })).concat(r.controllers),
+        controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3 })).concat(r.controllers),      // (the server knows which of these are Hue areas)
         layout: {
           ledCount: shift + r.layout.ledCount,
           devices: old.devices.map((d, i) => Object.assign({}, d, { ip: target.devices[i].ip })).concat(r.layout.devices.map((d) => Object.assign({}, d, { offset: d.offset + shift }))),

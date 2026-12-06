@@ -109,6 +109,9 @@ export class TreeViewer {
   }
 
   setLayout(coords, strings) {
+    // A handful of lamps in a room would be specks at the size that suits a tree of a thousand: draw them bigger.
+    const count = coords.length / 3;
+    this.few = count <= 30 ? 5 : count <= 120 ? 3 : count <= 400 ? 1.6 : 1;
     this.coords = coords;
     this.count = coords.length / 3;
     this.strings = strings || [[0, this.count]];
@@ -192,7 +195,7 @@ export class TreeViewer {
 
     gl.useProgram(this.points);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.points, 'uMVP'), false, this.mvp);
-    gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * h);
+    gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * (this.few || 1) * h);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uExposure'), this.opts.exposure);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uOff'), this.opts.showOff ? 1 : 0);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uTrunk'), this.trunk[0], this.trunk[1]);

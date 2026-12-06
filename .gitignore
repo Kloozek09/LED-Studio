@@ -14,6 +14,8 @@ led-studio/server.pid
 led-studio/server.log
 led-studio/server.log.old
 led-studio/logs/
+led-studio/hue-bridges.json
+led-studio/hue-before-*.json
 *.tmp
 
 # Python leftovers

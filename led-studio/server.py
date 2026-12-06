@@ -60,6 +60,7 @@ if NO_WINDOW:
     sys.stdout = sys.stdout or _nowhere
     sys.stderr = sys.stderr or _nowhere
 SETTINGS = os.path.join(MAIN_DATA, "server-settings.json")    # the PIN and the devices that have entered it
+HUE_KEYS = os.path.join(MAIN_DATA, "hue-bridges.json")        # the keys Hue bridges have given this server
 CATEGORIES = os.path.join(MAIN_DATA, "categories.json")       # the categories effects are sorted into
 CATEGORY_DEFAULTS = os.path.join(HERE, "studio", "categories-default.json")   # what a new install starts with
 LOCK = threading.RLock()
@@ -110,6 +111,20 @@ def scene_files(sid):
     return os.path.join(home, "config.json"), os.path.join(home, "layout.json"), home
 
 
+def hue_keys(ip):
+    """The keys the Hue bridge at this address gave when it let this server in, or None. They are kept for the
+    whole server, apart from the scenes, and are never sent to a page, written to the log or put in a backup."""
+    kept = read_dict(HUE_KEYS).get(ip)
+    return kept if isinstance(kept, dict) and kept.get("key") and kept.get("client_key") else None
+
+
+def hue_keep(ip, keys):
+    with LOCK:
+        kept = read_dict(HUE_KEYS)
+        kept[ip] = {"key": str(keys["key"]), "client_key": str(keys["client_key"]), "since": time.strftime("%Y-%m-%d %H:%M:%S")}
+        write_json(HUE_KEYS, kept)
+
+
 def used_by(ip, apart_from):
     """The name of another scene that already uses the lights at this address, or None."""
     for scene in SCENES:
@@ -130,6 +145,8 @@ def load_engine(scene):
                     "synced": lambda: in_sync(scene),
                     "categories": categories,
                     "log": log,
+                    "hue_keys": hue_keys,
+                    "hue_keep": hue_keep,
                     "mirror": lambda path, body: mirror(scene, path, body)}
     spec.loader.exec_module(engine)
     scene["engine"] = engine
@@ -182,7 +199,7 @@ def scene_list(current):
         out.append({"id": s["id"], "name": s["name"], "leds": sum(c.leds for c in controllers),
                     "controllers": [c.name for c in controllers], "setup": bool(controllers), "synced": in_sync(s),
                     "group": group_of(s), "with": [o["name"] for o in partners(s)],
-                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB"}
+                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind}
                                 for c in controllers]})
     return {"scenes": out, "current": current}
 
@@ -405,6 +422,7 @@ def report():
                  ("on, also for LED Studio" if pin.get("studio") else "on, for the Remote") if pin else "off",
                  "on" if protect_record() else "off", "on" if LOG["detail"] else "off"),
              "Effects in my-effects: %d; categories: %s" % (effects, ", ".join(categories()["categories"]) or "none"),
+             "Hue bridges this server has been let in to: %s" % (", ".join(sorted(read_dict(HUE_KEYS))) or "none"),
              "", "== Scenes =="]
     for s in list(SCENES):
         try:
@@ -773,7 +791,7 @@ def change_ports(body):
 class Front(BaseHTTPRequestHandler):
     """Answers the few things that belong to the whole server (the PIN, the list of scenes), and hands everything
     else to the engine of the scene this device has chosen."""
-    server_version = "LEDStudio/16"
+    server_version = "LEDStudio/17"
 
     def _send(self, status, body, content_type="application/json; charset=utf-8", session=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()

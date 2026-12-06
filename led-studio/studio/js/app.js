@@ -321,7 +321,7 @@ function drawDevices() {
     for (const d of devices) {
       card.append(el('div', { className: 'dev-row' },
         nameField(d.name, 'Name of this device', (name) => renameDevice(s, d, name)),
-        el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.kind} · ${d.ip}` })));
+        el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.type === 'hue' ? 'Hue area' : d.kind} · ${String(d.ip).split('#')[0]}` })));
     }
     box.append(card);
   }

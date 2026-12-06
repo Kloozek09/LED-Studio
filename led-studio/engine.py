@@ -47,6 +47,8 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import hue
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
@@ -201,6 +203,245 @@ class Controller:
                 self.down = True
                 raise ControllerError("%s is not answering" % self.name)
 
+    # ----- what the rest of the engine asks of a device. A Hue area (HueArea, below) answers the same questions. -----
+    kind = "twinkly"
+
+    def ready(self):
+        """True when frames can be sent to it."""
+        return bool(self.token)
+
+    def go_live(self):
+        """Puts it in the mode where it shows the frames it is sent."""
+        self.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+
+    def send(self, sock, block):
+        """One frame: its LEDs' bytes, cut into the pieces the device takes."""
+        signed_in = self.token                      # read once: a sign-in going on elsewhere may clear it
+        if not signed_in:
+            return
+        token = base64.b64decode(signed_in)[:8]
+        # realtime packet: 0x03, session token, two zero bytes, fragment number, up to 900 bytes
+        try:
+            for frag, off in enumerate(range(0, len(block), 900)):
+                sock.sendto(b"\x03" + token + b"\x00\x00" + bytes([frag]) + block[off:off + 900], (self.ip, 7777))
+        except OSError:
+            pass                                    # this machine's own network dropped for a moment: carry on
+
+    def mode(self):
+        """What it is doing: "rt" (showing the live feed), "movie" (its own effect), "off"..."""
+        return self.call("GET", "led/mode").get("mode")
+
+    live_mode = mode                                # asked now and then while streaming: anything but "rt" ends the feed
+
+    def set_mode(self, mode):
+        self.call("POST", "led/mode", {"mode": mode})
+
+    def end_live(self):
+        """Called when the feed stops. These devices fall back to their own effect by themselves."""
+
+    def set_brightness(self, value):
+        self.call("POST", "led/out/brightness", {"mode": "enabled", "type": "A", "value": value})
+
+    def status(self, lead):
+        """Its mode and the effects stored on it; the leader of a group also says how bright the group is."""
+        info = {"mode": self.call("GET", "led/mode"), "movies": self.call("GET", "movies").get("movies", [])}
+        if lead:
+            info["brightness"] = self.call("GET", "led/out/brightness")
+        return info
+
+    def probe(self):
+        """Tries a device that stopped answering. Raises if it is still away."""
+        self.call("GET", "led/mode", probe=True)
+
+    def play_stored(self, uid):
+        """Plays an effect that the lights' own app stored on the device."""
+        movies = self.call("GET", "movies").get("movies", [])
+        match = next((m for m in movies if m.get("unique_id") == uid), None)
+        if match is None:
+            raise ControllerError("%s does not have that effect stored" % self.name)
+        self.call("POST", "movies/current", {"id": match["id"]})
+        self.call("POST", "led/mode", {"mode": "movie"})
+
+    def describe(self):
+        """A line for the problem report: what the device says it is, asked just now."""
+        if self.down:
+            return "NOT answering"
+        try:
+            g = Controller(self.name, self.ip)._http("GET", "gestalt")
+        except Exception as e:
+            return "did not say what it is (%s: %s)" % (e.__class__.__name__, e)
+        return ("answering. It says: product %s, family %s, hardware %s, %s lights, %s, %s bytes a light, %s frames a second, room for %s frames"
+                % tuple(str(g.get(k, "?"))[:40] for k in ("product_code", "fw_family", "hardware_version", "number_of_led", "led_profile",
+                                                           "bytes_per_led", "frame_rate", "movie_capacity")))
+
+
+# ---------- Hue: an entertainment area on a bridge, as one device ----------
+# Its address is "<the bridge's address>#<the area's id>", so two areas on one bridge are two devices. Each channel
+# of the area (a bulb, or one stretch of a strip that shows several colours) is one light. The keys the bridge
+# gave are kept by server.py for the whole server (SCENE["hue_keys"]), never in a scene's own files.
+
+def is_hue(address):
+    return isinstance(address, str) and "#" in address
+
+
+class HueArea:
+    kind = "hue"
+
+    def __init__(self, name, address, leds, channels=None):
+        self.name, self.ip, self.leds, self.bytes_per_led = name, address, leds, 3
+        self.bridge_ip, self.area = address.split("#", 1)
+        self.channels = [int(c) for c in channels] if channels else list(range(leds))
+        self.token = None                           # (a sign-in is a thing of the other kind of device)
+        self.lock = threading.Lock()
+        self.down = False
+        self.stream = None
+        self.level = None                           # brightness, 0 to 1; read from this scene's memory when first needed
+
+    def _bridge(self):
+        keys = SCENE["hue_keys"](self.bridge_ip)    # noqa: F821
+        if not keys:
+            raise ControllerError("%s: this server has not been let in to its bridge. Set these lights up again." % self.name)
+        return hue.Bridge(self.bridge_ip, keys["key"], keys["client_key"])
+
+    def _kept(self):
+        """Where the lights' own settings are kept while a stream runs, in case the server stops without putting them back."""
+        return os.path.join(DATA, "hue-before-%s.json" % re.sub(r"[^A-Za-z0-9-]", "", self.area)[:40])
+
+    def ready(self):
+        return self.stream is not None
+
+    def go_live(self):
+        with self.lock:
+            if self.stream is not None:
+                return
+            noted_now = False
+            try:
+                bridge = self._bridge()
+                try:
+                    with open(self._kept(), encoding="utf-8") as f:
+                        before = json.load(f)       # an earlier stream never put the lights back: these are still theirs
+                except (OSError, ValueError):
+                    before = bridge.light_states(self.area)
+                    with open(self._kept(), "w", encoding="utf-8") as f:
+                        json.dump(before, f)
+                    noted_now = True
+                self.stream = hue.Stream(bridge, self.area, before)
+                if self.down:
+                    note("%s (%s) is answering again" % (self.name, self.bridge_ip))
+                self.down = False
+            except hue.HueError as e:
+                if noted_now:                       # the stream never started, so there is nothing to put back
+                    try:
+                        os.remove(self._kept())
+                    except OSError:
+                        pass
+                if not self.down:
+                    note("%s (%s) could not start: %s" % (self.name, self.bridge_ip, e))
+                self.down = True
+                raise ControllerError("%s: %s" % (self.name, e))
+
+    def send(self, sock, block):
+        stream = self.stream
+        if stream is None:
+            return
+        if self.level is None:
+            self.level = number(recall().get("level", 100), 100, 1, 100) / 100.0
+        k = self.level
+        try:
+            stream.send([(ch, int(block[i * 3] * k), int(block[i * 3 + 1] * k), int(block[i * 3 + 2] * k)) for i, ch in enumerate(self.channels)])
+        except Exception as e:                      # the connection has gone: health() opens it again
+            note("%s (%s): the stream broke (%s)" % (self.name, self.bridge_ip, e.__class__.__name__))
+            self.stream = None
+            self.down = True
+
+    def mode(self):
+        return "rt" if self.stream is not None else "off"      # not streaming means the lights are their owner's again
+
+    def live_mode(self):
+        """While streaming: is the area still this program's? Another app, or its owner, may have taken it back."""
+        stream = self.stream
+        try:
+            return "rt" if stream is not None and stream.ours() else "movie"
+        except hue.HueError as e:
+            raise ControllerError("%s: %s" % (self.name, e))
+
+    def set_mode(self, mode):
+        if mode != "rt":
+            self.end_live()
+
+    def end_live(self):
+        """Ends the stream and puts every light back as it was before it started."""
+        with self.lock:
+            stream, self.stream = self.stream, None
+            if stream is None:
+                return
+            try:
+                failed = stream.close()
+                if failed:
+                    note("%s: %d of its lights could not be put back as they were" % (self.name, len(failed)))
+                else:
+                    try:
+                        os.remove(self._kept())
+                    except OSError:
+                        pass
+            except Exception as e:
+                note("%s: the stream did not close cleanly (%s: %s)" % (self.name, e.__class__.__name__, e))
+
+    def put_back_after_a_crash(self):
+        """If the server stopped while streaming, the lights are still showing the last colours: put them back."""
+        try:
+            with open(self._kept(), encoding="utf-8") as f:
+                before = json.load(f)
+        except (OSError, ValueError):
+            return
+        try:
+            failed = self._bridge().put_back(before)
+            note("%s: put its lights back as they were before the server last stopped%s" % (self.name, " (%d could not be)" % len(failed) if failed else ""))
+            if not failed:
+                os.remove(self._kept())
+        except (ControllerError, hue.HueError, OSError) as e:
+            note("%s: could not put its lights back yet (%s)" % (self.name, e))
+
+    def set_brightness(self, value):
+        self.level = value / 100.0
+        remember(level=value)
+
+    def status(self, lead):
+        if self.down:
+            raise ControllerError("%s is not answering" % self.name)
+        if self.level is None:
+            self.level = number(recall().get("level", 100), 100, 1, 100) / 100.0
+        return {"mode": {"mode": self.mode()}, "movies": [], "brightness": {"mode": "enabled", "value": int(round(self.level * 100))}}
+
+    def probe(self):
+        if hue.bridge_info(self.bridge_ip) is None:
+            raise ControllerError("%s is not answering" % self.name)
+        self.stream = None                          # whatever stream there was has long been dropped by the bridge
+        self.down = False
+
+    def play_stored(self, uid):
+        raise ControllerError("%s does not have that effect stored" % self.name)
+
+    def describe(self):
+        info = hue.bridge_info(self.bridge_ip)
+        if info is None:
+            return "its bridge is NOT answering"
+        try:
+            area = next((a for a in self._bridge().areas() if a["id"] == self.area), None)
+        except (ControllerError, hue.HueError) as e:
+            return "bridge %s (%s) answers, but: %s" % (info["name"], info["model"], e)
+        if area is None:
+            return "bridge %s (%s) answers, but the entertainment area is no longer on it" % (info["name"], info["model"])
+        return "an entertainment area on bridge %s (%s): %d channels now, %s; channel ids %s" % (
+            info["name"], info["model"], len(area["channels"]), "being streamed to" if area["active"] else "idle", self.channels)
+
+
+def make_controller(entry):
+    """The device a line of the controllers file describes."""
+    if is_hue(str(entry["ip"])):
+        return HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
+    return Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
+
 
 
 
@@ -210,7 +451,7 @@ def controllers_in(config):
     listed = config.get("controllers")
     for c in listed if isinstance(listed, list) else []:
         try:
-            out.append(Controller(str(c["name"]), str(c["ip"]), int(c.get("leds", 0)), 4 if int(c.get("bytes", 3)) == 4 else 3))
+            out.append(make_controller(c))
         except (KeyError, ValueError, TypeError, AttributeError):
             sys.stderr.write("config.json: left out a controller that could not be read: %r%s" % (c, chr(10)))
     return out
@@ -517,7 +758,7 @@ class Streamer:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
             def go_live(c):
-                c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+                c.go_live()
             _, errors = on_all(go_live)
             if len(errors) == len(CONTROLLERS):
                 raise ControllerError(errors[0])
@@ -561,10 +802,8 @@ class Streamer:
                     else:
                         weight = int(part * part * (3 - 2 * part) * 256)      # ease in and out
                 for ci, c in enumerate(CONTROLLERS):
-                    signed_in = c.token                 # read once: a sign-in going on elsewhere may clear it
-                    if not signed_in:
+                    if not c.ready():
                         continue
-                    token = base64.b64decode(signed_in)[:8]
                     block = self.block(cur, ci, pos)
                     if nxt is not None and weight > 0:
                         other, queue = self.block(nxt, ci, nxt_pos), QUEUES.get(fade_mode)
@@ -573,12 +812,7 @@ class Streamer:
                         else:
                             keep = 256 - weight
                             block = bytes((x * keep + y * weight) >> 8 for x, y in zip(block, other))
-                    # realtime packet: 0x03, session token, two zero bytes, fragment number, up to 900 bytes
-                    try:
-                        for frag, off in enumerate(range(0, len(block), 900)):
-                            sock.sendto(b"\x03" + token + b"\x00\x00" + bytes([frag]) + block[off:off + 900], (c.ip, 7777))
-                    except OSError:
-                        pass                            # this machine's own network dropped for a moment: carry on
+                    c.send(sock, block)
                 fps = cur["fps"]
                 pos = (pos + self.speed) % cur["frames"]
                 if nxt is not None:
@@ -600,8 +834,8 @@ class Streamer:
                 if check is None and now - last_check > 5:
                     last_check = now
                     lead = CONTROLLERS[0]
-                    if lead.token and not lead.down:
-                        check = POOL.submit(lambda c=lead: c.call("GET", "led/mode").get("mode"))
+                    if lead.ready() and not lead.down:
+                        check = POOL.submit(lambda c=lead: c.live_mode())
                 if now - last_login > 3000:        # sessions last four hours; renew well before that
                     last_login = now
                     on_all(go_live)
@@ -617,6 +851,11 @@ class Streamer:
         finally:
             started.set()
             sock.close()
+            for c in list(CONTROLLERS):             # lights that were borrowed for the feed go back to their owner
+                try:
+                    c.end_live()
+                except Exception as e:
+                    note("%s could not be handed back cleanly (%s: %s)" % (c.name, e.__class__.__name__, e))
             if not stop_flag.is_set():
                 self.current = None
                 self.playlist = None
@@ -659,10 +898,7 @@ def saved_playlist():
 
 def get_state():
     def read(c):
-        info = {"mode": c.call("GET", "led/mode"), "movies": c.call("GET", "movies").get("movies", [])}
-        if c is CONTROLLERS[0]:
-            info["brightness"] = c.call("GET", "led/out/brightness")
-        return info
+        return c.status(c is CONTROLLERS[0])
 
     results, errors = on_all(read)
     errors = list(dict.fromkeys(errors))            # each problem once
@@ -731,7 +967,7 @@ def borrow_tree():
         before = {"id": STREAMER.current, "playlist": STREAMER.playlist, "seconds": STREAMER.seconds}
     else:
         try:
-            before["mode"] = CONTROLLERS[0].call("GET", "led/mode").get("mode") or "movie"
+            before["mode"] = CONTROLLERS[0].mode() or "movie"
         except ControllerError:
             pass
     BORROWED.clear()
@@ -745,7 +981,7 @@ def return_tree():
         return STREAMER.play(before["id"], before.get("playlist"), before.get("seconds"))
     STREAMER.stop()
     mode = "off" if before.get("mode") == "off" else "movie"
-    _, errors = on_all(lambda c: c.call("POST", "led/mode", {"mode": mode}))
+    _, errors = on_all(lambda c: c.set_mode(mode))
     return errors
 
 
@@ -767,7 +1003,7 @@ def find_ends(on):
 
 def set_brightness(value):
     with ACTION:
-        _, errors = on_all(lambda c: c.call("POST", "led/out/brightness", {"mode": "enabled", "type": "A", "value": value}))
+        _, errors = on_all(lambda c: c.set_brightness(value))
     return errors
 
 
@@ -868,17 +1104,17 @@ def health():
                 streaming = STREAMER.alive()
                 try:
                     if c.down:
-                        c.call("GET", "led/mode", probe=True)           # still away: this raises and we move on
+                        c.probe()                                       # still away: this raises and we move on
                         if STREAMER.error and STREAMER.error.startswith(c.name + " "):
                             STREAMER.error = None                       # the complaint about it no longer holds
                         if streaming:
-                            c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+                            c.go_live()
                     elif streaming and c is not CONTROLLERS[0]:
                         lead = CONTROLLERS[0]
-                        if not lead.down and lead.call("GET", "led/mode").get("mode") != "rt":
+                        if not lead.down and lead.mode() != "rt":
                             continue                # the lights are being run from their own app: the feed is about to step aside
-                        if not c.token or c.call("GET", "led/mode").get("mode") != "rt":
-                            c.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+                        if not c.ready() or c.mode() != "rt":
+                            c.go_live()
                 except ControllerError:
                     pass
         except Exception as e:                   # never let one bad moment stop the checking
@@ -974,12 +1210,7 @@ def play(uid):
             return STREAMER.play(uid)
 
         def start(c):
-            movies = c.call("GET", "movies").get("movies", [])
-            match = next((m for m in movies if m.get("unique_id") == uid), None)
-            if match is None:
-                raise ControllerError("%s does not have that effect stored" % c.name)
-            c.call("POST", "movies/current", {"id": match["id"]})
-            c.call("POST", "led/mode", {"mode": "movie"})
+            c.play_stored(uid)
 
         STREAMER.stop()
         remember(library=None, playlist=pl)
@@ -998,7 +1229,7 @@ def power(turn_on):
             return STREAMER.play(last)
         STREAMER.stop()
         mode = "movie" if turn_on else "off"
-        _, errors = on_all(lambda c: c.call("POST", "led/mode", {"mode": mode}))
+        _, errors = on_all(lambda c: c.set_mode(mode))
         return errors
 
 
@@ -1043,7 +1274,8 @@ def split_frames(raw):
                 if any(w):
                     r, g, b = (bytes(min(255, x + y) for x, y in zip(ch, w)) for ch in (r, g, b))
                 block[o:o + per:3], block[o + 1:o + per:3], block[o + 2:o + per:3] = r, g, b
-        blocks.append(bytes(block).translate(GAMMA))
+        # LEDs driven directly need the correction; a Hue bridge works the brightness out for its own lamps
+        blocks.append(bytes(block).translate(GAMMA) if c.kind == "twinkly" else bytes(block))
         offset += c.leds
     return blocks, frames
 
@@ -1100,6 +1332,8 @@ def studio_read_layout():
     """The 3D map each controller keeps (the Twinkly app stores it there when the tree is mapped). Read-only:
     nothing on the controllers changes. All of them must answer, or nothing is returned."""
     coords, rows, offset = [], [], 0
+    if any(c.kind != "twinkly" for c in CONTROLLERS):
+        raise StudioError("Some of these lights keep no map of their own to read. Run the Setup Wizard to read them again.")
     for c in CONTROLLERS:
         reply = c.call("GET", "led/layout/full")
         points = reply.get("coordinates") or []
@@ -1321,7 +1555,7 @@ def setup_describe(ip):
 def setup_find(extra):
     """Looks for lights: everything that answers the broadcast, the ones already in use, and any addresses typed in.
     Returns the devices and the ways they can be used: each group made in the Twinkly app, and each device alone."""
-    ips = setup_broadcast() | {c.ip for c in CONTROLLERS} | {ip for ip in extra if home_address(ip)}
+    ips = setup_broadcast() | {c.ip for c in CONTROLLERS if c.kind == "twinkly"} | {ip for ip in extra if home_address(ip)}
     futures = [POOL.submit(setup_describe, ip) for ip in sorted(ips)]
     devices = [d for d in (f.result() for f in futures) if d]
     note("Looking for lights: tried %d addresses (%s), %d answered: %s" % (
@@ -1341,7 +1575,7 @@ def setup_find(extra):
         if not d["group"]:
             choices.append({"kind": "single", "ips": [d["ip"]], "leds": d["leds"], "expected": d["leds"], "complete": True, "hasLeader": True})
     choices.sort(key=lambda ch: -ch["leds"])
-    return {"devices": devices, "choices": choices, "inUse": [c.ip for c in CONTROLLERS]}
+    return {"devices": devices, "choices": choices, "inUse": [c.ip for c in CONTROLLERS if c.kind == "twinkly"]}
 
 
 def setup_read(ips):
@@ -1383,14 +1617,110 @@ def setup_read(ips):
             "layout": {"devices": devices, "ledCount": offset, "strings": strings, "coords": coords}}
 
 
+# ----- setting up lights that hang off a Hue bridge -----
+# The steps the wizard takes: find a bridge, be let in (its button has to be pressed), list its entertainment
+# areas, read the chosen one. Like the rest of the setup, this only reads: nothing on the bridge changes, apart
+# from the bridge adding this program to the list of apps it lets in.
+
+def known_address(address):
+    """True for a device address the wizard may use: a home-network address, or one of those and an area's id."""
+    if is_hue(address):
+        ip, area = address.split("#", 1)
+        return home_address(ip) and bool(re.match(r"^[0-9a-fA-F-]{8,40}$", area))
+    return home_address(address)
+
+
+def setup_hue_find(extra):
+    """Bridges on the network, and whether this server has been let in to each."""
+    ips = hue.find_bridges() | {ip for ip in extra if home_address(ip)}
+    ips |= {c.bridge_ip for c in CONTROLLERS if c.kind == "hue"}
+    found = [b for b in POOL.map(hue.bridge_info, sorted(ip for ip in ips if home_address(ip))) if b]
+    for b in found:
+        b["paired"] = bool(SCENE["hue_keys"](b["ip"]))      # noqa: F821
+    note("Looking for Hue bridges: tried %s, found %s" % (", ".join(sorted(ips)) or "nothing", "; ".join("%s at %s (%s)" % (b["name"], b["ip"], b["model"]) for b in found) or "none"))
+    return {"bridges": found}
+
+
+def setup_hue_pair(ip):
+    """One try at being let in. {"paired": True} once the bridge's button has been pressed."""
+    if not home_address(ip):
+        raise StudioError("That is not an address on your home network.")
+    if SCENE["hue_keys"](ip):                                # noqa: F821
+        return {"paired": True}
+    try:
+        keys = hue.pair(ip)
+    except hue.HueError as e:
+        raise StudioError(str(e))
+    if keys is None:
+        return {"paired": False}
+    SCENE["hue_keep"](ip, keys)                              # noqa: F821
+    note("The Hue bridge at %s has let this server in" % ip)
+    return {"paired": True}
+
+
+def hue_bridge(ip):
+    keys = SCENE["hue_keys"](ip) if home_address(ip) else None      # noqa: F821
+    if not keys:
+        raise StudioError("This server has not been let in to that bridge yet.")
+    return hue.Bridge(ip, keys["key"], keys["client_key"])
+
+
+def setup_hue_areas(ip):
+    """The bridge's entertainment areas, with the lights in each."""
+    try:
+        areas = hue_bridge(ip).areas()
+    except hue.HueError as e:
+        raise StudioError(str(e))
+    out = []
+    for a in areas:
+        address = "%s#%s" % (ip, a["id"])
+        names = []
+        for c in a["channels"]:
+            names += [n for n in c["lights"] if n not in names]
+        mine = any(k.ip == address for k in CONTROLLERS)
+        out.append({"id": a["id"], "name": a["name"], "address": address, "leds": len(a["channels"]), "lights": names, "inUse": mine,
+                    "scene": SCENE["name"]() if mine else SCENE["used_by"](address), "busy": a["active"]})      # noqa: F821
+    note("Hue bridge at %s has %d entertainment areas: %s" % (ip, len(out), "; ".join("%s (%d channels)" % (a["name"], a["leds"]) for a in out) or "none"))
+    return {"areas": out}
+
+
+def setup_hue_read(ip, area_id):
+    """What setup_save needs for one entertainment area. Each channel is one light, placed where the Hue app has it:
+    across the room, up from the floor, and towards the front."""
+    try:
+        area = next((a for a in hue_bridge(ip).areas() if a["id"] == area_id), None)
+    except hue.HueError as e:
+        raise StudioError(str(e))
+    if area is None or not area["channels"]:
+        raise StudioError("That entertainment area has no lights in it. Add lights to it in the Hue app, then try again.")
+    n, address, coords = len(area["channels"]), "%s#%s" % (ip, area_id), []
+    for c in area["channels"]:
+        coords += [round(c["x"], 5), round((c["z"] + 1) / 2, 5), round(c["y"], 5)]
+    return {"controllers": [{"name": area["name"], "ip": address, "leds": n, "bytes": 3, "kind": "hue", "channels": [c["id"] for c in area["channels"]]}],
+            "report": [{"name": area["name"], "leds": n, "strands": 1, "source": "hue", "mapped3d": True}],
+            "layout": {"devices": [{"name": area["name"], "ip": address, "product": "Hue entertainment area", "leds": n, "offset": 0,
+                                    "profile": "RGB", "frameRate": 25, "movieCapacity": 0}],
+                       "ledCount": n, "strings": [[0, n]], "coords": coords}}
+
+
 def setup_parts(body):
     """The controllers and the layout in what the wizard wants saved, or None if it does not hold together."""
     try:
         wanted, layout = body["controllers"], body["layout"]
-        controllers = [{"name": str(c["name"])[:60] or c["ip"], "ip": c["ip"], "leds": int(c["leds"]), "bytes": int(c["bytes"])} for c in wanted]
+        controllers = []
+        for c in wanted:
+            item = {"name": str(c["name"])[:60] or c["ip"], "ip": c["ip"], "leds": int(c["leds"]), "bytes": int(c["bytes"])}
+            if is_hue(c["ip"]):                         # an entertainment area: its channel ids come along, or are kept
+                known = next((k for k in CONTROLLERS if k.ip == c["ip"] and k.kind == "hue"), None)
+                given = c.get("channels") if isinstance(c.get("channels"), list) else None
+                channels = [int(x) for x in (given or (known.channels if known else range(item["leds"])))]
+                if len(channels) != item["leds"] or any(not 0 <= x <= 255 for x in channels):
+                    return None
+                item.update(kind="hue", bytes=3, channels=channels)
+            controllers.append(item)
         total = sum(c["leds"] for c in controllers)
         ok = (1 <= len(controllers) <= 16 and len({c["ip"] for c in controllers}) == len(controllers)
-              and all(home_address(c["ip"]) and 1 <= c["leds"] <= 5000 and c["bytes"] in (3, 4) for c in controllers)
+              and all(known_address(c["ip"]) and 1 <= c["leds"] <= 5000 and c["bytes"] in (3, 4) for c in controllers)
               and int(layout["ledCount"]) == total and len(layout["coords"]) == 3 * total
               and all(isinstance(v, (int, float)) and math.isfinite(v) for v in layout["coords"])
               and len(layout["devices"]) == len(controllers)
@@ -1438,8 +1768,8 @@ def setup_save(body):
         old.update({ip: c for ip, c in SETUP_SIGNINS.items() if ip not in old})
         fresh = []
         for c in controllers:                               # keep the sign-in each device already has
-            k = Controller(c["name"], c["ip"], c["leds"], c["bytes"])
-            if c["ip"] in old:
+            k = make_controller(c)
+            if c["ip"] in old and k.kind == "twinkly":
                 k.token = old[c["ip"]].token
             fresh.append(k)
         CONTROLLERS = fresh
@@ -1490,15 +1820,7 @@ def report():
     """This scene, for the problem report: its devices as they were set up and as they describe themselves just
     now, and what it is doing. It only asks each device what it is, the same question the Setup Wizard asks."""
     def says(c):
-        if c.down:
-            return "NOT answering"
-        try:
-            g = Controller(c.name, c.ip)._http("GET", "gestalt")
-        except Exception as e:
-            return "did not say what it is (%s: %s)" % (e.__class__.__name__, e)
-        return ("answering. It says: product %s, family %s, hardware %s, %s lights, %s, %s bytes a light, %s frames a second, room for %s frames"
-                % tuple(str(g.get(k, "?"))[:40] for k in ("product_code", "fw_family", "hardware_version", "number_of_led", "led_profile",
-                                                           "bytes_per_led", "frame_rate", "movie_capacity")))
+        return c.describe()
     jobs = [(c, POOL.submit(says, c)) for c in list(CONTROLLERS)]
     try:
         mapped = "%d bytes" % os.path.getsize(LAYOUT)
@@ -1558,7 +1880,7 @@ def apply_action(path, body):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "Remote/19"
+    server_version = "Remote/20"
 
     def _send(self, status, body, content_type="application/json; charset=utf-8", cache="no-store", policy=None):
         data = body if isinstance(body, bytes) else json.dumps(body).encode()
@@ -1707,7 +2029,15 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 ips = [ip for ip in body.get("ips", []) if isinstance(ip, str)][:32] if isinstance(body.get("ips", []), list) else []
-                if sub == "api/setup/find":
+                if sub == "api/setup/hue/find":
+                    self._send(200, setup_hue_find(ips))
+                elif sub == "api/setup/hue/pair":
+                    self._send(200, setup_hue_pair(str(body.get("ip") or "")))
+                elif sub == "api/setup/hue/areas":
+                    self._send(200, setup_hue_areas(str(body.get("ip") or "")))
+                elif sub == "api/setup/hue/read":
+                    self._send(200, setup_hue_read(str(body.get("ip") or ""), str(body.get("area") or "")))
+                elif sub == "api/setup/find":
                     self._send(200, setup_find(ips))
                 elif sub == "api/setup/read":
                     self._send(200, setup_read(ips))
@@ -1889,7 +2219,7 @@ def resume():
         return
     time.sleep(3)
     try:
-        if CONTROLLERS[0].call("GET", "led/mode").get("mode") in ("rt", "movie"):
+        if CONTROLLERS[0].mode() in ("rt", "movie"):
             with ACTION:
                 if pl["on"]:
                     STREAMER.play(last if last in pl["ids"] else pl["ids"][0], pl["ids"], pl["seconds"])
@@ -1904,6 +2234,9 @@ def start():
     threading.Thread(target=resume, daemon=True).start()
     threading.Thread(target=clockwork, daemon=True).start()
     threading.Thread(target=health, daemon=True).start()
+    for c in CONTROLLERS:                           # lights left showing an effect when the server last stopped
+        if c.kind == "hue":
+            threading.Thread(target=c.put_back_after_a_crash, daemon=True).start()
 
 
 def stop():
@@ -1912,4 +2245,4 @@ def stop():
     with ACTION:
         if STREAMER.alive():
             STREAMER.stop()
-            on_all(lambda c: c.call("POST", "led/mode", {"mode": "movie"}))
+            on_all(lambda c: c.set_mode("movie"))
