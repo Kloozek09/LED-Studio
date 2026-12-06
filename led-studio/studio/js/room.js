@@ -60,9 +60,21 @@ export async function loadRoom() {
     view[3 * i + 1] = (world[3 * i + 1] - lo[1]) / scale;
     view[3 * i + 2] = -(world[3 * i + 2] - (lo[2] + hi[2]) / 2) / scale;
   }
+  // How big to draw each light. The viewer's usual size suits one set of lights filling the picture (about 2
+  // across); here the biggest set is only part of the picture, so its lights are drawn smaller by the same
+  // amount. Zoomed in on it, it then looks as it does on its own.
+  let dot = 1;
+  const biggest = parts.slice().sort((a, b) => b.count - a.count)[0];
+  if (biggest) {
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = biggest.first; i < biggest.first + biggest.count; i++) {
+      x0 = Math.min(x0, view[3 * i]); x1 = Math.max(x1, view[3 * i]); z0 = Math.min(z0, view[3 * i + 2]); z1 = Math.max(z1, view[3 * i + 2]);
+    }
+    dot = Math.max(0.06, Math.min(1, Math.max(x1 - x0, z1 - z0) / 2));
+  }
   const groups = new Set(parts.map((p) => p.group));
   return {
-    parts, count: first, coords: Float64Array.from(world), view, high: (hi[1] - lo[1]) / scale || 0, strings: parts.map((p) => [p.first, p.count]),
+    parts, count: first, coords: Float64Array.from(world), view, high: (hi[1] - lo[1]) / scale || 0, dot, strings: parts.map((p) => [p.first, p.count]),
     capacity: Math.min(2000, ...parts.map((p) => p.capacity)), current: listed.current,
     together: parts.length < 2 || (groups.size === 1 && !groups.has(0)),       // one sync group: it plays on everything at once
     key: JSON.stringify([parts.map((p) => [p.id, p.count]), saved.objects])

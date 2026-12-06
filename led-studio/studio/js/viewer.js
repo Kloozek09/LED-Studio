@@ -8,13 +8,12 @@ uniform float uSize;
 uniform vec2 uTrunk;     // where the trunk is (x, z)
 uniform vec2 uEye;       // where the camera is (x, z)
 uniform float uHideFar;  // 1 = dim the LEDs on the far side, as branches do on a real tree
-uniform float uMin;      // the smallest a light is drawn, in pixels
 varying vec3 vCol;
 varying float vFace;
 void main() {
   vec4 p = uMVP * vec4(aPos, 1.0);
   gl_Position = p;
-  gl_PointSize = clamp(uSize / p.w, uMin, 256.0);
+  gl_PointSize = clamp(uSize / p.w, 2.0, 256.0);
   vCol = aCol;
   vec2 out2 = aPos.xz - uTrunk;
   float away = length(out2);
@@ -30,11 +29,10 @@ varying float vFace;
 uniform float uExposure;
 uniform float uOff;
 uniform float uHalo;      // how much glow there is round each light
-uniform float uCrisp;     // 1 = each light is a plain disc with a clean edge, instead of a soft glowing dot
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  float core = mix(smoothstep(0.34, 0.20, d), smoothstep(1.0, 0.8, d), uCrisp);
+  float core = smoothstep(0.34, 0.20, d);
   float halo = pow(1.0 - d, 2.6) * uHalo;
   vec3 c = vCol * uExposure * vFace;
   float peak = max(max(c.r, c.g), c.b);
@@ -105,7 +103,7 @@ export class TreeViewer {
     this.colBuf = gl.createBuffer();
     this.count = 0;
     this.strings = [];
-    this.opts = { yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5, crisp: false };
+    this.opts = { yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
     this.yaw = 0.6; this.pitch = 0.12; this.dist = 0;
     this.pan = [0, 0, 0];           // how far the view has been slid sideways and up (middle mouse button)
     this.mvp = null;
@@ -203,12 +201,10 @@ export class TreeViewer {
     gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * (this.few || 1) * h);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uExposure'), this.opts.exposure);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uHalo'), this.opts.halo);
-    gl.uniform1f(gl.getUniformLocation(this.points, 'uCrisp'), this.opts.crisp ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uOff'), this.opts.showOff ? 1 : 0);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uTrunk'), this.trunk[0], this.trunk[1]);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uEye'), eye[0], eye[2]);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uHideFar'), this.opts.hideFar ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(this.points, 'uMin'), this.opts.crisp ? 2.5 * dpr : 2);
     const aPos = gl.getAttribLocation(this.points, 'aPos'), aCol = gl.getAttribLocation(this.points, 'aCol');
     gl.bindBuffer(gl.ARRAY_BUFFER, this.posBuf);
     gl.enableVertexAttribArray(aPos);
@@ -268,7 +264,7 @@ export class TreeViewer {
     c.addEventListener('pointercancel', end);
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      this.dist = Math.max(1.2, Math.min(20, this.dist * Math.exp(e.deltaY * 0.001)));
+      this.dist = Math.max(this.opts.closest || 1.2, Math.min(20, this.dist * Math.exp(e.deltaY * 0.001)));
     }, { passive: false });
     c.addEventListener('dblclick', () => this.resetCamera());
   }
