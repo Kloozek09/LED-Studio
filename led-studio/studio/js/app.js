@@ -228,8 +228,51 @@ async function fetchScenes() {
   const pick = $('#scene-pick');
   pick.hidden = scenes.list.length < 2;
   pick.textContent = '';
-  for (const s of scenes.list) { pick.add(new Option(s.name, s.id, false, s.id === scenes.current)); }
+  for (const s of scenes.list) { pick.add(new Option(s.name + (awayText(s) ? ' (' + awayText(s).toLowerCase() + ')' : ''), s.id, false, s.id === scenes.current)); }
+  showConnection();
   return scenes;
+}
+
+// ---------- which sets are answering ----------
+// The server keeps checking every set of lights, also while nothing is playing. This shows what it finds: a dot
+// and a line in the corner for the scene that is open, a note beside the name of any other scene in the list,
+// and "Not connected" on the Devices page.
+
+const awayText = (s) => {
+  const n = (s.devices || []).length, away = s.away || 0;
+  return !away ? '' : away >= n ? 'Not connected' : `${away} of ${n} not connected`;
+};
+
+function showConnection() {
+  const here = scenes.list.find((s) => s.id === scenes.current);
+  const dot = $('#lights-dot'), line = $('#lights-away');
+  const n = here ? (here.devices || []).length : 0, away = here ? here.away || 0 : 0;
+  dot.classList.toggle('some', away > 0 && away < n);
+  dot.classList.toggle('away', n > 0 && away >= n);
+  line.hidden = !away;
+  line.textContent = !away ? '' : away >= n
+    ? 'Not connected. Check the lights are plugged in and on the Wi-Fi.'
+    : awayText(here) + ': ' + here.devices.filter((d) => d.online === false).map((d) => d.name).join(', ');
+}
+
+// Asks the server again now and then. The lists are only drawn again when something has changed, and never
+// while a name is being typed.
+let connectionSeen = '';
+async function watchConnection() {
+  let got;
+  try { got = await (await fetch('api/scenes')).json(); } catch (err) { return; }
+  const seen = JSON.stringify(got.scenes.map((s) => [s.id, s.name, s.away || 0, (s.devices || []).map((d) => d.online !== false)]));
+  if (seen === connectionSeen) { return; }
+  connectionSeen = seen;
+  const typing = document.activeElement && document.activeElement.closest && document.activeElement.closest('#device-list, #scene-list');
+  const picking = document.activeElement === $('#scene-pick');
+  if (typing || picking) { connectionSeen = ''; return; }       // try again next time round
+  scenes.list = got.scenes; scenes.current = got.current;
+  const pick = $('#scene-pick');
+  pick.textContent = '';
+  for (const s of scenes.list) { pick.add(new Option(s.name + (awayText(s) ? ' (' + awayText(s).toLowerCase() + ')' : ''), s.id, false, s.id === scenes.current)); }
+  showConnection();
+  drawDevices();
 }
 
 // Sends one change to the scenes (rename, remove, sync), draws the pages again and says how it went.
@@ -315,13 +358,15 @@ function drawDevices() {
       el('div', { className: 'dev-head' },
         nameField(s.name, 'Name of this scene', (name) => changeScenes('api/scenes', { rename: s.id, name }, `The scene is now called "${name}". The Remote shows the new name within a few seconds.`, null, '#device-note')),
         el('div', { className: 'scene-acts' }, open, remove)),
-      el('p', { className: 'dev-meta', textContent: s.setup
+      el('p', { className: 'dev-meta' }, s.setup
         ? `Scene · ${s.leds.toLocaleString()} lights on ${devices.length} device${devices.length === 1 ? '' : 's'}${s.synced ? ' · sync group ' + s.group : ''}`
-        : 'Scene · no lights yet. Open it and run the Setup Wizard.' }));
+        : 'Scene · no lights yet. Open it and run the Setup Wizard.',
+        awayText(s) ? el('span', { className: 'dev-away', textContent: '· ' + awayText(s) }) : ''));
     for (const d of devices) {
       card.append(el('div', { className: 'dev-row' },
         nameField(d.name, 'Name of this device', (name) => renameDevice(s, d, name)),
-        el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.type === 'hue' ? 'Hue area' : d.type === 'govee' ? 'Govee light' : d.kind} · ${String(d.ip).split('#')[0]}` })));
+        el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.type === 'hue' ? 'Hue area' : d.type === 'govee' ? 'Govee light' : d.kind} · ${String(d.ip).split('#')[0]}` }),
+        d.online === false ? el('span', { className: 'dev-away', title: 'It is not answering. Check it is plugged in and on the Wi-Fi; it is picked up again by itself when it comes back.', textContent: 'Not connected' }) : ''));
     }
     box.append(card);
   }
@@ -1622,6 +1667,7 @@ function bindUi() {
   bindMobile();
   bindProtect();
   bindAdvanced();
+  setInterval(watchConnection, 15000);      // keeps the "not connected" notes true while the page sits open
   $('#device-add').addEventListener('click', () => $('#setup-open').click());
 
   $('#play').addEventListener('click', () => setPlaying(!state.playing));

@@ -265,6 +265,10 @@ class Controller:
         """Tries a device that stopped answering. Raises if it is still away."""
         self.call("GET", "led/mode", probe=True)
 
+    def check(self):
+        """Asked now and then while nothing plays: is it still there? One that is not gets marked as away."""
+        self.call("GET", "led/mode")
+
     def play_stored(self, uid):
         """Plays an effect that the lights' own app stored on the device."""
         movies = self.call("GET", "movies").get("movies", [])
@@ -431,6 +435,14 @@ class HueArea:
         self.stream = None                          # whatever stream there was has long been dropped by the bridge
         self.down = False
 
+    def check(self):
+        """Asked now and then while nothing plays: is its bridge still there?"""
+        if hue.bridge_info(self.bridge_ip) is None:
+            if not self.down:
+                note("%s: its bridge (%s) has stopped answering" % (self.name, self.bridge_ip))
+            self.down = True
+            raise ControllerError("%s is not answering" % self.name)
+
     def play_stored(self, uid):
         raise ControllerError("%s does not have that effect stored" % self.name)
 
@@ -571,6 +583,18 @@ class GoveeLight:
             raise ControllerError("%s is not answering" % self.name)
         self.live = False                           # it has been away: it will have dropped out of the mode
         self.down = False
+
+    def check(self):
+        """Asked now and then while nothing plays: is it still there?"""
+        try:
+            answered = govee.how_set(self.ip) is not None
+        except govee.GoveeError:
+            answered = False
+        if not answered:
+            if not self.down:
+                note("%s (%s) has stopped answering" % (self.name, self.ip))
+            self.down = True
+            raise ControllerError("%s is not answering" % self.name)
 
     def play_stored(self, uid):
         raise ControllerError("%s does not have that effect stored" % self.name)
@@ -1251,8 +1275,10 @@ def health():
     tries it again every so often and, when it answers, puts it back to work: into the live feed if one is
     running. It also notices a set that was switched off and on again while a design was playing (it comes back
     showing its own thing) and brings it back into the feed."""
+    turn = 0
     while SCENE.get("alive", True):                 # noqa: F821
         time.sleep(15)
+        turn += 1
         try:
             for c in list(CONTROLLERS):
                 streaming = STREAMER.alive()
@@ -1269,6 +1295,10 @@ def health():
                             continue                # the lights are being run from their own app: the feed is about to step aside
                         if not c.ready() or c.mode() != "rt":
                             c.go_live()
+                    elif not streaming and turn % 2 == 1:
+                        # Nothing is playing, so nothing else would notice a set that has been unplugged: ask it
+                        # how it is, twice a minute. If it does not answer it is marked as away (and noted in the log).
+                        c.check()
                 except ControllerError:
                     pass
         except Exception as e:                   # never let one bad moment stop the checking

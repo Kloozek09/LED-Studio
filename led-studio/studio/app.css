@@ -74,6 +74,12 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round
 .lights { display: flex; align-items: flex-start; gap: 10px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; }
 .lights .dot { width: 8px; height: 8px; margin-top: 5px; border-radius: 50%; background: var(--fill); flex: none; }
 .lights .dot.ready { background: var(--mint); box-shadow: 0 0 0 3px rgba(111, 227, 165, .16); }
+.lights .dot.some { background: var(--warn); box-shadow: 0 0 0 3px rgba(240, 179, 74, .18); }
+.lights .dot.away { background: var(--bad); box-shadow: 0 0 0 3px rgba(255, 154, 143, .18); }
+#lights-away { display: block; margin-top: 3px; color: var(--warn); font-size: 12px; line-height: 1.35; }
+#lights-away[hidden] { display: none; }
+.dev-away { color: var(--warn); font-size: 12.5px; font-weight: 600; }
+.dev-meta .dev-away { margin-left: 6px; }
 .lights strong { display: block; font-size: 13px; font-weight: 600; }
 .lights #tree-summary { display: block; margin-top: 1px; color: var(--muted); font-size: 12px; }
 .remote-link { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; border-radius: 10px; color: var(--muted); font-size: 12.5px; font-weight: 500; text-decoration: none; }
