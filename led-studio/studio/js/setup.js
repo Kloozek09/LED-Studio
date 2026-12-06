@@ -600,7 +600,7 @@ const kindOf = (controllers) => { const kinds = new Set((controllers || []).map(
 function holders(controllers, count) {
   const kind = kindOf(controllers);
   if (kind === 'hue') { return `in ${count} entertainment area${count === 1 ? '' : 's'}`; }
-  if (kind === 'govee') { return `on ${count} Govee light${count === 1 ? '' : 's'}`; }
+  if (kind === 'govee') { return `(the sections of ${count} Govee light${count === 1 ? '' : 's'})`; }
   return `on ${count} controller${count === 1 ? '' : 's'}`;
 }
 
