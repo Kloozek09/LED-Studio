@@ -2,19 +2,21 @@
 
 **Compatibility**
 - Twinkly Gen2 controllers
-- Twinkly controller-plus (In progress, added but experimental) 
+- Twinkly controller-plus (added but experimental, someone let me know!) 
 - Hue (In progress)
 - Govee (In progress)
 
-**This is just the start. The plan is to bring in more ecosystems providing widespread capability under one server.**
+**This is just the start. The plan is to bring in more ecosystems providing widespread compatibility under one server.**
 
 
 # LED Studio and Remote
 
-Make your own light effects on a PC and play them from a phone. One small server on your home network gives you two pages:
+Make your own light effects on a PC and play them from a phone.
 
+Port's can be changed in the advanced tab.
 - **LED Studio**, at `http://<server>:8080/studio/`: design effects on a 3D view of your lights.
 - **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your Wi-Fi.
+
 
 <p>
   <img src="docs/led-studio.png" alt="LED Studio: the effects, each shown on a 3D view of the lights" width="68%">
@@ -23,7 +25,7 @@ Make your own light effects on a PC and play them from a phone. One small server
 
 ## Set it up
 
-It goes on a computer that is on the same network as your lights and stays switched on.
+Must be installed on a computer, server, raspberry PI(3 or better recommended), that is connected to the same networks as the lights you would like to control. Data is streamed in real time so whatever you are hosting on needs to remain turned on for it to run. 
 
 1. Get the download for your computer from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/latest), and install it:
    - **Windows:** download `LED-Studio-Windows-Setup.zip`, open it, and run the setup program inside. More in [INSTALL-WINDOWS.md](INSTALL-WINDOWS.md).
@@ -34,7 +36,7 @@ It goes on a computer that is on the same network as your lights and stays switc
 
 ## On a Raspberry Pi
 
-A Raspberry Pi is a good home for it: small, quiet and always on. A **Pi 3 or newer** is recommended, running Raspberry Pi OS or Ubuntu, on a network cable if you can. On the Pi, in a terminal:
+A Raspberry Pi is a good device to host on small, quiet and always on. A **Pi 3 or newer** is recommended, running Raspberry Pi OS or Ubuntu, on a network cable if you can. On the Pi, in a terminal:
 
 ```bash
 cd ~
@@ -48,13 +50,13 @@ It prints two addresses. Open the LED Studio one from a PC on the same network a
 
 ## Use it
 
-- **Make an effect:** open the Effect Wizard in LED Studio, pick a starting point, change the layers, and press Save.
-- **Play it:** open the Remote on a phone and tap an effect. Everything saved in LED Studio appears there by itself.
-- **Add more lights:** run the Setup Wizard again. Each group of lights becomes a scene; Sync makes scenes play together.
+- **Make an effect:** Open the Effect Wizard in LED Studio, pick a starting point, change the layers, and press Save.
+- **Play it:** Open the Remote on a phone and tap an effect. Everything saved in LED Studio appears there by itself.
+- **Add more lights:** Run the Setup Wizard again. Each group of lights becomes a scene; Sync makes scenes play together.
 - **Keep it private:** Mobile view sets a PIN for the Remote; Preset Protection sets a PIN for deleting.
 
 ## If something does not work
 
-In LED Studio, open **Advanced** and press **Download report**. That one file says what the server has been doing, errors included, and is what to send when asking for help. It holds no PINs or passwords. If LED Studio will not open at all, the same logs are in the `logs` folder where it is installed; the install guides say where.
+In LED Studio, open **Advanced** and press **Download report**. That one file says what the server has been doing, errors included, and is what to send when asking for help. If LED Studio will not open at all, the same logs are in the `logs` folder where it is installed; the install guides say where.
 
 <p><img src="docs/problem-report.png" alt="The Problem report card on LED Studio's Advanced page" width="80%"></p>
