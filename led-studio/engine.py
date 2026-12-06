@@ -1615,6 +1615,8 @@ class Handler(BaseHTTPRequestHandler):
             base, full = os.path.dirname(os.path.abspath(LAYOUT)), LAYOUT
         elif sub.startswith("runtime/"):                # and one copy of the script library
             base, full = os.path.join(HERE, "runtime"), os.path.join(HERE, *sub.split("/"))
+        elif sub.startswith("my-effects/"):             # in a container this folder is a link into the data folder
+            base, full = MY_EFFECTS, os.path.join(STUDIO, *sub.split("/"))
         else:
             base, full = STUDIO, os.path.join(STUDIO, *(sub or "index.html").split("/"))
         base, full = os.path.realpath(base), os.path.realpath(full)
