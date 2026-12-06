@@ -44,7 +44,7 @@ class Options
 static class Core
 {
     public const string Name = "LED Studio";
-    public const string Version = "1.33";               // the same number as VERSION in led-studio/server.py
+    public const string Version = "1.34";               // the same number as VERSION in led-studio/server.py
     public const string InstalledExe = "LED Studio.exe";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LED Studio";

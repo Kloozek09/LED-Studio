@@ -280,7 +280,7 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.33"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.34"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
 LOG_LIMIT = 1024 * 1024
@@ -664,8 +664,9 @@ class Listener(ThreadingHTTPServer):
 
     def shutdown_request(self, request):
         """Lets the other end hang up first. Apple's container port forwarder throws away whatever a slower device
-        (a phone on Wi-Fi) has not received yet when this end closes, which cut larger answers short."""
-        give_up = time.monotonic() + 60
+        (a phone on Wi-Fi) has not received yet when this end closes, which cut larger answers short. A browser
+        hangs up as soon as it has the whole answer; anything that never does is given 15 seconds."""
+        give_up = time.monotonic() + 15
         try:
             while time.monotonic() < give_up:
                 request.settimeout(max(0.01, give_up - time.monotonic()))
