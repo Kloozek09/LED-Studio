@@ -292,7 +292,7 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.3"                 # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.31"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
 LOG_LIMIT = 1024 * 1024

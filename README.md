@@ -1,6 +1,9 @@
 ❤️If you enjoy this consider chipping in so i can buy more lights to test! https://ko-fi.com/kloozek09 ❤️
 
-# CURRENTLY ONLY COMPATIBLE WITH TWINKLY GEN2 CONTROLLERS (THIS WAS TESTED ON TWINKLY STRINGS AND TOPPER ONLY FOR NOW AS I DON'T OWN ANY OF THE OTHERS..yet, BUT SHOULD WORK WITH ANY GEN2 CONTROLLER)
+**Compatibility**
+- Twinkly Gen2 controllers
+- Twinkly Plus 4-port controller (TWPLUS-C-4P-23US), new in 1.31. Checked against a simulated one only so far: if you have one, please say how it goes.
+
 **This is just the start. The plan is to bring in more ecosystems providing widespread capability under one server.**
 
 
