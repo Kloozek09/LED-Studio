@@ -67,12 +67,14 @@ jobs:
           docker rm -f trial
 
       - uses: docker/login-action@v3
+        if: github.repository == 'Kloozek09/LED-Studio'    # only the public repository publishes; a private copy just builds and tries it
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
+        if: github.repository == 'Kloozek09/LED-Studio'    # only the public repository publishes; a private copy just builds and tries it
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
@@ -81,6 +83,7 @@ jobs:
             type=ref,event=tag
 
       - name: Build for PCs and Raspberry Pis, and publish
+        if: github.repository == 'Kloozek09/LED-Studio'    # only the public repository publishes; a private copy just builds and tries it
         uses: docker/build-push-action@v6
         with:
           context: .
