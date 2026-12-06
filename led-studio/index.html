@@ -423,12 +423,27 @@
   const players = new Set();    // previews currently on screen
 
   // ---- animated preview: the tree's LEDs as glowing dots ----
+  // One observer for the whole page, held here for as long as the page lives: a browser may throw away one that
+  // nothing refers to, and its picture would then stay blank.
+  const onSight = new WeakMap();      // element -> what to do when it comes into view (true) or leaves it (false)
+  const sight = new IntersectionObserver((entries) => {
+    for (const e of entries) {        // oldest first, so the last word on each element is the current one
+      const tell = onSight.get(e.target);
+      if (tell) { tell(e.isIntersecting); }
+      if (!e.target.isConnected) { sight.unobserve(e.target); }
+    }
+  }, { rootMargin: '250px 0px' });
+  function watch(el, tell) { onSight.set(el, tell); sight.observe(el); }
+
   function makePlayer(canvas, p) {
     const bytes = Uint8Array.from(atob(p.rgb), (c) => c.charCodeAt(0));
     const player = { canvas, p, bytes, shown: -1, started: performance.now() };
-    new IntersectionObserver((entries) => {
-      if (entries[0].isIntersecting) { players.add(player); } else { players.delete(player); }
-    }).observe(canvas);
+    watch(canvas, (seen) => {
+      if (seen) { players.add(player); return; }
+      players.delete(player);
+      canvas.width = canvas.height = 0;            // phones have little memory for canvases; draw() sizes it again
+      player.shown = -1;
+    });
   }
 
   function draw(player, now) {
@@ -460,18 +475,71 @@
   }
   requestAnimationFrame(tick);
 
-  async function loadPreview(effect, pic, still) {
+  // A few at a time, and tried again when the Wi-Fi drops one.
+  const waiting = [], TRIES = 5;
+  let loading = 0;
+  function nextPreview() {
+    while (loading < 4 && waiting.length) {
+      const job = waiting.shift();
+      loading++;
+      job().finally(() => { loading--; nextPreview(); });
+    }
+  }
+
+  async function fetchPreview(url, fresh) {
+    const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 10000);
     try {
-      const res = await fetch('api/preview/' + encodeURIComponent(effect.id) + '?v=' + effect.preview + '&s=' + (state && state.scene || ''));   // a design looks different on each scene's lights
-      if (!res.ok) { throw new Error('missing'); }
-      const p = await res.json();
-      if (still && !still()) { return; }           // something else is playing by now
-      const canvas = document.createElement('canvas');
-      canvas.setAttribute('aria-hidden', 'true');
-      pic.textContent = '';
-      pic.append(canvas);
-      makePlayer(canvas, p);
-    } catch (err) { /* leave the "No preview" label */ }
+      const res = await fetch(url, { signal: giveUp.signal, cache: fresh ? 'reload' : 'default' });
+      if (!res.ok) { throw new Error('answered ' + res.status); }
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+
+  // still() says whether the picture is wanted any more. Resolves to true once it is in place.
+  function loadPreview(effect, pic, still) {
+    const url = 'api/preview/' + encodeURIComponent(effect.id) + '?v=' + effect.preview + '&s=' + (state && state.scene || '');   // a design looks different on each scene's lights
+    return new Promise((done) => {
+      const attempt = (n) => {
+        waiting.push(async () => {
+          if (!still()) { done(false); return; }
+          try {
+            const p = await fetchPreview(url, n > 1);      // a second try does not trust the browser's stored copy
+            if (!still()) { done(false); return; }         // something else is playing by now
+            const canvas = document.createElement('canvas');
+            canvas.setAttribute('aria-hidden', 'true');
+            makePlayer(canvas, p);
+            pic.textContent = '';
+            pic.append(canvas);
+            done(true);
+          } catch (err) {
+            if (n < TRIES) { setTimeout(() => attempt(n + 1), 400 * 2 ** (n - 1)); return; }
+            window.reportProblem('preview', effect.name + ': ' + (err && err.message || err));
+            done(false);
+          }
+        });
+        nextPreview();
+      };
+      attempt(1);
+    });
+  }
+
+  // A card's picture is fetched when the card comes near the screen, and again next time if that did not work.
+  function previewWhenSeen(effect, pic, none) {
+    let near = false, busy = false, have = false;
+    watch(pic, async (seen) => {
+      near = seen;
+      if (!seen || busy || have) { return; }
+      busy = true;
+      none.textContent = 'Loading…';
+      while (near && !have && pic.isConnected) {
+        have = await loadPreview(effect, pic, () => near && pic.isConnected);
+        if (!have && near && pic.isConnected) {
+          none.textContent = 'Preview did not load';
+          await new Promise((r) => setTimeout(r, 10000));
+        }
+      }
+      busy = false;
+    });
   }
 
   // ---- sliders ----
@@ -535,6 +603,7 @@
   }
 
   function build(s) {
+    for (const el of list.querySelectorAll('.pic, .pic canvas')) { sight.unobserve(el); }
     list.textContent = '';
     cards.clear();
     for (const p of players) { if (!p.canvas.isConnected) { players.delete(p); } }   // the big preview up top keeps playing
@@ -589,7 +658,7 @@
       }
       list.append(card);
       cards.set(e.id, { card, fav, st, name: e.name });
-      if (e.preview) { loadPreview(e, pic); }
+      if (e.preview) { previewWhenSeen(e, pic, none); }
     }
   }
 

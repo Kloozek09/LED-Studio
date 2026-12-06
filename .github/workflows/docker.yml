@@ -49,6 +49,7 @@ jobs:
           curl -fs http://127.0.0.1:8080/ >/dev/null
           echo "effects in the data folder: $(sudo ls data/my-effects | wc -l)"
           test "$(sudo ls data/my-effects | wc -l)" -ge 100
+          curl -fs "http://127.0.0.1:8080/studio/my-effects/Tartan.js" >/dev/null
           curl -fs -X PUT -H "Origin: http://127.0.0.1:8080" --data-binary "// made in the trial" "http://127.0.0.1:8080/studio/api/my-effects/Trial%20Effect"
           sudo test -f "data/my-effects/Trial Effect.js"
           sudo test -f data/logs/led-studio.log

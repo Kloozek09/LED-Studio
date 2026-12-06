@@ -20,6 +20,9 @@ added later keep their files in <data>/scenes/<id>/.
                                                                                        page, else the port in the config, else 8080
   --clear-pin       forget the PINs (the mobile view's and Preset Protection's), then stop. A running server notices at once.
   --reset-ports     forget the ports chosen on the Advanced page, then stop. Restart the server for it to take effect.
+
+Only as an environment variable: LED_STUDIO_FIND_IN, a home network such as 192.168.1.0/24. The Setup Wizard's search
+then also asks each address in it, for a container whose own network keeps the usual broadcast in.
 """
 import hashlib
 import hmac
@@ -361,7 +364,7 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.33"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.34"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
 LOG_LIMIT = 1024 * 1024
@@ -743,6 +746,20 @@ class Listener(ThreadingHTTPServer):
         if os.name == "nt":
             self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         super().server_bind()
+
+    def shutdown_request(self, request):
+        """Lets the other end hang up first. Apple's container port forwarder throws away whatever a slower device
+        (a phone on Wi-Fi) has not received yet when this end closes, which cut larger answers short. A browser
+        hangs up as soon as it has the whole answer; anything that never does is given 15 seconds."""
+        give_up = time.monotonic() + 15
+        try:
+            while time.monotonic() < give_up:
+                request.settimeout(max(0.01, give_up - time.monotonic()))
+                if not request.recv(65536):
+                    break
+        except OSError:
+            pass
+        super().shutdown_request(request)
 
 
 def valid_port(value):
