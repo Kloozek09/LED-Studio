@@ -481,6 +481,8 @@ class GoveeLight:
         self.renewed = self.sent = 0.0
         self.level = None                           # brightness, 0 to 1; read from this scene's memory when first needed
         self.dimmer = (None, None)
+        self.gap = None                             # the least time between frames for this model; looked up when first fed
+        self.missed = 0                             # status questions in a row that went unanswered while being fed
 
     def ready(self):
         return self.live
@@ -512,7 +514,9 @@ class GoveeLight:
         if not self.live:
             return
         now = time.monotonic()
-        if now - self.sent < self.GAP:
+        if self.gap is None:                        # some models cannot take frames as fast as others
+            self.gap = (GOVEE_KNOWN.get(self.sku) or {}).get("gap", self.GAP)
+        if now - self.sent < self.gap:
             return
         self.sent = now
         if self.level is None:
@@ -538,10 +542,16 @@ class GoveeLight:
         try:
             state = govee.live_state(self.ip)
             if state is None and govee.how_set(self.ip) is None:
+                # A light that is busy showing frames can let a question go by. Only several misses in a row
+                # (about half a minute) mean it has really gone.
+                self.missed += 1
+                if self.missed < 3:
+                    return "rt"
                 if not self.down:
                     note("%s (%s) has stopped answering" % (self.name, self.ip))
                 self.down = True
                 raise ControllerError("%s is not answering" % self.name)
+            self.missed = 0
         except govee.GoveeError as e:
             raise ControllerError("%s: %s" % (self.name, e))
         return "movie" if state is False else "rt"
@@ -556,8 +566,15 @@ class GoveeLight:
             if not self.live:
                 return
             self.live = False
+            self.missed = 0
             try:
-                govee.live(self.ip, False)
+                # A light still busy with the last frames can miss this, so it is said until the light agrees
+                # (or, for a model that does not say, a few times).
+                for attempt in range(4):
+                    time.sleep(0.25)
+                    govee.live(self.ip, False)
+                    if govee.live_state(self.ip, 0.8) is False:
+                        break
                 if not self.was_on:
                     govee.command(self.ip, "turn", {"value": 0})
             except govee.GoveeError as e:
@@ -1993,7 +2010,8 @@ def _h7076():
 # Govee lights whose make-up LED Studio knows, by model number: how many sections each takes and where they sit.
 # The wizard then has nothing to ask, and the Scene Builder draws the light's 3D model (studio/js/models.js).
 GOVEE_KNOWN = {
-    "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(),
+    # gap: fed faster than ten frames a second, this light is too busy to answer anything else.
+    "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(), "gap": 0.1,
               "note": "Seventeen sections run up each side strip. Its large top and bottom lights are one section more: they always share a colour."},
 }
 

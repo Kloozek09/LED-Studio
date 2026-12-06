@@ -4,6 +4,7 @@
 import { compile, perspective, lookAt, multiply } from './viewer.js';
 import { loadGlb } from './glb.js';
 import { MODELS } from './models.js';
+import { loadRoom, partsFor, sliceOf } from './room.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -246,7 +247,7 @@ export function createBuilder() {
         big[at] = o.model ? 0.55 : few;          // on a model the sections sit close together: small dots
       }
     }
-    B.pos = pos;
+    B.pos = pos; B.col = col;
     if (!gl) { return; }
     gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.bufferData(gl.ARRAY_BUFFER, col, gl.DYNAMIC_DRAW);
@@ -308,6 +309,7 @@ export function createBuilder() {
       gl.drawArrays(gl.LINES, gridParts.fine + gridParts.whole + 2, 2);
     }
 
+    paintPlaying();
     drawModels();
 
     if (total) {
@@ -322,6 +324,86 @@ export function createBuilder() {
       gl.disableVertexAttribArray(aCol); gl.disableVertexAttribArray(aSize);
     }
     drawOver(over, dpr);
+  }
+
+  // ---------- what each scene is playing, shown on its own lights ----------
+  // Every few seconds each scene is asked what it is playing. An effect that is playing is drawn here for that
+  // scene's lights (a whole-scene effect: for the whole scene, and this scene's part taken) and run on the picture.
+  // It starts when the Scene Builder notices it, so it is not in step with the real lights to the frame.
+  const playing = {};         // scene id -> { id, anim, started } once drawn; { id } while drawing or if it cannot be
+  let playTimer = 0;
+
+  function drawScript(script, coords, parts, capacity) {
+    return new Promise((resolve, reject) => {
+      const w = new Worker('js/effect-worker.js');
+      const giveUp = setTimeout(() => { w.terminate(); reject(new Error('too slow')); }, 20000);
+      w.onmessage = (e) => {
+        clearTimeout(giveUp); w.terminate();
+        if (e.data.type === 'error') { reject(new Error(e.data.message)); }
+        else { resolve({ fps: e.data.fps, frameCount: e.data.frameCount, ledCount: e.data.ledCount, data: new Uint8Array(e.data.data) }); }
+      };
+      w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message)); };
+      w.postMessage({ script, coords, maxFrameRate: 12, movieCapacity: capacity || 2000, profile: 'rgb', overrides: null, parts: parts || null });
+    });
+  }
+
+  async function watchPlaying() {
+    if (!B.visible) { return; }
+    let room;
+    for (const o of B.objects.slice()) {
+      try {
+        const s = await (await fetch('/api/state', { headers: { 'X-Scene': o.id } })).json();
+        const id = s.on && s.current ? s.current : null;
+        if (!id) { delete playing[o.id]; continue; }
+        if (playing[o.id] && playing[o.id].id === id) { continue; }
+        playing[o.id] = { id };
+        const entry = (s.effects || []).find((e) => e.id === id);
+        const res = entry ? await fetch('my-effects/' + encodeURIComponent(entry.name) + '.js?t=' + Date.now()) : null;
+        if (!res || !res.ok) { continue; }                 // a design that exists only on the mobile view: shown plain
+        const script = await res.text();
+        let anim = null;
+        if (/^var composition = \{.*"room":true/m.test(script)) {
+          room = room || await loadRoom();
+          anim = sliceOf(room, await drawScript(script, room.coords, partsFor(room), room.capacity), o.id);
+        }
+        anim = anim || await drawScript(script, Float64Array.from(o.coords));
+        if (playing[o.id] && playing[o.id].id === id && anim.ledCount === o.shape.n) { playing[o.id] = { id, anim, started: performance.now() }; }
+      } catch (err) { /* this scene is shown plain */ }
+    }
+  }
+
+  // Lays the colours of what is playing over the plain ones, for this moment.
+  function paintPlaying() {
+    if (!B.col || !gl) { return; }
+    let any = false;
+    const col = B.col.slice();
+    for (const o of B.objects) {
+      const p = playing[o.id];
+      o.glow = null;
+      if (!p || !p.anim || o.first === undefined) { continue; }
+      any = true;
+      const a = p.anim, f = Math.floor((performance.now() - p.started) / 1000 * a.fps) % a.frameCount, from = f * a.ledCount * 4;
+      for (let i = 0; i < a.ledCount; i++) {
+        const s = from + 4 * i, w = a.data[s + 3], at = 3 * (o.first + i);
+        col[at] = Math.max(16, Math.min(255, a.data[s] + w)); col[at + 1] = Math.max(16, Math.min(255, a.data[s + 1] + w)); col[at + 2] = Math.max(16, Math.min(255, a.data[s + 2] + w));
+      }
+      const first = 3 * o.first;                           // a model's large lights take the colour of its first section
+      o.glow = [0.1 + col[first] / 255 * 0.9, 0.1 + col[first + 1] / 255 * 0.9, 0.1 + col[first + 2] / 255 * 0.9];
+    }
+    if (any || B.wasPlaying) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, any ? col : B.col, gl.DYNAMIC_DRAW);
+    }
+    B.wasPlaying = any;
+  }
+
+  // Turns the camera's attention to one object, near enough to see it properly (a wall light is small beside a tree).
+  function focusOn(o) {
+    const c = corners(o), mid = [0, 1, 2].map((a) => c.reduce((sum, p) => sum + p[a], 0) / c.length);
+    const far = Math.max(...c.map((p) => Math.hypot(p[0] - mid[0], p[1] - mid[1], p[2] - mid[2])));
+    B.cam.t = mid;
+    B.cam.dist = clamp(far * 4.6, 0.45, 120);
+    redraw();
   }
 
   // The 3D models of the lights that have one, each standing where its object stands. They are solid, so they are
@@ -343,7 +425,7 @@ export function createBuilder() {
       gl.uniformMatrix4fv(gl.getUniformLocation(solids, 'uMVP'), false, multiply(B.mvp, model));
       gl.uniformMatrix3fv(gl.getUniformLocation(solids, 'uTurn'), false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
       for (const part of meshes[o.model]) {
-        const on = o.id === B.selected, c = part.lit ? [0.34, 0.31, 0.27] : part.color.map((v) => v * (on ? 2.6 : 2.1) + 0.06);
+        const on = o.id === B.selected, c = part.lit ? (part.name === 'MainLight' && o.glow ? o.glow : [0.34, 0.31, 0.27]) : part.color.map((v) => v * (on ? 2.6 : 2.1) + 0.06);
         gl.uniform3f(gl.getUniformLocation(solids, 'uColor'), c[0], c[1], c[2]);
         gl.uniform1f(gl.getUniformLocation(solids, 'uLit'), part.lit ? 1 : 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, part.pos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
@@ -364,7 +446,7 @@ export function createBuilder() {
         const pos = gl.createBuffer(), nor = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, part.positions, gl.STATIC_DRAW);
         gl.bindBuffer(gl.ARRAY_BUFFER, nor); gl.bufferData(gl.ARRAY_BUFFER, part.normals, gl.STATIC_DRAW);
-        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit };
+        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit, name: part.name };
       });
       redraw();
     }).catch(() => { meshes[name] = false; });
@@ -609,7 +691,7 @@ export function createBuilder() {
         el('span', { textContent: o.shape.n.toLocaleString() + (o.shape.n === 1 ? ' light' : ' lights') + (o.mapped ? '' : ' · no map, shown as a row') }));
       if (o.away) { b.append(el('span', { className: 'dev-away', textContent: 'Not connected' })); }
       b.setAttribute('aria-pressed', o.id === B.selected);
-      b.addEventListener('click', () => select(o.id === B.selected ? null : o.id));
+      b.addEventListener('click', () => { const pick = o.id !== B.selected; select(pick ? o.id : null); if (pick) { focusOn(o); } });
       list.append(b);
     }
   }
@@ -831,7 +913,7 @@ export function createBuilder() {
         if (layout && Array.isArray(layout.coords) && layout.coords.length >= 3 && layout.coords.every((v) => typeof v === 'number' && Number.isFinite(v))) { coords = layout.coords; }
       } catch (err) { /* shown as a row instead */ }
       const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
-        strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds)) };
+        strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds)), coords: coords || rowOf(s.leds) };
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }
@@ -878,12 +960,15 @@ export function createBuilder() {
       $('#sb-undo').disabled = true;
     }
     if (!gl) { return; }
-    load();
+    load().then(watchPlaying);
+    clearInterval(playTimer);
+    playTimer = setInterval(watchPlaying, 4000);
     redraw();
   }
 
   function hidden() {
     B.visible = false;
+    clearInterval(playTimer);
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
   }
 
