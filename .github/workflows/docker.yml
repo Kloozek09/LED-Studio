@@ -20,7 +20,14 @@ permissions:
   packages: write
 
 jobs:
+  # Nothing is published unless this passes.
+  scan:
+    uses: ./.github/workflows/scan.yml
+    permissions:
+      contents: read
+
   build:
+    needs: scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
