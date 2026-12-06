@@ -2,6 +2,7 @@ import { TreeViewer } from './viewer.js';
 import { openSetup } from './setup.js';
 import { createWizard, compositionOf } from './wizard.js';
 import { createBuilder } from './builder.js';
+import { loadRoom, partsFor, sliceOf } from './room.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -406,7 +407,8 @@ function publishNote(text, kind) {
 }
 
 // One script drawn for one scene's lights. overrides: the settings to use, or null for the script's own.
-function drawScript(script, layout, overrides) {
+// room: draw it for the whole scene instead (every scene's lights at once, where the Scene Builder has them).
+function drawScript(script, layout, overrides, room) {
   return new Promise((resolve, reject) => {
     const w = new Worker('js/effect-worker.js');
     const giveUp = setTimeout(() => { w.terminate(); reject(new Error('it took too long to draw')); }, RUN_TIMEOUT_MS);
@@ -414,12 +416,31 @@ function drawScript(script, layout, overrides) {
       clearTimeout(giveUp); w.terminate();
       const m = e.data;
       if (m.type === 'error') { reject(new Error(m.message)); }
-      else { resolve({ anim: { fps: m.fps, frameCount: m.frameCount, ledCount: layout.ledCount, data: new Uint8Array(m.data) }, settings: m.settings }); }
+      else { resolve({ anim: { fps: m.fps, frameCount: m.frameCount, ledCount: room ? room.count : layout.ledCount, data: new Uint8Array(m.data) }, settings: m.settings }); }
     };
     w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || 'it could not be drawn')); };
-    w.postMessage({ script, coords: Float64Array.from(layout.coords), maxFrameRate: state.fps,
-      movieCapacity: Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)), profile: state.profile, overrides: overrides || null });
+    w.postMessage({ script, coords: room ? room.coords : Float64Array.from(layout.coords), maxFrameRate: state.fps,
+      movieCapacity: room ? room.capacity : Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)), profile: state.profile, overrides: overrides || null,
+      parts: room ? partsFor(room) : null });
   });
+}
+
+// A script drawn for one scene. An effect made for the whole scene (Effect Wizard, "My whole scene") is drawn
+// over every scene's lights at once and this scene is given its own part, so that together the scenes show one
+// picture. job keeps the whole scene, and what has been drawn over it, for the rest of one round of publishing.
+async function drawFor(script, layout, overrides, sceneId, job) {
+  const comp = compositionOf(script);
+  if (comp && comp.room) {
+    if (job.room === undefined) { try { job.room = await loadRoom(); } catch (err) { job.room = null; } }
+    const room = job.room;
+    if (room && room.parts.some((p) => p.id === sceneId)) {
+      const key = script.length + ':' + JSON.stringify([script, overrides || null]);
+      if (!job.drawn || job.key !== key) { job.key = key; job.drawn = await drawScript(script, layout, overrides, room); }
+      const anim = sliceOf(room, job.drawn.anim, sceneId);
+      if (anim) { return { anim, settings: job.drawn.settings }; }
+    }
+  }
+  return drawScript(script, layout, overrides);
 }
 
 // Stores one drawn design on a scene's mobile view: its frames, its picture, and its script and settings.
@@ -453,7 +474,7 @@ async function publishAll(force) {
   const all = publishing.force;
   publishing.force = false;
   let done = 0;
-  const failed = [];
+  const failed = [], job = {};
   try {
     await fetchScenes();
     for (const s of scenes.list.filter((x) => x.setup)) {
@@ -461,12 +482,13 @@ async function publishAll(force) {
       const status = await (await fetch('api/remote/status', { headers: to })).json();
       const todo = status.filter((x) => all || x.state !== 'ok');
       if (!todo.length) { continue; }
-      const layout = await sceneLayout(s);
+      let layout = null;
+      try { layout = await sceneLayout(s); } catch (err) { failed.push(`${s.name} (its lights have no map yet)`); continue; }      // the other scenes still get theirs
       for (const x of todo) {
         publishNote(`Putting effects on the mobile view… ${++done}`);
         try {
           const script = await (await fetch('my-effects/' + encodeURIComponent(x.name) + '.js?t=' + Date.now())).text();
-          const r = await drawScript(script, layout, x.settings || null);
+          const r = await drawFor(script, layout, x.settings || null, s.id, job);
           await uploadDesign(x.name, r.anim, layout, script, r.settings, s.id);
         } catch (err) { failed.push(`${x.name} (${err.message})`); }
       }
@@ -483,13 +505,14 @@ async function publishCurrent() {
   const cur = state.current;
   if (!cur || !cur.mine || state.code !== state.original || !state.anim) { return; }
   if (publishing.busy) { publishSoon(); return; }             // something else is being put there: try again in a moment
-  const name = cur.name, script = state.code, settings = JSON.parse(JSON.stringify(state.settings || [])), shown = state.anim;
+  const name = cur.name, script = state.code, settings = JSON.parse(JSON.stringify(state.settings || [])), shown = state.anim, job = {};
   publishing.busy = true;
   try {
     await fetchScenes();
     for (const s of scenes.list.filter((x) => x.setup)) {
       const layout = await sceneLayout(s);
-      const a = s.id === scenes.current ? Object.assign({ ledCount: layout.ledCount }, shown) : (await drawScript(script, layout, settings)).anim;
+      const whole = !!(compositionOf(script) || {}).room;
+      const a = s.id === scenes.current && !whole ? Object.assign({ ledCount: layout.ledCount }, shown) : (await drawFor(script, layout, settings, s.id, job)).anim;
       await uploadDesign(name, a, layout, script, settings, s.id);
     }
     publishNote(`"${name}" updated on the mobile view.`, 'good');

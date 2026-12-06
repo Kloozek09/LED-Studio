@@ -533,3 +533,4 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-acts button { height: 34px; padding: 0 13px; border-radius: 10px; }
 .sb-help { margin-top: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 @media (max-width: 900px) { .sb-wrap { grid-template-columns: minmax(0, 1fr) 240px; } .sb-hint { display: none; } }
+#wz-show[hidden] { display: none; }

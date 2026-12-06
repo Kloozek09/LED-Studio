@@ -767,6 +767,11 @@
       const design = await res.json();
       if (mine !== ed.run) { return; }
       ed.design = design;
+      if (/^var composition = \{.*"room":true/m.test(design.script || '')) {
+        // Made for several sets of lights at once: drawn again here, for this set alone, it would no longer fit the others.
+        edStatus('This effect covers your whole scene, so it is changed in LED Studio (Effect Wizard), not here.');
+        return;
+      }
       generate(ed.design.settings);
     } catch (err) { if (mine === ed.run) { edStatus('This design cannot be edited here.', true); } }
   }

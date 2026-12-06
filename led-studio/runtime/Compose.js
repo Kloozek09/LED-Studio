@@ -113,7 +113,27 @@ var Compose = (function () {
     var ex = (xHi - xLo) || 1e-6, ey = (yHi - yLo) || 1e-6, ez = (zHi - zLo) || 1e-6;
     var mx = percentile(X, 0.5), mz = percentile(Z, 0.5), my = (yLo + yHi) / 2;
     for (i = 0; i < n; i++) { c.S[i] = n > 1 ? i / (n - 1) : 0; c.V[i] = clamp((Y[i] - yLo) / ey); }
-    if (lay === 'flat') {
+    if (lay === 'room') {
+      // A whole scene: several sets of lights standing in a room. Across is the level direction they spread
+      // furthest in (left to right as the Scene Builder shows it), up is up, and depth is kept, so things that
+      // live in space travel through the room.
+      var rxx = 0, rzz = 0, rxz = 0;
+      for (i = 0; i < n; i++) { rxx += (X[i] - mx) * (X[i] - mx); rzz += (Z[i] - mz) * (Z[i] - mz); rxz += (X[i] - mx) * (Z[i] - mz); }
+      var rt = 0.5 * Math.atan2(2 * rxz, rxx - rzz), rc = Math.cos(rt), rs = Math.sin(rt), RH = new Array(n), RD = new Array(n);
+      if (rc < 0) { rc = -rc; rs = -rs; }
+      for (i = 0; i < n; i++) { RH[i] = (X[i] - mx) * rc + (Z[i] - mz) * rs; RD[i] = (Z[i] - mz) * rc - (X[i] - mx) * rs; }
+      var rhLo = percentile(RH, 0.01), rhHi = percentile(RH, 0.99), rdLo = percentile(RD, 0.01), rdHi = percentile(RD, 0.99);
+      var reh = (rhHi - rhLo) || 1e-6, rbig = Math.max(reh, ey, rdHi - rdLo), rfar = 1e-6;
+      for (i = 0; i < n; i++) {
+        c.U[i] = clamp((RH[i] - rhLo) / reh);
+        c.PX[i] = (RH[i] - (rhLo + rhHi) / 2) / rbig; c.PY[i] = (Y[i] - yLo) / rbig; c.PZ[i] = (RD[i] - (rdLo + rdHi) / 2) / rbig;
+        var ry = c.PY[i] - ey / rbig / 2;
+        c.R[i] = Math.sqrt(c.PX[i] * c.PX[i] + ry * ry + c.PZ[i] * c.PZ[i]);
+        if (c.R[i] > rfar) { rfar = c.R[i]; }
+      }
+      for (i = 0; i < n; i++) { c.R[i] = clamp(c.R[i] / rfar); }
+      c.wide = 0.5;
+    } else if (lay === 'flat') {
       // Across is the level direction the lights spread furthest in, whichever way the wall faces.
       var sxx = 0, szz = 0, sxz = 0;
       for (i = 0; i < n; i++) { sxx += (X[i] - mx) * (X[i] - mx); szz += (Z[i] - mz) * (Z[i] - mz); sxz += (X[i] - mx) * (Z[i] - mz); }
@@ -724,8 +744,21 @@ var Compose = (function () {
     var seconds = designed * Math.pow(2, (5 - speed) / 2.5);              // 10 plays it four times as fast, 1 about three times slower
     var frames = Math.max(2, Math.min(Math.round(seconds * fps), strip.movieCapacity || 100000, 12000));
     var bright = (opts.brightness === undefined ? 10 : Number(opts.brightness)) / 10;
-    var c = measure(strip, (SHAPE_BY_ID[comp.shape] || SHAPES[0]).lay);
+    // A whole-scene effect is drawn for every set of lights in the scene at once. The page says where each set's
+    // lights are in the list (strip.parts: id, first, count, own coordinates and shape). Drawn without that, on
+    // one set of lights alone, it is an ordinary effect.
+    var room = comp.room && strip.parts && strip.parts.length ? strip.parts : null;
+    var c = measure(strip, room ? 'room' : (SHAPE_BY_ID[comp.shape] || SHAPES[0]).lay);
     c.seconds = designed;
+    var partC = [];
+    function ownC(k) {                                   // one set of lights measured by itself, as its own shape
+      if (!partC[k]) {
+        var own = room[k].own || [];
+        partC[k] = measure({ ledCount: room[k].count, ledAtIndex: function (i) { return { x: own[3 * i] || 0, y: own[3 * i + 1] || 0, z: own[3 * i + 2] || 0 }; } }, room[k].lay || 'cone');
+        partC[k].seconds = designed;
+      }
+      return partC[k];
+    }
     var base = rgb(comp.base), stack = [];
     (comp.layers || []).forEach(function (L, k) {
       var ty = BY_ID[L.type];
@@ -737,8 +770,38 @@ var Compose = (function () {
         var v = (L.p || {})[k2.key];
         x.p[k2.key] = v === undefined || v === null ? k2.def : k2.kind === 'toggle' ? !!v : Number(v);
       });
-      if (x.s1 > x.s0 && x.op > 0) { x.st = ty.prep ? ty.prep(c, x) : null; stack.push(x); }
+      if (!(x.s1 > x.s0 && x.op > 0)) { return; }
+      if (room) {
+        // Where this layer goes: every set of lights, or only the ones it names.
+        var ids = Array.isArray(L.only) && L.only.length ? L.only : null, on = [];
+        room.forEach(function (p, k2) { if (!ids || ids.indexOf(p.id) >= 0) { on.push(k2); } });
+        if (!on.length) { ids = null; room.forEach(function (p, k2) { on.push(k2); }); }      // the sets it named are gone: show it everywhere
+        if (L.per && ty.id !== 'effect') {
+          // Its own copy on each set, laid out for that set's shape; each can start a little after the one before.
+          var gap = clamp(Number(L.gap) || 0);
+          on.sort(function (a, b) { return (room[a].rank || 0) - (room[b].rank || 0); });
+          x.parts = on.map(function (k2, order) {
+            var pc = ownC(k2), y = Object.create(x);
+            y.st = ty.prep ? ty.prep(pc, y) : null;
+            return { c: pc, x: y, first: room[k2].first, n: room[k2].count, shift: frac(gap * order) };
+          });
+          stack.push(x);
+          return;
+        }
+        if (ids) {
+          x.mask = new Uint8Array(n);
+          on.forEach(function (k2) { for (var q = room[k2].first, end = q + room[k2].count; q < end && q < n; q++) { x.mask[q] = 1; } });
+        }
+      }
+      x.st = ty.prep ? ty.prep(c, x) : null;
+      stack.push(x);
     });
+    function put(at, o, a, blend) {
+      if (a > 1) { a = 1; }
+      if (blend === 'add') { R[at] += o[0] * a; G[at] += o[1] * a; B[at] += o[2] * a; }
+      else if (blend === 'multiply') { R[at] *= 1 + (o[0] - 1) * a; G[at] *= 1 + (o[1] - 1) * a; B[at] *= 1 + (o[2] - 1) * a; }
+      else { R[at] += (o[0] - R[at]) * a; G[at] += (o[1] - G[at]) * a; B[at] += (o[2] - B[at]) * a; }
+    }
     var anim = Animation.animationWithFrameInterval(1 / fps);
     anim.title = comp.name || 'Effect';
     var R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), o = [0, 0, 0, 0], i, j, f;
@@ -746,10 +809,25 @@ var Compose = (function () {
       var t = f / frames, frame = Frame.frameWithLedCount(n);
       for (i = 0; i < n; i++) { R[i] = base[0]; G[i] = base[1]; B[i] = base[2]; }
       for (j = 0; j < stack.length; j++) {
-        var x = stack[j], e = envelope(t, x.s0, x.s1, x.fade) * x.op;
+        var x = stack[j], e;
+        if (x.parts) {
+          for (var pk = 0; pk < x.parts.length; pk++) {
+            var pp = x.parts[pk], tt = pp.shift ? frac(t - pp.shift + 1) : t, pe = envelope(tt, x.s0, x.s1, x.fade) * x.op;
+            if (pe <= 0.002) { continue; }
+            if (x.ty.frame) { x.ty.frame(pp.c, pp.x, tt); }
+            for (i = 0; i < pp.n && pp.first + i < n; i++) {
+              o[3] = 0;
+              x.ty.led(pp.c, pp.x, tt, i, o);
+              if (o[3] * pe > 0.002) { put(pp.first + i, o, o[3] * pe, x.blend); }
+            }
+          }
+          continue;
+        }
+        e = envelope(t, x.s0, x.s1, x.fade) * x.op;
         if (e <= 0.002) { continue; }
         if (x.ty.frame) { x.ty.frame(c, x, t); }
         for (i = 0; i < n; i++) {
+          if (x.mask && !x.mask[i]) { continue; }
           o[3] = 0;
           x.ty.led(c, x, t, i, o);
           var a = o[3] * e;

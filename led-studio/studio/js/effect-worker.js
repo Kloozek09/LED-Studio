@@ -68,6 +68,7 @@ function run(cfg) {
     maxFrameRate: cfg.maxFrameRate,
     movieCapacity: cfg.movieCapacity,
     ledProfileName: profile,
+    parts: cfg.parts || null,       // a whole-scene effect: which lights belong to which set (see Compose.animation)
     ledAtIndex: function (i) {
       var led = new Led(i);
       led.x = coords[3 * i]; led.y = coords[3 * i + 1]; led.z = coords[3 * i + 2];

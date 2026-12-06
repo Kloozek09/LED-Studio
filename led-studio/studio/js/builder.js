@@ -73,7 +73,7 @@ const rotY = (d) => { const c = Math.cos(d * DEG), s = Math.sin(d * DEG); return
 const rotZ = (d) => { const c = Math.cos(d * DEG), s = Math.sin(d * DEG); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
 const turn = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
 // The lights are turned about Z first, then X, then Y (the turn you see from above is always about straight up).
-const turnOf = (p) => mul3(mul3(rotY(p.ry), rotX(p.rx)), rotZ(p.rz));
+export const turnOf = (p) => mul3(mul3(rotY(p.ry), rotX(p.rx)), rotZ(p.rz));
 // The direction each of the three rotations really turns about, given the other two.
 const turnAxes = (p) => { const y = rotY(p.ry); return [turn(y, [1, 0, 0]), [0, 1, 0], turn(mul3(y, rotX(p.rx)), [0, 0, 1])]; };
 
@@ -85,7 +85,7 @@ function span(values) {
 
 // A map's lights as a shape about 1 across, standing on its base at the middle. The map's own axes are kept:
 // x left/right, y up, z depth (drawn the same way round as everywhere else in LED Studio).
-function shapeOf(coords) {
+export function shapeOf(coords) {
   const n = Math.floor(coords.length / 3), xs = [], ys = [], zs = [];
   for (let i = 0; i < n; i++) { xs.push(coords[3 * i]); ys.push(coords[3 * i + 1]); zs.push(coords[3 * i + 2]); }
   const [x0, x1] = span(xs), [y0, y1] = span(ys), [z0, z1] = span(zs);
@@ -103,7 +103,7 @@ function shapeOf(coords) {
 }
 
 // Lights with no map of their own: a straight row.
-function rowOf(count) {
+export function rowOf(count) {
   const n = clamp(count || 1, 1, 4000), coords = [];
   for (let i = 0; i < n; i++) { coords.push(n > 1 ? i / (n - 1) * 2 - 1 : 0, 0, 0); }
   return coords;
@@ -113,6 +113,12 @@ function nearSegment(px, py, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
   const t = len ? clamp(((px - a[0]) * dx + (py - a[1]) * dy) / len, 0, 1) : 0;
   return Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t);
+}
+
+// Where an object stands before anyone has moved it: in a row, left to right, on the floor.
+export function startPlace(o, index, count) {
+  const strings = o.strings;
+  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: strings ? 1.5 : 1, tall: strings && o.mapped ? 2.6 : 1 };
 }
 
 export function createBuilder() {
@@ -728,12 +734,6 @@ export function createBuilder() {
   }
 
   // ---------- loading ----------
-
-  // Where an object stands before anyone has moved it: in a row, left to right, on the floor.
-  function startPlace(o, index, count) {
-    const strings = o.strings;
-    return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: strings ? 1.5 : 1, tall: strings && o.mapped ? 2.6 : 1 };
-  }
 
   async function load() {
     const empty = $('#sb-empty');

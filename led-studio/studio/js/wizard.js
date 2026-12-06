@@ -7,8 +7,14 @@
 // here is what plays on the lights and on the mobile view.
 //
 // A saved wizard effect is an ordinary entry in My effects: a few lines of script holding the layers.
+//
+// An effect can also be made for the whole scene: every set of lights, standing where the Scene Builder has them
+// (comp.room). It is drawn over all of them at once, so a sweep crosses the room from one set to the next. Each
+// layer can then go on everything or only on chosen sets (L.only), and can be one picture across the room or its
+// own copy on each set (L.per), with each set starting a little after the one before (L.gap).
 
 import { TreeViewer } from './viewer.js';
+import { loadRoom, partsFor, sliceOf } from './room.js';
 
 const Compose = window.Compose;
 const DRAFT = 'led-wizard-draft';
@@ -91,6 +97,7 @@ export function createWizard(host) {
     viewer: null, rgb: null, viewKey: '', needCam: false, rotate: null,      // rotate: the Auto-rotate box once it has been clicked
 
     worker: null, runId: 0, timer: 0, wantTree: false,
+    room: null, live: null,                 // the whole scene, and the current scene's own part of what was drawn
     history: [], at: -1, histTimer: 0, timing: null,
     cards: [], startJob: 0, thumbClock: 0, bound: false
   };
@@ -138,7 +145,8 @@ export function createWizard(host) {
     const a = wz.anim;
     if (!wz.comp || !a || wz.held) { return; }
     const n = wz.comp.layers.length, s = $('#wz-status');
-    s.textContent = `${(a.frameCount / a.fps).toFixed(1)} s loop · ${n} layer${n === 1 ? '' : 's'}${dirty() ? ' · not saved yet' : wz.entry ? ' · saved' : ''}`;
+    const whole = wz.comp.room && wz.room ? `Whole scene: ${wz.room.parts.length} set${wz.room.parts.length === 1 ? '' : 's'} of lights · ` : '';
+    s.textContent = `${whole}${(a.frameCount / a.fps).toFixed(1)} s loop · ${n} layer${n === 1 ? '' : 's'}${dirty() ? ' · not saved yet' : wz.entry ? ' · saved' : ''}`;
     s.className = '';
   }
 
@@ -151,9 +159,22 @@ export function createWizard(host) {
     clearTimeout(wz.timer);
     if (!wz.comp) { return; }
     if (wz.worker) { wz.worker.terminate(); }
-    const id = ++wz.runId, model = wz.show === 'shape' ? Compose.model(wz.comp.shape) : null;
-    const layout = host.layout(), key = model ? 'shape:' + wz.comp.shape : 'mine:' + Compose.shape(wz.comp.shape).lay;
-    const coords = model ? Float64Array.from(model.coords) : host.coords();
+    if (wz.comp.room && !wz.room) {
+      // The whole scene is fetched first: every scene's lights, and where the Scene Builder has them.
+      const waiting = ++wz.runId;
+      loadRoom().then((got) => {
+        if (waiting !== wz.runId || !wz.comp) { return; }
+        if (!got.count) { setStatus('No lights are set up yet, so there is no scene to draw on.', 'error'); return; }
+        wz.room = got;
+        drawTimeline(); drawInspector();
+        render();
+      }).catch(() => { if (waiting === wz.runId) { setStatus('Your scene could not be loaded. Try again in a moment.', 'error'); } });
+      return;
+    }
+    const room = wz.comp.room ? wz.room : null;
+    const id = ++wz.runId, model = !room && wz.show === 'shape' ? Compose.model(wz.comp.shape) : null;
+    const layout = host.layout(), key = room ? 'room:' + room.key : model ? 'shape:' + wz.comp.shape : 'mine:' + Compose.shape(wz.comp.shape).lay;
+    const coords = room ? room.coords : model ? Float64Array.from(model.coords) : host.coords();
     const w = wz.worker = new Worker('js/effect-worker.js');
     const giveUp = setTimeout(() => { if (id === wz.runId) { w.terminate(); setStatus('This is taking too long to draw. Try a shorter loop or fewer layers.', 'error'); } }, 20000);
     w.onmessage = (e) => {
@@ -161,26 +182,34 @@ export function createWizard(host) {
       if (id !== wz.runId) { return; }
       const m = e.data;
       if (m.type === 'error') { setStatus(m.message, 'error'); if (window.reportProblem) { window.reportProblem('effect', m.message, 'Effect Wizard: ' + wz.comp.layers.map((l) => l.type).join(', ')); } return; }
-      const a = { fps: m.fps, frameCount: m.frameCount, ledCount: m.ledCount, data: new Uint8Array(m.data), real: !model };
+      const a = { fps: m.fps, frameCount: m.frameCount, ledCount: m.ledCount, data: new Uint8Array(m.data), real: !model && !room };
       if (key !== wz.viewKey) {
         wz.viewKey = key;
-        const round = Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
-        Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
-        wz.viewer.setLayout(coords, model ? model.strings : layout.strings);
+        const round = !room && Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
+        if (room) {
+          Object.assign(wz.viewer.opts, { yScale: 1, size: main.size * 1.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
+          wz.viewer.setLayout(room.view, room.strings);
+        } else {
+          Object.assign(wz.viewer.opts, { yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
+          wz.viewer.setLayout(coords, model ? model.strings : layout.strings);
+        }
         wz.rgb = new Uint8Array(a.ledCount * 3);
         wz.needCam = true;
         $('#wz-rotate').checked = wz.viewer.opts.autoRotate;
       }
       wz.anim = a;
+      // "Preview on lights" shows the scene LED Studio is on: for a whole-scene effect, that scene's own part.
+      wz.live = room ? sliceOf(room, a, room.current) : null;
+      if (wz.live) { wz.live.real = true; }
       if ($('#wz-status').className === 'error') { wz.held = false; }       // it draws again, so the fault is gone
       summary();
-      if (a.real) {
+      if (a.real || wz.live) {
         host.treeFollow();
         if (wz.wantTree) { wz.wantTree = false; host.treeStart(); }
       }
     };
     w.onerror = (e) => { clearTimeout(giveUp); if (id === wz.runId) { setStatus(e.message || 'The effect could not be drawn.', 'error'); } };
-    w.postMessage({ script: scriptOf(wz.comp), coords, maxFrameRate: host.fps(), movieCapacity: host.capacity(), profile: 'rgb', overrides: null });
+    w.postMessage({ script: scriptOf(wz.comp), coords, maxFrameRate: host.fps(), movieCapacity: room ? room.capacity : host.capacity(), profile: 'rgb', overrides: null, parts: room ? partsFor(room) : null });
   }
 
   function showFrame(f) {
@@ -212,7 +241,8 @@ export function createWizard(host) {
     if (wz.needCam && canvas.clientWidth) {
       wz.needCam = false;
       wz.viewer.resetCamera();
-      if (wz.viewer.opts.hideFar === false) { wz.viewer.yaw = 0; wz.viewer.pitch = 0.03; }       // flat shapes are seen from the front
+      if (wz.comp.room) { wz.viewer.yaw = 0.3; wz.viewer.pitch = 0.3; }                          // a room is seen from a little above
+      else if (wz.viewer.opts.hideFar === false) { wz.viewer.yaw = 0; wz.viewer.pitch = 0.03; }  // flat shapes are seen from the front
     }
     wz.viewer.render(dt);
   }
@@ -338,6 +368,14 @@ export function createWizard(host) {
     drawTimeline(); drawInspector(); changed(true);
   }
 
+  // In a whole-scene effect: which sets of lights a layer is on, when it is not all of them.
+  function whereNote(L) {
+    if (!wz.comp.room || !wz.room) { return ''; }
+    const ids = Array.isArray(L.only) ? L.only.filter((id) => wz.room.parts.some((p) => p.id === id)) : [];
+    const names = ids.length && ids.length < wz.room.parts.length ? wz.room.parts.filter((p) => ids.includes(p.id)).map((p) => p.name) : [];
+    return names.length ? ' · ' + (names.length > 2 ? names.length + ' sets' : names.join(', ')) : '';
+  }
+
   function drawTimeline() {
     const comp = wz.comp, box = $('#wz-rows');
     box.textContent = '';
@@ -370,7 +408,7 @@ export function createWizard(host) {
     inner.append(el('div', { className: 'wz-row wz-ruler-row' }, el('div', { className: 'wz-label wz-hint', textContent: comp.layers.length ? 'The top layer is in front' : '' }), ruler));
 
     for (let k = comp.layers.length - 1; k >= 0; k--) {
-      const L = comp.layers[k], name = layerName(L);
+      const L = comp.layers[k], name = layerName(L) + whereNote(L);
       const eye = icon(L.hidden ? ICON.eyeOff : ICON.eye, L.hidden ? 'Show this layer' : 'Hide this layer', () => {
         if (L.hidden) { delete L.hidden; } else { L.hidden = true; }
         drawTimeline(); changed(true);
@@ -455,6 +493,45 @@ export function createWizard(host) {
   }
   const usable = () => host.mine().map((e) => e.name).filter((n) => !wz.entry || n !== wz.entry.name);
 
+  // A whole-scene effect: which sets of lights this layer goes on, and whether it is one picture across the room
+  // or each set gets its own copy.
+  function whereSection(L) {
+    const r = wz.room;
+    if (!r) { return section('Where', el('p', { className: 'empty-note', textContent: 'Loading your scene…' })); }
+    const all = r.parts.map((p) => p.id);
+    const chosen = () => { const ids = Array.isArray(L.only) ? L.only.filter((id) => all.includes(id)) : []; return ids.length ? ids : all; };
+    const chips = el('div', { className: 'chip-row' });
+    const everything = el('button', { type: 'button', className: 'chip' + (chosen().length === all.length ? ' on' : ''), textContent: 'Everything' });
+    everything.setAttribute('aria-pressed', String(chosen().length === all.length));
+    everything.addEventListener('click', () => { delete L.only; drawTimeline(); drawInspector(); changed(true); });
+    chips.append(everything);
+    for (const p of r.parts) {
+      const on = chosen().length < all.length && chosen().includes(p.id);
+      const b = el('button', { type: 'button', className: 'chip' + (on ? ' on' : ''), textContent: p.name, title: `${p.count.toLocaleString()} lights` });
+      b.setAttribute('aria-pressed', String(on));
+      b.addEventListener('click', () => {
+        // From "everything", a click picks just this set; after that, clicks add and take away.
+        let next = chosen().length === all.length ? [p.id] : on ? chosen().filter((id) => id !== p.id) : chosen().concat(p.id);
+        next = all.filter((id) => next.includes(id));
+        if (!next.length || next.length === all.length) { delete L.only; } else { L.only = next; }
+        drawTimeline(); drawInspector(); changed(true);
+      });
+      chips.append(b);
+    }
+    const kids = [chips];
+    if (L.type !== 'effect') {
+      kids.push(selectField('How it is laid out', [{ value: 'room', label: 'One picture across the whole scene' }, { value: 'per', label: 'Its own copy on each set of lights' }], L.per ? 'per' : 'room', (x) => {
+        if (x === 'per') { L.per = true; } else { delete L.per; delete L.gap; }
+        drawInspector(); changed(true);
+      }));
+      if (L.per && chosen().length > 1) {
+        const most = +(wz.comp.seconds / 2).toFixed(1);
+        kids.push(sliderField('Each set starts after the one before by', 0, most, 0.1, Math.min(most, +((L.gap || 0) * wz.comp.seconds).toFixed(1)), (x) => x.toFixed(1) + ' s', (x) => { L.gap = +(x / wz.comp.seconds).toFixed(4); changed(); }));
+      }
+    }
+    return section('Where', ...kids);
+  }
+
   function drawInspector() {
     const box = $('#wz-inspector'), comp = wz.comp, L = comp.layers[wz.sel];
     box.textContent = '';
@@ -463,6 +540,12 @@ export function createWizard(host) {
       box.append(el('section', { className: 'wz-what' }, el('h2', { textContent: 'Background' }),
         el('p', { textContent: 'The colour under every layer. Black means the lights are off wherever no layer is showing.' })));
       box.append(section('Base colour', colourField('Colour', comp.base, (c) => { comp.base = c; repaintBars(); changed(); })));
+      if (comp.room) {
+        const r = wz.room;
+        box.append(section('Whole scene', el('p', { className: 'empty-note', textContent: r
+          ? `This effect is drawn over ${r.parts.length === 1 ? 'your one set of lights' : 'all ' + r.parts.length + ' sets of lights'} (${r.parts.map((p) => p.name).join(', ')}), standing where the Scene Builder has them. Select a layer to choose which sets it goes on.`
+          : 'Loading your scene…' })));
+      }
     } else {
       const ty = Compose.type(L.type);
       box.append(el('section', { className: 'wz-what' }, el('h2', { textContent: ty.name }), el('p', { textContent: ty.about })));
@@ -486,6 +569,7 @@ export function createWizard(host) {
           return sliderField(p.label, p.min, p.max, p.step, v, String, (x) => { L.p[p.key] = x; changed(); });
         })));
       }
+      if (comp.room) { box.append(whereSection(L)); }
       box.append(section('Mixing',
         selectField('How it sits on the layers below', Compose.BLENDS.map((b) => ({ value: b.id, label: b.name })), L.blend || 'normal', (x) => { L.blend = x; changed(true); }),
         sliderField('Strength', 0, 100, 1, Math.round((L.opacity === undefined ? 1 : L.opacity) * 100), (x) => x + '%', (x) => { L.opacity = x / 100; changed(); })));
@@ -590,7 +674,8 @@ export function createWizard(host) {
   function fillBar() {
     const comp = wz.comp;
     $('#wz-name').value = comp.name || '';
-    $('#wz-shape').value = comp.shape;
+    $('#wz-shape').value = comp.room ? 'room' : comp.shape;
+    $('#wz-show').hidden = !!comp.room;
     $('#wz-seconds').value = comp.seconds;
     $('#wz-delete').hidden = !wz.entry;
     $('#wz-show-shape').textContent = 'Template: ' + Compose.shape(comp.shape).name;
@@ -628,7 +713,10 @@ export function createWizard(host) {
     wz.clean = json();
     saveDraft();
     fillBar();
-    setStatus(copyOf ? `Saved as a new effect, "${name}". "${copyOf}" is still there too.` : `Saved to My effects as "${name}". It is on the mobile view too.`, 'good');
+    const apart = wz.comp.room && wz.room && !wz.room.together;
+    setStatus(copyOf ? `Saved as a new effect, "${name}". "${copyOf}" is still there too.`
+      : apart ? `Saved as "${name}". Each scene has its own part of it: give them the same group on the Sync page and it plays on all of them together.`
+        : `Saved to My effects as "${name}". It is on the mobile view too.`, 'good');
   }
 
   async function remove() {
@@ -651,6 +739,12 @@ export function createWizard(host) {
     wz.comp.seconds = Math.max(2, Math.min(120, Number(wz.comp.seconds) || 12));
     wz.comp.base = /^#[0-9a-f]{6}$/i.test(wz.comp.base || '') ? wz.comp.base : '#000000';
     wz.comp.layers = wz.comp.layers.filter((L) => L && Compose.type(L.type));
+    if (wz.comp.room) { wz.comp.room = true; } else { delete wz.comp.room; }
+    for (const L of wz.comp.layers) {
+      if (Array.isArray(L.only) && L.only.length) { L.only = L.only.filter((id) => typeof id === 'string').slice(0, 40); } else { delete L.only; }
+      if (L.per) { L.per = true; L.gap = Math.max(0, Math.min(0.5, Number(L.gap) || 0)); } else { delete L.per; delete L.gap; }
+    }
+    wz.room = null; wz.live = null;
     wz.entry = entry || null;
     wz.cats = (cats || []).slice();
     wz.clean = json();
@@ -765,6 +859,7 @@ export function createWizard(host) {
       base: HEX.test(raw.base || '') ? String(raw.base).toLowerCase() : '#000000',
       layers: []
     };
+    if (raw.room) { comp.room = true; }
     for (const L of raw.layers.slice(0, 40)) {
       const ty = L && typeof L === 'object' ? Compose.type(L.type) : null;
       if (!ty) { continue; }
@@ -775,6 +870,7 @@ export function createWizard(host) {
       out.opacity = +num(L.opacity, 0, 1, 1).toFixed(2);
       out.blend = Compose.BLENDS.some((b) => b.id === L.blend) ? L.blend : 'normal';
       if (L.hidden) { out.hidden = true; }
+      if (L.per && ty.id !== 'effect') { out.per = true; out.gap = +num(L.gap, 0, 0.5, 0).toFixed(4); }
       for (const c of ty.colors) {
         const v = (L.colors || {})[c.key];
         if (typeof v === 'string' && HEX.test(v)) { out.colors[c.key] = v.toLowerCase(); }
@@ -871,11 +967,17 @@ export function createWizard(host) {
     wz.bound = true;
     const shape = $('#wz-shape');
     for (const s of Compose.SHAPES) { shape.append(el('option', { value: s.id, textContent: s.name, title: s.about })); }
+    shape.append(el('option', { value: 'room', textContent: 'My whole scene', title: 'Every set of lights at once, standing where the Scene Builder has them.' }));
     shape.addEventListener('change', () => {
-      wz.comp.shape = shape.value;
-      wz.show = 'shape';            // show the shape that was just picked; "My lights" is one click away
-      fillBar(); changed(true); render();
+      if (shape.value === 'room') { wz.comp.room = true; wz.room = null; wz.show = 'mine'; }
+      else {
+        delete wz.comp.room;
+        wz.comp.shape = shape.value;
+        wz.show = 'shape';          // show the shape that was just picked; "My lights" is one click away
+      }
+      fillBar(); drawTimeline(); drawInspector(); changed(true); render();
     });
+    $('#wz-room').addEventListener('click', () => begin({ name: '', shape: 'cone', seconds: 12, base: '#000000', layers: [], room: true }, null, [], 'mine'));
     $('#wz-name').addEventListener('input', () => { wz.comp.name = $('#wz-name').value.trim(); changed(); });
     $('#wz-seconds').addEventListener('change', () => {
       const v = Math.max(2, Math.min(120, Math.round(Number($('#wz-seconds').value) || 12)));
@@ -918,12 +1020,16 @@ export function createWizard(host) {
 
   return {
     // The sidebar's "Effect Wizard": carry on with what is open, or choose where to start.
-    shown() { bind(); if (!wz.comp) { showStart(); } },
+    shown() {
+      bind();
+      if (!wz.comp) { showStart(); }
+      else if (wz.comp.room) { wz.room = null; render(); }      // the Scene Builder may have moved things since
+    },
     open(entry, comp) { bind(); return open(entry, comp); },
     tick,
     dirty,
     togglePlay() { if (wz.comp) { setPlaying(!wz.playing); } },
-    liveAnim: () => (wz.comp && wz.anim && wz.anim.real ? wz.anim : null),      // what to show on the real lights
+    liveAnim: () => (!wz.comp || !wz.anim ? null : wz.comp.room ? wz.live : wz.anim.real ? wz.anim : null),      // what to show on the real lights
     current: () => wz.entry
   };
 }
