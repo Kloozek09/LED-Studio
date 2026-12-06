@@ -1974,6 +1974,26 @@ def setup_hue_read(ip, area_id):
 GOVEE_SHAPES = ("line", "column", "ring", "frame", "spiral")
 
 
+def _h7076():
+    """Where the eight sections of the up-down wall light sit, as a map: the model in studio/models/govee-h7076.glb
+    divided by its height (0.26), depth turned round. Found by lighting one section at a time on a real one
+    (December 2026): 0 to 3 run up the left strip as you face it, 4 to 7 up the right strip. Section 3 also shows
+    at the very bottom of the right strip, so the right strip's own four sit a little higher. The big lights at
+    the top and bottom cannot be coloured apart: both show the colour of section 0."""
+    tall, side, deep, low, run = 0.26, 0.0658, 0.0147, 0.028, 0.206
+    left = [(-side / tall, (low + run * (k + 0.5) / 4) / tall, deep / tall) for k in range(4)]
+    right = [(side / tall, (low + run * (k + 1.5) / 5) / tall, deep / tall) for k in range(4)]
+    return [round(v, 5) for p in left + right for v in p]
+
+
+# Govee lights whose make-up LED Studio knows, by model number: how many sections each takes and where they sit.
+# The wizard then has nothing to ask, and the Scene Builder draws the light's 3D model (studio/js/models.js).
+GOVEE_KNOWN = {
+    "H7076": {"what": "up-down wall light", "sections": 8, "strings": [[0, 4], [4, 4]], "coords": _h7076(),
+              "note": "Four sections run up each side strip. Its large top and bottom lights follow the colour of the lowest section on the left."},
+}
+
+
 def govee_places(shape, n):
     """Where each of n sections sits for a shape: [x, up, z, ...], inside a box one unit high."""
     coords = []
@@ -2008,7 +2028,9 @@ def setup_govee_find(extra):
         if not home_address(ip):
             continue
         mine = next((c for c in CONTROLLERS if c.ip == ip), None)
+        known = GOVEE_KNOWN.get(d["sku"])
         devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
+                        "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
     note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
     return {"devices": devices}
@@ -2021,6 +2043,10 @@ def setup_govee_read(body):
         n = int(body.get("sections"))
     except (TypeError, ValueError):
         n = 0
+    sku = re.sub(r"[^A-Za-z0-9-]", "", str(body.get("sku") or ""))[:20]
+    known = GOVEE_KNOWN.get(sku)
+    if known:                                           # a light whose make-up is known: nothing to be told
+        n, shape = known["sections"], "line"
     if not home_address(ip):
         raise StudioError("Choose a light first.")
     if not 1 <= n <= govee.MOST:
@@ -2033,13 +2059,13 @@ def setup_govee_read(body):
         raise StudioError(str(e))
     if how is None:
         raise StudioError("That light is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
-    sku = re.sub(r"[^A-Za-z0-9-]", "", str(body.get("sku") or ""))[:20]
     name = " ".join(str(body.get("name") or "").split())[:60] or ("Govee " + sku).strip()
     return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku}],
             "report": [{"name": name, "leds": n, "strands": 1, "source": "govee", "mapped3d": True}],
             "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": n, "offset": 0,
                                     "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
-                       "ledCount": n, "strings": [[0, n]], "coords": govee_places(shape, n)}}
+                       "ledCount": n, "strings": known["strings"] if known else [[0, n]],
+                       "coords": known["coords"] if known else govee_places(shape, n)}}
 
 
 def setup_parts(body):

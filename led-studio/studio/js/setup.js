@@ -293,6 +293,19 @@ function goveeShape(w, problem) {
   const sections = el('input', { type: 'number', min: 1, max: 255, step: 1, value: g.sections || d.leds || 20, id: 'govee-sections', inputMode: 'numeric' });
   const shape = el('select', { id: 'govee-shape' });
   for (const [id, label] of GOVEE_SHAPES) { shape.append(new Option(label, id, false, id === g.shape)); }
+  if (d.known) {
+    // A light whose make-up LED Studio knows: only its name is asked.
+    const keepName = () => { g.name = nameInput.value.trim(); g.sections = d.known.sections; g.shape = 'line'; };
+    show(w, 2, 'Name this light', [
+      el('p', { textContent: `LED Studio knows this light, the ${d.known.what}: ${d.known.sections} sections, placed on its own shape. ${d.known.note}` }),
+      el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
+      problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
+    ], [
+      ['Back', () => { keepName(); goveeDevices(w); }, 'quiet'],
+      ['Continue', () => { keepName(); goveeRead(w); }, 'primary']
+    ]);
+    return;
+  }
   const keep = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = shape.value; };
   show(w, 2, 'Describe this light', [
     el('p', { textContent: 'A Govee light does not say how it is made or how it is hung, so tell LED Studio here. Both can be changed later by running this setup again.' }),

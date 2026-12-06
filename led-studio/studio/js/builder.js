@@ -751,7 +751,7 @@ export function createBuilder() {
     c.addEventListener('pointerleave', () => { if (!B.drag && B.marker) { B.marker = null; redraw(); } });
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      B.cam.dist = clamp(B.cam.dist * Math.exp(e.deltaY * 0.001), 1.5, 150);
+      B.cam.dist = clamp(B.cam.dist * Math.exp(e.deltaY * 0.001), 0.4, 150);
       redraw();
     }, { passive: false });
     c.addEventListener('dblclick', (e) => { const [mx, my] = at(e); if (!objectAt(mx, my)) { lookFrom('reset'); redraw(); } });

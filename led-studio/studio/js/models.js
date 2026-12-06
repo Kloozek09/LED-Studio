@@ -4,6 +4,9 @@
 // height: how tall the model is, in its own units. A light's map is the model's coordinates divided by this, with
 // its depth turned round (a map's depth runs away from the viewer), so the model and the sections line up.
 
+// Where each of a light's sections sits on its model is kept with the server (GOVEE_KNOWN in engine.py), because the
+// Setup Wizard makes the light's map there.
+
 export const MODELS = {
-  H7076: { file: 'models/govee-h7076.glb', height: 0.26, size: 0.3, what: 'Govee up-down wall light' }
+  H7076: { file: 'models/govee-h7076.glb', height: 0.26, size: 0.16, what: 'Govee up-down wall light' }
 };
