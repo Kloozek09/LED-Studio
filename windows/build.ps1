@@ -19,7 +19,7 @@ if (-not $inServer -or $inServer -ne $inSetup) { throw "The version is $inServer
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $payload = Join-Path $here 'setup\payload.zip'
 if (Test-Path $payload) { Remove-Item $payload -Force }
-$wanted = @('server.py', 'engine.py', 'dtls_psk.py', 'index.html', 'lock.html', 'effect-worker.js', 'studio/index.html', 'studio/app.css', 'studio/categories-default.json')
+$wanted = @('server.py', 'engine.py', 'dtls_psk.py', 'hue.py', 'index.html', 'lock.html', 'effect-worker.js', 'studio/index.html', 'studio/app.css', 'studio/categories-default.json')
 $wanted += Get-ChildItem (Join-Path $source 'runtime') -File | ForEach-Object { 'runtime/' + $_.Name }
 $wanted += Get-ChildItem (Join-Path $source 'studio\js') -File | ForEach-Object { 'studio/js/' + $_.Name }
 $wanted += Get-ChildItem (Join-Path $source 'studio\my-effects') -Filter *.js | ForEach-Object { 'studio/my-effects/' + $_.Name }
