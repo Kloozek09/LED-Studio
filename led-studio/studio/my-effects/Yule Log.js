@@ -35,7 +35,7 @@ var createAnimation = function (settings) {
   var yLo = percentile(Y.slice(0, starStart), 0.01), yHi = percentile(Y.slice(0, starStart), 0.99);
   var H = new Array(n), TH = new Array(n), R = new Array(n);   // height 0..1, angle round the trunk in turns, distance from trunk
   for (i = 0; i < n; i++) {
-    H[i] = Math.max(0, Math.min(1, (Y[i] - yLo) / (yHi - yLo)));
+    H[i] = yHi > yLo ? Math.max(0, Math.min(1, (Y[i] - yLo) / (yHi - yLo))) : 0.5;   // lights all at one height count as half way up
     TH[i] = Math.atan2(Z[i] - cz, X[i] - cx) / TAU;
     R[i] = Math.sqrt((X[i] - cx) * (X[i] - cx) + (Z[i] - cz) * (Z[i] - cz));
   }

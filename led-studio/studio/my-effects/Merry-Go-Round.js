@@ -37,7 +37,7 @@ var createAnimation = function (settings) {
   var yLo = percentile(Y.slice(0, starStart), 0.01), yHi = percentile(Y.slice(0, starStart), 0.99);
   var H = new Array(n), TH = new Array(n), R = new Array(n);   // height 0..1, angle round the trunk in turns, distance from trunk
   for (i = 0; i < n; i++) {
-    H[i] = Math.max(0, Math.min(1, (Y[i] - yLo) / (yHi - yLo)));
+    H[i] = yHi > yLo ? Math.max(0, Math.min(1, (Y[i] - yLo) / (yHi - yLo))) : 0.5;   // lights all at one height count as half way up
     TH[i] = Math.atan2(Z[i] - cz, X[i] - cx) / TAU;
     R[i] = Math.sqrt((X[i] - cx) * (X[i] - cx) + (Z[i] - cz) * (Z[i] - cz));
   }
@@ -77,7 +77,7 @@ var createAnimation = function (settings) {
         r = 1.0 * (0.5 + 0.5 * spin); g = 0.8 * (0.5 + 0.5 * spin); b = 0.3 * (0.4 + 0.6 * spin);
       } else {
         var level = H[i] * RINGS, ring = Math.min(RINGS - 1, Math.floor(level));
-        var band = Math.pow(Math.sin(Math.PI * (level - ring)), 0.7);          // dark seams between the rings
+        var band = yHi > yLo ? Math.pow(Math.sin(Math.PI * (level - ring)), 0.7) : 1;   // dark seams between the rings (none when the lights are all at one height)
         var dir = ring % 2 ? -1 : 1, col = cols[ring % cols.length];
         // 0 at a runner's head, rising to 1 just in front of it; so the tail is where this is small
         var back = dir > 0 ? 1 - frac(RUNNERS * (TH[i] + offsets[ring]) - t * 2) : frac(RUNNERS * (TH[i] + offsets[ring]) + t * 2);
