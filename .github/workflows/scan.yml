@@ -1,0 +1,60 @@
+# Checks the container image with Trivy for known vulnerabilities, and for passwords or keys left in it by mistake:
+#  - for every pull request and every change to main, and before an image is published (docker.yml asks for it):
+#    an image built from the code as it is;
+#  - every Monday, and when started by hand: the image people download, as new problems are found in old software.
+# It fails only for a high or critical problem that already has a fix, or for a password or key.
+# If Monday's check fails, run "Container image" by hand: that builds the image again with the newest fixes and
+# publishes it. Then run this one again.
+name: Trivy scan
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+    inputs:
+      published:
+        description: Check the published image (untick to build one from this branch)
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      published:
+        type: boolean
+        default: false
+
+# It can read the code and nothing else: it cannot publish anything.
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Version 0.77.0, held to exactly that copy by its fingerprint, so that nobody can swap it for another.
+      TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+      PUBLISHED: ${{ github.event_name == 'schedule' || inputs.published }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Get the image
+        run: |
+          set -eu
+          if [ "$PUBLISHED" = true ]; then
+            docker pull ghcr.io/kloozek09/led-studio:latest
+            docker tag ghcr.io/kloozek09/led-studio:latest led-studio:scan
+          else
+            docker build --pull -t led-studio:scan .
+          fi
+          mkdir scan
+          docker save -o scan/image.tar led-studio:scan
+
+      - name: Check it
+        run: |
+          docker run --rm -v "$PWD/scan:/scan:ro" "$TRIVY" image --input /scan/image.tar \
+            --scanners vuln,secret --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress
