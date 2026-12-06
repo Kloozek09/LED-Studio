@@ -1,0 +1,812 @@
+// Scene Builder: every scene's lights stand in one room, where each can be moved and turned into place, so the
+// picture matches what you see in person. It is only a picture: nothing here is sent to the lights.
+
+import { compile, perspective, lookAt, multiply } from './viewer.js';
+
+const $ = (s) => document.querySelector(s);
+function el(tag, props, ...kids) {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const k of kids) { node.append(k); }
+  return node;
+}
+
+const POINT_VS = `
+attribute vec3 aPos;
+attribute vec3 aCol;
+attribute float aSize;
+uniform mat4 uMVP;
+uniform float uSize;
+varying vec3 vCol;
+void main() {
+  vec4 p = uMVP * vec4(aPos, 1.0);
+  gl_Position = p;
+  gl_PointSize = clamp(uSize * aSize / p.w, 3.0, 96.0);
+  vCol = aCol;
+}`;
+
+const POINT_FS = `
+precision mediump float;
+varying vec3 vCol;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  if (d > 1.0) discard;
+  float core = smoothstep(0.38, 0.2, d);
+  float halo = pow(1.0 - d, 2.6) * 0.45;
+  gl_FragColor = vec4(vCol * (core + halo), 1.0);
+}`;
+
+const LINE_VS = `
+attribute vec3 aPos;
+uniform mat4 uMVP;
+void main() { gl_Position = uMVP * vec4(aPos, 1.0); }`;
+
+const LINE_FS = `
+precision mediump float;
+uniform vec3 uColor;
+void main() { gl_FragColor = vec4(uColor, 1.0); }`;
+
+const FOV = 0.7, DEG = Math.PI / 180;
+const AXIS_COLOR = ['#ff6b6b', '#5fd38d', '#6aa8ff'], AXIS_NAME = ['X', 'Y', 'Z'];
+const MOVE_KEYS = ['x', 'y', 'z'], TURN_KEYS = ['rx', 'ry', 'rz'];
+const LIMITS = { x: [-50, 50], y: [-50, 50], z: [-50, 50], size: [0.05, 20], tall: [0.2, 6] };
+const HINTS = {
+  move: 'Drag an arrow to move along one direction, or drag the lights themselves to slide them across the floor.',
+  rotate: 'Drag a ring to turn the lights about that direction.',
+  place: 'Click a set of lights, then click a point on the grid to stand it there.'
+};
+
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const wrap = (deg) => { const d = ((deg + 180) % 360 + 360) % 360 - 180; return d === -180 ? 180 : d; };
+const tidy = (v) => Math.round(v * 1000) / 1000;
+
+// 3x3 turns, written row by row.
+function mul3(a, b) {
+  const o = new Array(9);
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) { o[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c]; }
+  }
+  return o;
+}
+const rotX = (d) => { const c = Math.cos(d * DEG), s = Math.sin(d * DEG); return [1, 0, 0, 0, c, -s, 0, s, c]; };
+const rotY = (d) => { const c = Math.cos(d * DEG), s = Math.sin(d * DEG); return [c, 0, s, 0, 1, 0, -s, 0, c]; };
+const rotZ = (d) => { const c = Math.cos(d * DEG), s = Math.sin(d * DEG); return [c, -s, 0, s, c, 0, 0, 0, 1]; };
+const turn = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+// The lights are turned about Z first, then X, then Y (the turn you see from above is always about straight up).
+const turnOf = (p) => mul3(mul3(rotY(p.ry), rotX(p.rx)), rotZ(p.rz));
+// The direction each of the three rotations really turns about, given the other two.
+const turnAxes = (p) => { const y = rotY(p.ry); return [turn(y, [1, 0, 0]), [0, 1, 0], turn(mul3(y, rotX(p.rx)), [0, 0, 1])]; };
+
+// The range most of the values lie in: a few stray lights must not decide where the middle or the floor is.
+function span(values) {
+  const s = Float64Array.from(values).sort(), n = s.length;
+  return n < 10 ? [s[0], s[n - 1]] : [s[Math.floor(n * 0.02)], s[Math.ceil(n * 0.98) - 1]];
+}
+
+// A map's lights as a shape about 1 across, standing on its base at the middle. The map's own axes are kept:
+// x left/right, y up, z depth (drawn the same way round as everywhere else in LED Studio).
+function shapeOf(coords) {
+  const n = Math.floor(coords.length / 3), xs = [], ys = [], zs = [];
+  for (let i = 0; i < n; i++) { xs.push(coords[3 * i]); ys.push(coords[3 * i + 1]); zs.push(coords[3 * i + 2]); }
+  const [x0, x1] = span(xs), [y0, y1] = span(ys), [z0, z1] = span(zs);
+  const across = Math.max(x1 - x0, y1 - y0, z1 - z0) || 1, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const unit = new Float32Array(n * 3), lo = [0, 0, 0], hi = [0, 0, 0];
+  for (let i = 0; i < n; i++) {
+    const p = [(xs[i] - cx) / across, (ys[i] - y0) / across, -(zs[i] - cz) / across];
+    for (let a = 0; a < 3; a++) {
+      unit[3 * i + a] = p[a];
+      lo[a] = i ? Math.min(lo[a], p[a]) : p[a];
+      hi[a] = i ? Math.max(hi[a], p[a]) : p[a];
+    }
+  }
+  return { unit, n, lo, hi };
+}
+
+// Lights with no map of their own: a straight row.
+function rowOf(count) {
+  const n = clamp(count || 1, 1, 4000), coords = [];
+  for (let i = 0; i < n; i++) { coords.push(n > 1 ? i / (n - 1) * 2 - 1 : 0, 0, 0); }
+  return coords;
+}
+
+function nearSegment(px, py, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+  const t = len ? clamp(((px - a[0]) * dx + (py - a[1]) * dy) / len, 0, 1) : 0;
+  return Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t);
+}
+
+export function createBuilder() {
+  const B = {
+    objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
+    cam: { t: [0, 1, 0], yaw: 0.5, pitch: 0.32, dist: 9 }, mvp: null, floor: 6, loaded: false, visible: false, bound: false
+  };
+  let gl = null, points = null, lines = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
+  let total = 0, raf = 0, saveTimer = 0, last = 0;
+
+  const glCanvas = () => $('#sb-gl');
+  const size = () => { const c = glCanvas(); return [Math.max(1, c.clientWidth), Math.max(1, c.clientHeight)]; };
+  const chosen = () => B.objects.find((o) => o.id === B.selected) || null;
+
+  // ---------- the camera ----------
+
+  function view() {
+    const c = B.cam, cp = Math.cos(c.pitch);
+    const eye = [c.t[0] + Math.sin(c.yaw) * cp * c.dist, c.t[1] + Math.sin(c.pitch) * c.dist, c.t[2] + Math.cos(c.yaw) * cp * c.dist];
+    let z = [eye[0] - c.t[0], eye[1] - c.t[1], eye[2] - c.t[2]];
+    const zl = Math.hypot(z[0], z[1], z[2]); z = z.map((v) => v / zl);
+    let x = [z[2], 0, -z[0]];
+    const xl = Math.hypot(x[0], x[2]) || 1; x = [x[0] / xl, 0, x[2] / xl];
+    const y = [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]];
+    return { eye, x, y, z };
+  }
+
+  function project(p) {
+    const m = B.mvp, [w, h] = size();
+    const cw = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15];
+    if (cw <= 0.0001) { return null; }
+    return [((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / cw * 0.5 + 0.5) * w,
+      (1 - ((m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / cw * 0.5 + 0.5)) * h];
+  }
+
+  // Where a line from the eye through a point on screen meets the level plane at height y.
+  function onLevel(mx, my, y) {
+    const [w, h] = size(), v = view(), th = Math.tan(FOV / 2);
+    const nx = (mx / w * 2 - 1) * th * w / h, ny = (1 - my / h * 2) * th;
+    const d = [0, 1, 2].map((a) => -v.z[a] + v.x[a] * nx + v.y[a] * ny);
+    if (Math.abs(d[1]) < 1e-5) { return null; }
+    const t = (y - v.eye[1]) / d[1];
+    if (t <= 0) { return null; }
+    const hit = [v.eye[0] + d[0] * t, y, v.eye[2] + d[2] * t];
+    return Math.abs(hit[0]) > 50 || Math.abs(hit[2]) > 50 ? null : hit;
+  }
+
+  function fitAll() {
+    let lo = [-1, 0, -1], hi = [1, 2, 1];
+    if (B.objects.length) {
+      lo = [Infinity, Infinity, Infinity]; hi = [-Infinity, -Infinity, -Infinity];
+      for (const o of B.objects) {
+        for (const c of corners(o)) { for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], c[a]); hi[a] = Math.max(hi[a], c[a]); } }
+      }
+    }
+    const [w, h] = size(), r = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) / 2;
+    B.cam.t = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+    B.cam.dist = clamp(r / Math.tan(FOV / 2) / Math.min(1, w / h) * 1.15, 3, 120);
+  }
+
+  function lookFrom(where) {
+    if (where === 'front') { B.cam.yaw = 0; B.cam.pitch = 0.12; }
+    else if (where === 'side') { B.cam.yaw = Math.PI / 2; B.cam.pitch = 0.12; }
+    else if (where === 'top') { B.cam.yaw = 0; B.cam.pitch = 1.5; }
+    else { B.cam.yaw = 0.5; B.cam.pitch = 0.32; }
+    fitAll();
+  }
+
+  // ---------- the lights, as points in the room ----------
+
+  const worldOf = (o, local) => {
+    const p = o.place, r = turn(turnOf(p), [local[0] * p.size, local[1] * p.size * p.tall, local[2] * p.size]);
+    return [r[0] + p.x, r[1] + p.y, r[2] + p.z];
+  };
+
+  // The eight corners of the box around an object, in the room. A flat or single-light object still gets a box to grab.
+  function corners(o) {
+    const pad = 0.04, out = [];
+    for (let i = 0; i < 8; i++) {
+      out.push(worldOf(o, [0, 1, 2].map((a) => {
+        const thin = o.shape.hi[a] - o.shape.lo[a] < pad * 2;
+        return (i >> a) & 1 ? o.shape.hi[a] + (thin ? pad : 0) : o.shape.lo[a] - (thin ? pad : 0);
+      })));
+    }
+    return out;
+  }
+
+  function refresh() {
+    total = B.objects.reduce((n, o) => n + o.shape.n, 0);
+    const pos = new Float32Array(total * 3), col = new Uint8Array(total * 3), big = new Float32Array(total);
+    let at = 0;
+    for (const o of B.objects) {
+      const p = o.place, m = turnOf(p), u = o.shape.unit, n = o.shape.n;
+      const few = n <= 30 ? 3.2 : n <= 120 ? 2.2 : n <= 400 ? 1.4 : 1;
+      const on = o.id === B.selected, shade = o.away ? [132, 144, 164] : on ? [255, 226, 184] : [214, 176, 134];
+      o.first = at;
+      for (let i = 0; i < n; i++, at++) {
+        const lx = u[3 * i] * p.size, ly = u[3 * i + 1] * p.size * p.tall, lz = u[3 * i + 2] * p.size;
+        pos[3 * at] = m[0] * lx + m[1] * ly + m[2] * lz + p.x;
+        pos[3 * at + 1] = m[3] * lx + m[4] * ly + m[5] * lz + p.y;
+        pos[3 * at + 2] = m[6] * lx + m[7] * ly + m[8] * lz + p.z;
+        col[3 * at] = shade[0]; col[3 * at + 1] = shade[1]; col[3 * at + 2] = shade[2];
+        big[at] = few;
+      }
+    }
+    B.pos = pos;
+    if (!gl) { return; }
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.bufferData(gl.ARRAY_BUFFER, col, gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf); gl.bufferData(gl.ARRAY_BUFFER, big, gl.DYNAMIC_DRAW);
+    // The floor reaches a little past the farthest object.
+    const reach = B.objects.reduce((r, o) => Math.max(r, Math.abs(o.place.x) + 2, Math.abs(o.place.z) + 2), 6);
+    const floor = Math.min(50, Math.ceil(reach));
+    if (floor !== B.floor || !gridParts) { B.floor = floor; drawFloor(); }
+  }
+
+  // The floor grid: fine lines every grid step, stronger ones every whole unit, and the X and Z lines through the middle.
+  function drawFloor() {
+    if (!gl) { return; }
+    const f = B.floor, fine = [], whole = [], xLine = [-f, 0, 0, f, 0, 0], zLine = [0, 0, -f, 0, 0, f];
+    const steps = Math.round(f / B.grid);
+    for (let i = -steps; i <= steps; i++) {
+      const v = i * B.grid, isWhole = Math.abs(v - Math.round(v)) < 1e-6;
+      if (i === 0) { continue; }
+      (isWhole ? whole : fine).push(v, 0, -f, v, 0, f, -f, 0, v, f, 0, v);
+    }
+    const all = new Float32Array([...fine, ...whole, ...xLine, ...zLine]);
+    gridParts = { fine: fine.length / 3, whole: whole.length / 3 };
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, all, gl.STATIC_DRAW);
+  }
+
+  // ---------- drawing ----------
+
+  function draw() {
+    const canvas = glCanvas(), over = $('#sb-over');
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), [cw, ch] = size();
+    const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+    for (const c of [canvas, over]) { if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } }
+    const v = view();
+    B.mvp = multiply(perspective(FOV, w / h, 0.1, 400), lookAt(v.eye, B.cam.t));
+
+    gl.viewport(0, 0, w, h);
+    gl.clearColor(0.016, 0.02, 0.028, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.disable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE);
+
+    if (gridParts) {
+      const strong = B.mode === 'place' ? 1.9 : 1;
+      gl.useProgram(lines);
+      gl.uniformMatrix4fv(gl.getUniformLocation(lines, 'uMVP'), false, B.mvp);
+      const a = gl.getAttribLocation(lines, 'aPos'), tint = gl.getUniformLocation(lines, 'uColor');
+      gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+      gl.enableVertexAttribArray(a);
+      gl.vertexAttribPointer(a, 3, gl.FLOAT, false, 0, 0);
+      gl.uniform3f(tint, 0.03 * strong, 0.036 * strong, 0.045 * strong);
+      gl.drawArrays(gl.LINES, 0, gridParts.fine);
+      gl.uniform3f(tint, 0.075 * strong, 0.088 * strong, 0.105 * strong);
+      gl.drawArrays(gl.LINES, gridParts.fine, gridParts.whole);
+      gl.uniform3f(tint, 0.34, 0.12, 0.12);
+      gl.drawArrays(gl.LINES, gridParts.fine + gridParts.whole, 2);
+      gl.uniform3f(tint, 0.12, 0.2, 0.36);
+      gl.drawArrays(gl.LINES, gridParts.fine + gridParts.whole + 2, 2);
+    }
+
+    if (total) {
+      gl.useProgram(points);
+      gl.uniformMatrix4fv(gl.getUniformLocation(points, 'uMVP'), false, B.mvp);
+      gl.uniform1f(gl.getUniformLocation(points, 'uSize'), 0.07 * h);
+      const aPos = gl.getAttribLocation(points, 'aPos'), aCol = gl.getAttribLocation(points, 'aCol'), aSize = gl.getAttribLocation(points, 'aSize');
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf); gl.enableVertexAttribArray(aSize); gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.POINTS, 0, total);
+      gl.disableVertexAttribArray(aCol); gl.disableVertexAttribArray(aSize);
+    }
+    drawOver(over, dpr);
+  }
+
+  // How long the arrows and how wide the rings are: the same on screen however far the camera is.
+  const reach = () => B.cam.dist * 0.13;
+
+  function arrowEnds(o) {
+    const at = [o.place.x, o.place.y, o.place.z], l = reach();
+    return [0, 1, 2].map((a) => [at, at.map((v, i) => v + (i === a ? l : 0))]);
+  }
+
+  function ringPoints(o, a) {
+    const at = [o.place.x, o.place.y, o.place.z], axis = turnAxes(o.place)[a], r = reach() * 0.8;
+    // Two directions square to the axis, to sweep a circle with.
+    let u = Math.abs(axis[1]) < 0.9 ? [axis[2], 0, -axis[0]] : [0, axis[2], -axis[1]];
+    const ul = Math.hypot(u[0], u[1], u[2]); u = u.map((x) => x / ul);
+    const w = [axis[1] * u[2] - axis[2] * u[1], axis[2] * u[0] - axis[0] * u[2], axis[0] * u[1] - axis[1] * u[0]];
+    const out = [];
+    for (let i = 0; i <= 72; i++) {
+      const t = i / 72 * Math.PI * 2, c = Math.cos(t) * r, s = Math.sin(t) * r;
+      out.push(project([at[0] + u[0] * c + w[0] * s, at[1] + u[1] * c + w[1] * s, at[2] + u[2] * c + w[2] * s]));
+    }
+    return out;
+  }
+
+  function drawOver(over, dpr) {
+    const g = over.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, over.width, over.height);
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    g.font = '500 12px Geist, system-ui, sans-serif';
+    g.textAlign = 'center';
+
+    for (const o of B.objects) {
+      const on = o.id === B.selected, c = corners(o).map(project);
+      if (on && c.every(Boolean)) {
+        g.strokeStyle = 'rgba(244, 245, 246, .38)'; g.lineWidth = 1; g.setLineDash([4, 4]);
+        g.beginPath();
+        for (let i = 0; i < 8; i++) {
+          for (const bit of [1, 2, 4]) { if (!(i & bit)) { g.moveTo(c[i][0], c[i][1]); g.lineTo(c[i | bit][0], c[i | bit][1]); } }
+        }
+        g.stroke(); g.setLineDash([]);
+      }
+      const foot = project([o.place.x, o.place.y, o.place.z]);
+      if (foot) {
+        const text = o.name + (o.away ? ' (not connected)' : '');
+        g.fillStyle = 'rgba(8, 9, 10, .72)';
+        const wide = g.measureText(text).width + 14;
+        g.beginPath(); g.roundRect(foot[0] - wide / 2, foot[1] + 10, wide, 20, 10); g.fill();
+        g.fillStyle = on ? '#f4f5f6' : '#9499a1';
+        g.fillText(text, foot[0], foot[1] + 24);
+      }
+    }
+
+    const o = chosen();
+    if (o && B.mode === 'move') {
+      arrowEnds(o).forEach(([from, to], a) => {
+        const p = project(from), q = project(to);
+        if (!p || !q) { return; }
+        const hot = B.hot && B.hot.kind === 'axis' && B.hot.i === a, len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        g.strokeStyle = g.fillStyle = AXIS_COLOR[a];
+        g.globalAlpha = len < 10 ? 0.35 : 1;
+        g.lineWidth = hot ? 5 : 3;
+        g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+        if (len >= 10) {
+          const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len, s = hot ? 13 : 11;
+          g.beginPath();
+          g.moveTo(q[0] + ux * s, q[1] + uy * s);
+          g.lineTo(q[0] - uy * s * 0.5, q[1] + ux * s * 0.5);
+          g.lineTo(q[0] + uy * s * 0.5, q[1] - ux * s * 0.5);
+          g.closePath(); g.fill();
+          g.fillText(AXIS_NAME[a], q[0] + ux * 26, q[1] + uy * 26 + 4);
+        }
+        g.globalAlpha = 1;
+      });
+      const p = project([o.place.x, o.place.y, o.place.z]);
+      if (p) { g.fillStyle = '#f4f5f6'; g.beginPath(); g.arc(p[0], p[1], 4.5, 0, Math.PI * 2); g.fill(); }
+    }
+    if (o && B.mode === 'rotate') {
+      for (let a = 0; a < 3; a++) {
+        const ring = ringPoints(o, a), hot = B.hot && B.hot.kind === 'ring' && B.hot.i === a;
+        g.strokeStyle = g.fillStyle = AXIS_COLOR[a];
+        g.lineWidth = hot ? 4.5 : 2.5;
+        g.beginPath();
+        let pen = false;
+        for (const p of ring) {
+          if (!p) { pen = false; continue; }
+          if (pen) { g.lineTo(p[0], p[1]); } else { g.moveTo(p[0], p[1]); pen = true; }
+        }
+        g.stroke();
+        const tag = ring[9];
+        if (tag) { g.fillText(AXIS_NAME[a], tag[0], tag[1] - 8); }
+      }
+    }
+    if (B.mode === 'place' && B.marker) {
+      const p = project(B.marker);
+      if (p) {
+        g.strokeStyle = '#f4f5f6'; g.lineWidth = 2;
+        g.beginPath(); g.arc(p[0], p[1], 8, 0, Math.PI * 2); g.moveTo(p[0] - 14, p[1]); g.lineTo(p[0] + 14, p[1]); g.moveTo(p[0], p[1] - 14); g.lineTo(p[0], p[1] + 14); g.stroke();
+        g.fillStyle = '#f4f5f6';
+        g.fillText('X ' + tidy(B.marker[0]) + '   Z ' + tidy(B.marker[2]), p[0], p[1] - 22);
+      }
+    }
+  }
+
+  function frame(now) {
+    raf = 0;
+    if (!B.visible) { return; }
+    if (now - last > 30 || B.fresh) { last = now; B.fresh = false; draw(); }
+    raf = requestAnimationFrame(frame);
+  }
+  const redraw = () => { B.fresh = true; if (!raf && B.visible) { raf = requestAnimationFrame(frame); } };
+
+  // ---------- what is under the mouse ----------
+
+  function handleAt(mx, my) {
+    const o = chosen();
+    if (!o) { return null; }
+    let best = null, bestD = 11;
+    if (B.mode === 'move') {
+      arrowEnds(o).forEach(([from, to], a) => {
+        const p = project(from), q = project(to);
+        if (!p || !q || Math.hypot(q[0] - p[0], q[1] - p[1]) < 10) { return; }
+        const tip = [q[0] + (q[0] - p[0]) * 0.12, q[1] + (q[1] - p[1]) * 0.12];
+        const d = nearSegment(mx, my, [p[0] + (q[0] - p[0]) * 0.12, p[1] + (q[1] - p[1]) * 0.12], tip);
+        if (d < bestD) { bestD = d; best = { kind: 'axis', i: a }; }
+      });
+    } else if (B.mode === 'rotate') {
+      for (let a = 0; a < 3; a++) {
+        const ring = ringPoints(o, a);
+        for (let i = 1; i < ring.length; i++) {
+          if (!ring[i - 1] || !ring[i]) { continue; }
+          const d = nearSegment(mx, my, ring[i - 1], ring[i]);
+          if (d < bestD) { bestD = d; best = { kind: 'ring', i: a }; }
+        }
+      }
+    }
+    return best;
+  }
+
+  // The object whose lights are nearest the mouse; failing that, the one whose box the mouse is inside.
+  function objectAt(mx, my) {
+    let best = null, bestD = 16 * 16;
+    for (const o of B.objects) {
+      for (let i = o.first; i < o.first + o.shape.n; i++) {
+        const p = project([B.pos[3 * i], B.pos[3 * i + 1], B.pos[3 * i + 2]]);
+        if (!p) { continue; }
+        const d = (p[0] - mx) * (p[0] - mx) + (p[1] - my) * (p[1] - my);
+        if (d < bestD) { bestD = d; best = o; }
+      }
+    }
+    if (best) { return best; }
+    let area = Infinity;
+    for (const o of B.objects) {
+      const c = corners(o).map(project);
+      if (!c.every(Boolean)) { continue; }
+      const xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      if (mx >= x0 && mx <= x1 && my >= y0 && my <= y1 && (x1 - x0) * (y1 - y0) < area) { area = (x1 - x0) * (y1 - y0); best = o; }
+    }
+    return best;
+  }
+
+  // ---------- changing things ----------
+
+  const snapTo = (v) => (B.snap ? Math.round(v / B.grid) * B.grid : v);
+  const places = () => Object.fromEntries(B.objects.map((o) => [o.id, Object.assign({}, o.place)]));
+
+  function remember() {
+    B.undo.push(JSON.stringify(places()));
+    if (B.undo.length > 60) { B.undo.shift(); }
+    $('#sb-undo').disabled = false;
+  }
+
+  function undo() {
+    const was = B.undo.pop();
+    $('#sb-undo').disabled = !B.undo.length;
+    if (!was) { return; }
+    const old = JSON.parse(was);
+    for (const o of B.objects) { if (old[o.id]) { o.place = old[o.id]; } }
+    changed();
+  }
+
+  function changed() {
+    for (const o of B.objects) {
+      const p = o.place;
+      for (const k of MOVE_KEYS) { p[k] = tidy(clamp(p[k], -50, 50)); }
+      for (const k of TURN_KEYS) { p[k] = Math.round(wrap(p[k]) * 10) / 10; }
+      p.size = tidy(clamp(p.size, LIMITS.size[0], LIMITS.size[1]));
+      p.tall = tidy(clamp(p.tall, LIMITS.tall[0], LIMITS.tall[1]));
+    }
+    refresh(); showFields(); redraw();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(save, 500);
+  }
+
+  async function save() {
+    const note = $('#sb-note');
+    // Only the objects that have moved since they were last saved, so another open page's work is left alone.
+    const sending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.place) !== o.kept).map((o) => [o.id, Object.assign({}, o.place)]));
+    try {
+      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+      for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } }
+      note.textContent = 'Saved';
+      note.classList.remove('bad');
+    } catch (err) {
+      note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
+      note.classList.add('bad');
+    }
+  }
+
+  function select(id) {
+    B.selected = id;
+    refresh(); showList(); showFields(); redraw();
+  }
+
+  function setMode(mode) {
+    B.mode = mode; B.hot = null; B.marker = null;
+    for (const b of document.querySelectorAll('#sb-modes button')) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); }
+    $('#sb-hint').textContent = B.objects.length ? HINTS[mode] : '';
+    glCanvas().style.cursor = mode === 'place' ? 'crosshair' : '';
+    redraw();
+  }
+
+  // ---------- the panel ----------
+
+  function showList() {
+    const list = $('#sb-list');
+    list.replaceChildren();
+    for (const o of B.objects) {
+      const b = el('button', { type: 'button', className: 'sb-item' + (o.id === B.selected ? ' on' : '') },
+        el('strong', { textContent: o.name }),
+        el('span', { textContent: o.shape.n.toLocaleString() + (o.shape.n === 1 ? ' light' : ' lights') + (o.mapped ? '' : ' · no map, shown as a row') }));
+      if (o.away) { b.append(el('span', { className: 'dev-away', textContent: 'Not connected' })); }
+      b.setAttribute('aria-pressed', o.id === B.selected);
+      b.addEventListener('click', () => select(o.id === B.selected ? null : o.id));
+      list.append(b);
+    }
+  }
+
+  function showFields() {
+    const o = chosen();
+    $('#sb-fields').hidden = !o;
+    $('#sb-none').hidden = !!o || !B.objects.length;
+    if (!o) { return; }
+    $('#sb-name').textContent = o.name;
+    for (const input of document.querySelectorAll('#sb-fields [data-field]')) {
+      if (document.activeElement !== input) { input.value = o.place[input.dataset.field]; }
+      if (MOVE_KEYS.includes(input.dataset.field)) { input.step = B.grid; }
+    }
+  }
+
+  // ---------- the mouse ----------
+
+  function bind() {
+    const c = glCanvas();
+    const at = (e) => { const r = c.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('pointerdown', (e) => {
+      const [mx, my] = at(e);
+      c.setPointerCapture(e.pointerId);
+      const d = { x: mx, y: my, lastX: mx, lastY: my, moved: false, kind: 'orbit', kept: false };
+      B.drag = d;
+      if (e.button === 2 || e.button === 1 || e.shiftKey) { d.kind = 'pan'; return; }
+      const handle = handleAt(mx, my), o = chosen();
+      if (handle && o) {
+        d.kind = handle.kind; d.i = handle.i; d.from = Object.assign({}, o.place);
+        const origin = project([o.place.x, o.place.y, o.place.z]);
+        if (handle.kind === 'axis') {
+          const tip = project([0, 1, 2].map((a) => [o.place.x, o.place.y, o.place.z][a] + (a === handle.i ? 1 : 0)));
+          d.per = origin && tip ? [tip[0] - origin[0], tip[1] - origin[1]] : null;      // pixels the mouse moves per unit
+        } else {
+          const axis = turnAxes(o.place)[handle.i], v = view();
+          const toEye = [0, 1, 2].map((a) => v.eye[a] - [o.place.x, o.place.y, o.place.z][a]);
+          const tl = Math.hypot(toEye[0], toEye[1], toEye[2]) || 1;
+          const facing = (axis[0] * toEye[0] + axis[1] * toEye[1] + axis[2] * toEye[2]) / tl;
+          d.centre = origin; d.sign = facing >= 0 ? 1 : -1; d.edgeOn = Math.abs(facing) < 0.25 || !origin;
+          d.angle = origin ? Math.atan2(origin[1] - my, mx - origin[0]) : 0; d.sum = 0;
+        }
+        return;
+      }
+      const hit = objectAt(mx, my);
+      if (hit) {
+        if (hit.id !== B.selected) { select(hit.id); }
+        d.kind = 'object';
+        if (B.mode === 'move') {
+          const floor = onLevel(mx, my, hit.place.y);
+          if (floor) { d.kind = 'slide'; d.from = Object.assign({}, hit.place); d.off = [hit.place.x - floor[0], hit.place.z - floor[2]]; }
+        }
+      }
+    });
+
+    c.addEventListener('pointermove', (e) => {
+      const [mx, my] = at(e), d = B.drag;
+      if (!d) {
+        const hot = handleAt(mx, my);
+        if (JSON.stringify(hot) !== JSON.stringify(B.hot)) { B.hot = hot; redraw(); }
+        if (B.mode === 'place') {
+          const floor = onLevel(mx, my, 0);
+          B.marker = floor ? [Math.round(floor[0] / B.grid) * B.grid, 0, Math.round(floor[2] / B.grid) * B.grid] : null;
+          redraw();
+        } else {
+          c.style.cursor = hot ? 'grab' : objectAt(mx, my) ? 'pointer' : '';
+        }
+        return;
+      }
+      const dx = mx - d.lastX, dy = my - d.lastY;
+      d.lastX = mx; d.lastY = my;
+      if (!d.moved && Math.hypot(mx - d.x, my - d.y) < 4) { return; }
+      d.moved = true;
+      const o = chosen();
+      if (d.kind === 'orbit') {
+        B.cam.yaw -= dx * 0.008;
+        B.cam.pitch = clamp(B.cam.pitch + dy * 0.006, -0.2, 1.5);
+      } else if (d.kind === 'pan') {
+        const v = view(), k = B.cam.dist * Math.tan(FOV / 2) * 2 / size()[1];
+        B.cam.t = B.cam.t.map((t, a) => clamp(t - v.x[a] * dx * k + v.y[a] * dy * k, -60, 60));
+      } else if (o && (d.kind === 'axis' || d.kind === 'ring' || d.kind === 'slide')) {
+        if (!d.kept) { d.kept = true; B.undo.push(JSON.stringify(Object.assign(places(), { [o.id]: d.from }))); $('#sb-undo').disabled = false; }
+        if (d.kind === 'axis' && d.per) {
+          const len = d.per[0] * d.per[0] + d.per[1] * d.per[1];
+          if (len > 9) {
+            const key = MOVE_KEYS[d.i];
+            o.place[key] = snapTo(d.from[key] + ((mx - d.x) * d.per[0] + (my - d.y) * d.per[1]) / len);
+          }
+        } else if (d.kind === 'ring') {
+          if (d.edgeOn) {
+            d.sum += dx * 0.6;                         // seen from the side a ring is a line: left and right turns it
+          } else {
+            const now = Math.atan2(d.centre[1] - my, mx - d.centre[0]);
+            let step = now - d.angle;
+            if (step > Math.PI) { step -= Math.PI * 2; } else if (step < -Math.PI) { step += Math.PI * 2; }
+            d.angle = now; d.sum += step / DEG * d.sign;
+          }
+          const key = TURN_KEYS[d.i], to = d.from[key] + d.sum;
+          o.place[key] = B.snap ? Math.round(to / 15) * 15 : to;
+        } else if (d.kind === 'slide') {
+          // Seen from low down, a small move of the mouse is a long way across the floor: it is held to three
+          // times what the same move would be worth facing the camera, so the lights cannot be flung out of sight.
+          const floor = onLevel(mx, my, d.from.y);
+          if (floor) {
+            let gx = floor[0] + d.off[0] - d.from.x, gz = floor[2] + d.off[1] - d.from.z;
+            const far = Math.hypot(gx, gz), most = Math.hypot(mx - d.x, my - d.y) * B.cam.dist * Math.tan(FOV / 2) * 2 / size()[1] * 3;
+            if (far > most) { gx *= most / far; gz *= most / far; }
+            o.place.x = snapTo(d.from.x + gx); o.place.z = snapTo(d.from.z + gz);
+          }
+        }
+        changed();
+        return;
+      }
+      redraw();
+    });
+
+    const end = (e) => {
+      const d = B.drag;
+      B.drag = null;
+      if (!d || d.moved || e.type === 'pointercancel') { return; }
+      // A click that did not drag anything.
+      const o = chosen();
+      if (B.mode === 'place' && d.kind === 'orbit') {
+        const floor = onLevel(d.x, d.y, 0);
+        if (!o) { $('#sb-hint').textContent = 'Click a set of lights first, then the grid.'; return; }
+        if (!floor) { return; }
+        remember();
+        o.place.x = Math.round(floor[0] / B.grid) * B.grid; o.place.y = 0; o.place.z = Math.round(floor[2] / B.grid) * B.grid;
+        $('#sb-hint').textContent = HINTS.place;
+        changed();
+      } else if (d.kind === 'orbit' && o) {
+        select(null);
+      }
+    };
+    c.addEventListener('pointerup', end);
+    c.addEventListener('pointercancel', end);
+    c.addEventListener('pointerleave', () => { if (!B.drag && B.marker) { B.marker = null; redraw(); } });
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      B.cam.dist = clamp(B.cam.dist * Math.exp(e.deltaY * 0.001), 1.5, 150);
+      redraw();
+    }, { passive: false });
+    c.addEventListener('dblclick', (e) => { const [mx, my] = at(e); if (!objectAt(mx, my)) { lookFrom('reset'); redraw(); } });
+
+    for (const b of document.querySelectorAll('#sb-modes button')) { b.addEventListener('click', () => setMode(b.dataset.mode)); }
+    for (const b of document.querySelectorAll('#sb-views button')) { b.addEventListener('click', () => { lookFrom(b.dataset.view); redraw(); }); }
+    $('#sb-undo').addEventListener('click', undo);
+    $('#sb-snap').addEventListener('change', (e) => { B.snap = e.target.checked; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); });
+    $('#sb-grid').addEventListener('change', (e) => {
+      B.grid = Number(e.target.value);
+      drawFloor(); showFields(); redraw();
+      clearTimeout(saveTimer); saveTimer = setTimeout(save, 500);
+    });
+    for (const input of document.querySelectorAll('#sb-fields [data-field]')) {
+      input.addEventListener('focus', () => { input.dataset.kept = ''; });
+      input.addEventListener('input', () => {
+        const o = chosen(), v = Number(input.value);
+        if (!o || input.value.trim() === '' || !Number.isFinite(v)) { return; }
+        if (!input.dataset.kept) { input.dataset.kept = '1'; remember(); }       // one step back per visit to a box
+        o.place[input.dataset.field] = v;
+        changed();
+      });
+      input.addEventListener('change', () => { if (chosen()) { input.value = chosen().place[input.dataset.field]; } });
+      input.addEventListener('blur', showFields);
+    }
+    $('#sb-floor').addEventListener('click', () => {
+      const o = chosen();
+      if (!o) { return; }
+      remember();
+      o.place.y = 0; o.place.rx = 0; o.place.rz = 0;
+      changed();
+    });
+    $('#sb-reset').addEventListener('click', () => {
+      const o = chosen();
+      if (!o) { return; }
+      remember();
+      o.place = startPlace(o, B.objects.indexOf(o), B.objects.length);
+      changed();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (!B.visible || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) { return; }
+      const o = chosen();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); return; }
+      if (e.key === 'Escape') { if (B.mode === 'place') { setMode('move'); } else if (o) { select(null); } return; }
+      const nudge = { ArrowLeft: ['x', -1], ArrowRight: ['x', 1], ArrowUp: ['z', -1], ArrowDown: ['z', 1], PageUp: ['y', 1], PageDown: ['y', -1] }[e.key];
+      if (nudge && o) {
+        e.preventDefault();
+        remember();
+        o.place[nudge[0]] += nudge[1] * B.grid;
+        changed();
+      }
+    });
+    window.addEventListener('resize', redraw);
+  }
+
+  // ---------- loading ----------
+
+  // Where an object stands before anyone has moved it: in a row, left to right, on the floor.
+  function startPlace(o, index, count) {
+    const strings = o.strings;
+    return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: strings ? 1.5 : 1, tall: strings && o.mapped ? 2.6 : 1 };
+  }
+
+  async function load() {
+    const empty = $('#sb-empty');
+    let listed, saved;
+    try {
+      listed = await (await fetch('api/scenes')).json();
+      saved = await (await fetch('api/builder')).json();
+    } catch (err) {
+      empty.hidden = false;
+      empty.textContent = 'The server did not answer. Try again in a moment.';
+      return;
+    }
+    const ready = listed.scenes.filter((s) => s.setup);
+    const objects = [];
+    for (const s of ready) {
+      let coords = null;
+      try {
+        const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } });
+        const layout = res.ok ? await res.json() : null;
+        if (layout && Array.isArray(layout.coords) && layout.coords.length >= 3 && layout.coords.every((v) => typeof v === 'number' && Number.isFinite(v))) { coords = layout.coords; }
+      } catch (err) { /* shown as a row instead */ }
+      const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
+        strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds)) };
+      objects.push(o);
+    }
+    objects.forEach((o, i) => {
+      const was = B.objects.find((x) => x.id === o.id);
+      const unsaved = B.loaded && was && JSON.stringify(was.place) !== was.kept;
+      o.place = (unsaved && was.place) || saved.objects[o.id] || startPlace(o, i, objects.length);
+      o.kept = unsaved ? was.kept : JSON.stringify(saved.objects[o.id] || null);
+    });
+    B.objects = objects;
+    if (!B.loaded) {
+      B.grid = saved.grid; B.snap = saved.snap;
+      $('#sb-grid').value = String(B.grid); $('#sb-snap').checked = B.snap;
+    }
+    if (!objects.some((o) => o.id === B.selected)) { B.selected = null; }
+    empty.hidden = objects.length > 0;
+    empty.textContent = objects.length ? '' : 'No lights have been set up yet. Run the Setup Wizard, then come back here to place them.';
+    refresh(); drawFloor(); showList(); showFields(); setMode(B.mode);
+    if (!B.loaded) { lookFrom('reset'); }
+    B.loaded = true;
+    redraw();
+  }
+
+  function shown() {
+    B.visible = true;
+    if (!B.bound) {
+      B.bound = true;
+      try {
+        gl = glCanvas().getContext('webgl', { antialias: true, alpha: false });
+        if (!gl) { throw new Error('no WebGL'); }
+        points = compile(gl, POINT_VS, POINT_FS);
+        lines = compile(gl, LINE_VS, LINE_FS);
+        posBuf = gl.createBuffer(); colBuf = gl.createBuffer(); sizeBuf = gl.createBuffer(); gridBuf = gl.createBuffer();
+      } catch (err) {
+        gl = null;
+        $('#sb-empty').hidden = false;
+        $('#sb-empty').textContent = 'This browser cannot draw the 3D view (WebGL is not available).';
+        return;
+      }
+      bind();
+      $('#sb-undo').disabled = true;
+    }
+    if (!gl) { return; }
+    load();
+    redraw();
+  }
+
+  function hidden() {
+    B.visible = false;
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  }
+
+  return { shown, hidden };
+}

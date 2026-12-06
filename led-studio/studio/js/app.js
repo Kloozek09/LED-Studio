@@ -1,6 +1,7 @@
 import { TreeViewer } from './viewer.js';
 import { openSetup } from './setup.js';
 import { createWizard, compositionOf } from './wizard.js';
+import { createBuilder } from './builder.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -43,6 +44,7 @@ let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
 // workspace (one effect or tool open).
 
 const ui = { page: 'effects' };
+const builder = createBuilder();
 
 function showPage(page) {
   ui.page = page;
@@ -52,6 +54,8 @@ function showPage(page) {
   $('#page-mobile').hidden = page !== 'mobile';
   $('#page-sync').hidden = page !== 'sync';
   $('#page-devices').hidden = page !== 'devices';
+  $('#page-builder').hidden = page !== 'builder';
+  if (page === 'builder') { builder.shown(); } else { builder.hidden(); }
   $('#page-advanced').hidden = page !== 'advanced';
   if (page === 'advanced') { $('#port-note').textContent = ''; loadPorts(); loadLogging(); }
   $('#page-protect').hidden = page !== 'protect';

@@ -61,6 +61,10 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 4h-4z"/><path d="M10 7v2.5a5 5 0 1 0 4 0V7"/><path d="M12 12.5v3"/></svg>
         <span>Devices</span>
       </button>
+      <button type="button" class="nav-item" data-nav="builder">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5V20.5"/></svg>
+        <span>Scene Builder</span>
+      </button>
       <button type="button" class="nav-item" data-nav="tools">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
         <span>Tools</span>
@@ -205,6 +209,80 @@
       </header>
       <div class="page-body">
         <div class="tool-grid" id="tool-grid"></div>
+      </div>
+    </section>
+
+    <!-- Scene Builder: every scene's lights in one room, moved and turned into place -->
+    <section class="page" id="page-builder" hidden>
+      <header class="page-head">
+        <div class="page-title">
+          <h1>Scene Builder</h1>
+          <p>Stand your lights where they are in the room, so the picture matches what you see in person.</p>
+        </div>
+        <div class="page-actions">
+          <span class="sb-note" id="sb-note" aria-live="polite"></span>
+          <button type="button" id="sb-undo" title="Take back the last change (Ctrl+Z).">Undo</button>
+        </div>
+      </header>
+      <div class="sb-wrap">
+        <div class="sb-stage">
+          <canvas id="sb-gl"></canvas>
+          <canvas id="sb-over" aria-hidden="true"></canvas>
+          <div class="sb-tools">
+            <div class="sb-seg" id="sb-modes" role="group" aria-label="What clicking and dragging does">
+              <button type="button" data-mode="move" class="on">Move</button>
+              <button type="button" data-mode="rotate">Rotate</button>
+              <button type="button" data-mode="place" title="Click a set of lights, then click a point on the grid to stand it there.">Place on grid</button>
+            </div>
+            <label class="sb-opt" title="Moves land on the grid, and turns go in steps of 15 degrees."><input type="checkbox" id="sb-snap" checked> Snap</label>
+            <label class="sb-opt">Grid
+              <select id="sb-grid">
+                <option value="0.1">0.1</option>
+                <option value="0.25">0.25</option>
+                <option value="0.5" selected>0.5</option>
+                <option value="1">1</option>
+              </select>
+            </label>
+          </div>
+          <div class="sb-seg sb-views" id="sb-views" role="group" aria-label="Where to look from">
+            <button type="button" data-view="front">Front</button>
+            <button type="button" data-view="side">Side</button>
+            <button type="button" data-view="top">Top</button>
+            <button type="button" data-view="reset">Fit all</button>
+          </div>
+          <p class="sb-hint" id="sb-hint"></p>
+          <p class="sb-empty" id="sb-empty" hidden></p>
+        </div>
+        <aside class="sb-panel" aria-label="The lights in the room">
+          <h2>Lights</h2>
+          <div class="sb-list" id="sb-list"></div>
+          <p class="sb-help" id="sb-none">Click a set of lights, here or in the picture, to move or turn it.</p>
+          <div id="sb-fields" hidden>
+            <h2 id="sb-name"></h2>
+            <h3>Position</h3>
+            <div class="sb-three">
+              <label><span class="sb-x">X</span><input type="number" data-field="x" step="0.5" min="-50" max="50"></label>
+              <label><span class="sb-y">Y</span><input type="number" data-field="y" step="0.5" min="-50" max="50"></label>
+              <label><span class="sb-z">Z</span><input type="number" data-field="z" step="0.5" min="-50" max="50"></label>
+            </div>
+            <h3>Rotation, in degrees</h3>
+            <div class="sb-three">
+              <label><span class="sb-x">X</span><input type="number" data-field="rx" step="5" min="-360" max="360"></label>
+              <label><span class="sb-y">Y</span><input type="number" data-field="ry" step="5" min="-360" max="360"></label>
+              <label><span class="sb-z">Z</span><input type="number" data-field="rz" step="5" min="-360" max="360"></label>
+            </div>
+            <h3>Size</h3>
+            <div class="sb-three">
+              <label title="How big it is in the room, in grid units."><span>Size</span><input type="number" data-field="size" step="0.1" min="0.05" max="20"></label>
+              <label title="Stretches it upwards: a map does not say how tall the lights really are."><span>Height</span><input type="number" data-field="tall" step="0.1" min="0.2" max="6"></label>
+            </div>
+            <div class="sb-acts">
+              <button type="button" id="sb-floor" title="Stand it upright on the floor where it is.">Stand on the floor</button>
+              <button type="button" id="sb-reset" title="Back to where it stood before anyone moved it.">Reset</button>
+            </div>
+          </div>
+          <p class="sb-help">X is left and right, Y is up, Z is towards you. One grid unit is whatever you measure in: a metre, a yard, a pace.<br><br>Drag the empty floor to look around, scroll to zoom, and drag with the right button (or hold Shift) to slide the view. The arrow keys nudge the chosen lights.</p>
+        </aside>
       </div>
     </section>
 

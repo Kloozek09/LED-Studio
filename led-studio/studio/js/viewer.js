@@ -50,7 +50,7 @@ precision mediump float;
 uniform vec3 uColor;
 void main() { gl_FragColor = vec4(uColor, 1.0); }`;
 
-function compile(gl, vs, fs) {
+export function compile(gl, vs, fs) {
   const make = (type, src) => {
     const s = gl.createShader(type);
     gl.shaderSource(s, src);
@@ -67,11 +67,11 @@ function compile(gl, vs, fs) {
 }
 
 // Column-major 4x4 helpers.
-function perspective(fovy, aspect, near, far) {
+export function perspective(fovy, aspect, near, far) {
   const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
   return [f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0];
 }
-function lookAt(eye, target) {
+export function lookAt(eye, target) {
   let zx = eye[0] - target[0], zy = eye[1] - target[1], zz = eye[2] - target[2];
   let l = Math.hypot(zx, zy, zz); zx /= l; zy /= l; zz /= l;
   let xx = zz, xy = 0, xz = -zx; // up(0,1,0) x z
@@ -80,7 +80,7 @@ function lookAt(eye, target) {
   return [xx, yx, zx, 0, xy, yy, zy, 0, xz, yz, zz, 0,
     -(xx * eye[0] + xy * eye[1] + xz * eye[2]), -(yx * eye[0] + yy * eye[1] + yz * eye[2]), -(zx * eye[0] + zy * eye[1] + zz * eye[2]), 1];
 }
-function multiply(a, b) {
+export function multiply(a, b) {
   const o = new Array(16);
   for (let c = 0; c < 4; c++) {
     for (let r = 0; r < 4; r++) {

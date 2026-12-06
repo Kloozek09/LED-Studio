@@ -61,6 +61,7 @@ if NO_WINDOW:
     sys.stderr = sys.stderr or _nowhere
 SETTINGS = os.path.join(MAIN_DATA, "server-settings.json")    # the PIN and the devices that have entered it
 HUE_KEYS = os.path.join(MAIN_DATA, "hue-bridges.json")        # the keys Hue bridges have given this server
+BUILDER = os.path.join(MAIN_DATA, "scene-builder.json")       # where each scene stands in the Scene Builder
 CATEGORIES = os.path.join(MAIN_DATA, "categories.json")       # the categories effects are sorted into
 CATEGORY_DEFAULTS = os.path.join(HERE, "studio", "categories-default.json")   # what a new install starts with
 LOCK = threading.RLock()
@@ -204,6 +205,56 @@ def scene_list(current):
                     "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "online": not c.down}
                                 for c in controllers]})
     return {"scenes": out, "current": current}
+
+
+# ---------- the Scene Builder: where each scene's lights stand in the room ----------
+# Only a picture for LED Studio: nothing here is sent to the lights or changes how an effect plays.
+
+PLACE_LIMITS = {"x": (-50, 50), "y": (-50, 50), "z": (-50, 50), "rx": (-360, 360), "ry": (-360, 360), "rz": (-360, 360),
+                "size": (0.05, 20), "tall": (0.2, 6)}
+GRID_STEPS = (0.1, 0.25, 0.5, 1)
+
+
+def tidy_place(value):
+    """One scene's place (position, rotation in degrees, size), or None if it is not a full, sensible one."""
+    if not isinstance(value, dict):
+        return None
+    out = {}
+    for key, (low, high) in PLACE_LIMITS.items():
+        n = value.get(key)
+        if isinstance(n, bool) or not isinstance(n, (int, float)) or n != n or not low <= n <= high:
+            return None
+        out[key] = round(float(n), 4)
+    return out
+
+
+def builder():
+    saved = read_dict(BUILDER)
+    places = saved.get("objects") if isinstance(saved.get("objects"), dict) else {}
+    objects = {}
+    for s in SCENES:
+        place = tidy_place(places.get(s["id"]))
+        if place:
+            objects[s["id"]] = place
+    return {"objects": objects, "grid": saved.get("grid") if saved.get("grid") in GRID_STEPS else 0.5,
+            "snap": saved.get("snap") is not False}
+
+
+def save_builder(body):
+    """Keeps what the Scene Builder sent: the places of the scenes it names (the others stay as they were, so two
+    open pages do not undo each other's work). Says what is wrong with it, or nothing if it was kept."""
+    places = body.get("objects")
+    if not isinstance(places, dict) or body.get("grid") not in GRID_STEPS or not isinstance(body.get("snap"), bool):
+        return "Bad request."
+    with LOCK:
+        objects = builder()["objects"]
+        for sid, value in places.items():
+            place = tidy_place(value)
+            if place is None or not scene_named(sid):
+                return "Bad request."
+            objects[sid] = place
+        write_json(BUILDER, {"objects": objects, "grid": body["grid"], "snap": body["snap"]})
+    return None
 
 
 # ---------- sync: several scenes playing the same thing in step ----------
@@ -921,6 +972,17 @@ class Front(BaseHTTPRequestHandler):
             else:
                 save_categories(wanted)
                 self._send(200, categories())
+            return
+        if path == "/studio/api/builder":
+            if self.command == "GET":
+                self._send(200, builder())
+                return
+            body = self._json(200000) if self.command == "POST" and self._own_page() else None
+            problem = "Bad request." if body is None else save_builder(body)
+            if problem:
+                self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
+            else:
+                self._send(200, builder())
             return
         if path == "/studio/api/advanced":
             if self.command == "GET":
