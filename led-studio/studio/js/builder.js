@@ -2,6 +2,8 @@
 // picture matches what you see in person. It is only a picture: nothing here is sent to the lights.
 
 import { compile, perspective, lookAt, multiply } from './viewer.js';
+import { loadGlb } from './glb.js';
+import { MODELS } from './models.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -45,6 +47,25 @@ const LINE_FS = `
 precision mediump float;
 uniform vec3 uColor;
 void main() { gl_FragColor = vec4(uColor, 1.0); }`;
+
+// A solid shape (the 3D model of a light), shaded by which way each face looks.
+const MESH_VS = `
+attribute vec3 aPos;
+attribute vec3 aNor;
+uniform mat4 uMVP;
+uniform mat3 uTurn;
+varying vec3 vNor;
+void main() { gl_Position = uMVP * vec4(aPos, 1.0); vNor = uTurn * aNor; }`;
+
+const MESH_FS = `
+precision mediump float;
+varying vec3 vNor;
+uniform vec3 uColor;
+uniform float uLit;
+void main() {
+  float facing = max(dot(normalize(vNor), normalize(vec3(0.35, 0.8, 0.5))), 0.0);
+  gl_FragColor = vec4(uColor * mix(0.4 + 0.6 * facing, 1.0, uLit), 1.0);
+}`;
 
 const FOV = 0.7, DEG = Math.PI / 180;
 const AXIS_COLOR = ['#ff6b6b', '#5fd38d', '#6aa8ff'], AXIS_NAME = ['X', 'Y', 'Z'];
@@ -99,7 +120,7 @@ export function shapeOf(coords) {
       hi[a] = i ? Math.max(hi[a], p[a]) : p[a];
     }
   }
-  return { unit, n, lo, hi };
+  return { unit, n, lo, hi, norm: { cx, y0, cz, across } };
 }
 
 // Lights with no map of their own: a straight row.
@@ -117,8 +138,8 @@ function nearSegment(px, py, a, b) {
 
 // Where an object stands before anyone has moved it: in a row, left to right, on the floor.
 export function startPlace(o, index, count) {
-  const strings = o.strings;
-  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: strings ? 1.5 : 1, tall: strings && o.mapped ? 2.6 : 1 };
+  const strings = o.strings, known = o.model && MODELS[o.model];
+  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: known ? known.size : strings ? 1.5 : 1, tall: strings && o.mapped ? 2.6 : 1 };
 }
 
 export function createBuilder() {
@@ -126,7 +147,8 @@ export function createBuilder() {
     objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
     cam: { t: [0, 1, 0], yaw: 0.5, pitch: 0.32, dist: 9 }, mvp: null, floor: 6, loaded: false, visible: false, bound: false
   };
-  let gl = null, points = null, lines = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
+  let gl = null, points = null, lines = null, solids = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
+  const meshes = {};          // model name -> its parts as buffers, once loaded (or false if it could not be)
   let total = 0, raf = 0, saveTimer = 0, last = 0;
 
   const glCanvas = () => $('#sb-gl');
@@ -221,7 +243,7 @@ export function createBuilder() {
         pos[3 * at + 1] = m[3] * lx + m[4] * ly + m[5] * lz + p.y;
         pos[3 * at + 2] = m[6] * lx + m[7] * ly + m[8] * lz + p.z;
         col[3 * at] = shade[0]; col[3 * at + 1] = shade[1]; col[3 * at + 2] = shade[2];
-        big[at] = few;
+        big[at] = o.model ? 0.55 : few;          // on a model the sections sit close together: small dots
       }
     }
     B.pos = pos;
@@ -286,6 +308,8 @@ export function createBuilder() {
       gl.drawArrays(gl.LINES, gridParts.fine + gridParts.whole + 2, 2);
     }
 
+    drawModels();
+
     if (total) {
       gl.useProgram(points);
       gl.uniformMatrix4fv(gl.getUniformLocation(points, 'uMVP'), false, B.mvp);
@@ -298,6 +322,52 @@ export function createBuilder() {
       gl.disableVertexAttribArray(aCol); gl.disableVertexAttribArray(aSize);
     }
     drawOver(over, dpr);
+  }
+
+  // The 3D models of the lights that have one, each standing where its object stands. They are solid, so they are
+  // drawn with depth; the lights themselves are then drawn over them as glowing dots.
+  function drawModels() {
+    const having = B.objects.filter((o) => o.model && meshes[o.model]);
+    if (!having.length) { return; }
+    gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
+    gl.useProgram(solids);
+    const aPos = gl.getAttribLocation(solids, 'aPos'), aNor = gl.getAttribLocation(solids, 'aNor');
+    gl.enableVertexAttribArray(aPos); gl.enableVertexAttribArray(aNor);
+    for (const o of having) {
+      // model -> the object's map (divide by the model's height, depth turned round) -> the shape about 1 across
+      // that shapeOf() makes of the map -> sized, turned and stood in the room, exactly as the lights are.
+      const p = o.place, m = turnOf(p), k = o.shape.norm, h = MODELS[o.model].height, a = 1 / (h * k.across);
+      const s = [p.size * a, p.size * p.tall * a, p.size * a], b = [-k.cx / k.across * p.size, -k.y0 / k.across * p.size * p.tall, k.cz / k.across * p.size];
+      const model = [m[0] * s[0], m[3] * s[0], m[6] * s[0], 0, m[1] * s[1], m[4] * s[1], m[7] * s[1], 0, m[2] * s[2], m[5] * s[2], m[8] * s[2], 0,
+        m[0] * b[0] + m[1] * b[1] + m[2] * b[2] + p.x, m[3] * b[0] + m[4] * b[1] + m[5] * b[2] + p.y, m[6] * b[0] + m[7] * b[1] + m[8] * b[2] + p.z, 1];
+      gl.uniformMatrix4fv(gl.getUniformLocation(solids, 'uMVP'), false, multiply(B.mvp, model));
+      gl.uniformMatrix3fv(gl.getUniformLocation(solids, 'uTurn'), false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+      for (const part of meshes[o.model]) {
+        const on = o.id === B.selected, c = part.lit ? [0.34, 0.31, 0.27] : part.color.map((v) => v * (on ? 2.6 : 2.1) + 0.06);
+        gl.uniform3f(gl.getUniformLocation(solids, 'uColor'), c[0], c[1], c[2]);
+        gl.uniform1f(gl.getUniformLocation(solids, 'uLit'), part.lit ? 1 : 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, part.pos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.bindBuffer(gl.ARRAY_BUFFER, part.nor); gl.vertexAttribPointer(aNor, 3, gl.FLOAT, false, 0, 0);
+        gl.drawArrays(gl.TRIANGLES, 0, part.count);
+      }
+    }
+    gl.disableVertexAttribArray(aNor);
+    gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+  }
+
+  // Fetches a model the first time an object needs it.
+  function wantModel(name) {
+    if (!gl || meshes[name] !== undefined) { return; }
+    meshes[name] = null;
+    loadGlb(MODELS[name].file).then((parts) => {
+      meshes[name] = parts.map((part) => {
+        const pos = gl.createBuffer(), nor = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, part.positions, gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, nor); gl.bufferData(gl.ARRAY_BUFFER, part.normals, gl.STATIC_DRAW);
+        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit };
+      });
+      redraw();
+    }).catch(() => { meshes[name] = false; });
   }
 
   // How long the arrows and how wide the rings are: the same on screen however far the camera is.
@@ -762,6 +832,9 @@ export function createBuilder() {
       } catch (err) { /* shown as a row instead */ }
       const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
         strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds)) };
+      // One light of a kind there is a 3D model of: the model is drawn with it.
+      o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
+      if (o.model) { wantModel(o.model); }
       objects.push(o);
     }
     objects.forEach((o, i) => {
@@ -793,6 +866,7 @@ export function createBuilder() {
         if (!gl) { throw new Error('no WebGL'); }
         points = compile(gl, POINT_VS, POINT_FS);
         lines = compile(gl, LINE_VS, LINE_FS);
+        solids = compile(gl, MESH_VS, MESH_FS);
         posBuf = gl.createBuffer(); colBuf = gl.createBuffer(); sizeBuf = gl.createBuffer(); gridBuf = gl.createBuffer();
       } catch (err) {
         gl = null;
