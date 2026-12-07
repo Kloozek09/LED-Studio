@@ -2387,6 +2387,22 @@ GOVEE_KNOWN = {
 }
 
 
+def leds_per_section(c):
+    """How many LEDs each light of a device really is: 6 for a strip of 240 LEDs driven as 40 sections, 1 for a
+    string where every bulb is its own light. Only where the model info database has both numbers and they
+    divide evenly."""
+    make, model = model_of(c)
+    try:
+        leds, sections = int(catalog.fact(make, model, "leds") or 0), int(catalog.fact(make, model, "sections") or 0)
+    except (TypeError, ValueError):
+        return 1
+    if catalog.fact(make, model, "driven") != "sections" or leds <= 0 or sections <= 0 or leds % sections:
+        return 1
+    if (getattr(c, "frame", 0) or c.leds) != sections:  # set up with some other number of sections: nothing is known of those
+        return 1
+    return leds // sections
+
+
 def spacing_of(c):
     """How far apart a device's lights are, in centimetres: known for its kind, or as it was told; 0 if neither."""
     make, model = model_of(c)

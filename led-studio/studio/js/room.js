@@ -2,7 +2,7 @@
 // The Effect Wizard draws a whole-scene effect over this list in one go, and each scene is then given its own
 // part of the result.
 
-import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, stringGap, stringShape } from './builder.js';
+import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, stringGap, stringShape, perOf } from './builder.js';
 import { standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { multiply } from './viewer.js';
@@ -43,7 +43,16 @@ export async function loadRoom() {
     const known = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
     const gap = canBend(s, !!layout, known) ? stringGap(s, !!layout) : 0;         // a string that can be bent is drawn at its real length
     const bend = gap && saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
-    const shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
+    let shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
+    const per = gap ? perOf(s) : 1;
+    if (per > 1) {
+      // Drawn LED by LED in the Scene Builder (and bent there at any LED): each light here is the middle of its LEDs.
+      const fine = stringShape(count * per, gap / per, bend), unit = new Float32Array(count * 3);
+      for (let k = 0; k < count; k++) {
+        for (let j = 0; j < per; j++) { for (let a = 0; a < 3; a++) { unit[3 * k + a] += fine.unit[3 * (k * per + j) + a] / per; } }
+      }
+      shape = { unit, norm: fine.norm, n: count };
+    }
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
     const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires, layout ? layout.tall : 0) }, every.indexOf(s), every.length), m = turnOf(p);
     if (gap) { p.size = 1; p.tall = 1; }                             // a string drawn at its real length is neither scaled nor stretched

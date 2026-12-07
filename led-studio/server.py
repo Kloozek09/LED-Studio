@@ -210,7 +210,7 @@ def scene_list(current):
                     "controllers": [c.name for c in controllers], "setup": bool(controllers), "synced": in_sync(s),
                     "group": group_of(s), "with": [o["name"] for o in partners(s)],
                     "away": sum(1 for c in controllers if c.down),          # how many of its devices are not answering
-                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "online": not c.down}
+                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "per": s["engine"].leds_per_section(c), "online": not c.down}
                                 for c in controllers]})
     return {"scenes": out, "current": current}
 

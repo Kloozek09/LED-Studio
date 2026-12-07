@@ -147,6 +147,11 @@ export function bentShape(n, path) {
 // How far apart a scene's lights are, in metres, when it is a string that can be bent: what its device says (a
 // kind LED Studio knows, or what the Setup Wizard was told), or 8 cm for a string of the usual fairy lights that
 // has no map. 0 when it is not known yet, and then it has to be asked for.
+// How many LEDs each light of a set really is (a strip driven in sections of six LEDs: 6). A bendable string is
+// drawn LED by LED, so that it looks like the thing itself and can be bent at any LED, not only between sections;
+// every LED of a section shows that section's color.
+export const perOf = (scene) => { const d = (scene.devices || [])[0]; return d && d.per > 1 && (scene.devices || []).length === 1 ? Math.min(60, Math.round(d.per)) : 1; };
+
 export function stringGap(scene, mapped) {
   const devices = scene.devices || [], told = devices.length ? Number(devices[0].spacing) || 0 : 0;
   if (told > 0) { return told / 100; }
@@ -470,7 +475,7 @@ export function createBuilder(host) {
           anim = sliceOf(room, whole[id], o.id);
         }
         anim = anim || await drawScript(script, Float64Array.from(o.coords));
-        if (playing[o.id] && playing[o.id].id === id && anim.ledCount === o.shape.n) { playing[o.id] = { id, anim, started: performance.now() }; }
+        if (playing[o.id] && playing[o.id].id === id && anim.ledCount === (o.lights || o.shape.n)) { playing[o.id] = { id, anim, started: performance.now() }; }
       } catch (err) { /* this scene is shown plain */ }
     }
   }
@@ -486,9 +491,11 @@ export function createBuilder(host) {
       if (!p || !p.anim || o.first === undefined) { continue; }
       any = true;
       const a = p.anim, f = Math.floor((performance.now() - p.started) / 1000 * a.fps) % a.frameCount, from = f * a.ledCount * 4;
+      const per = o.per || 1;                              // every LED of a light shows that light's color
       for (let i = 0; i < a.ledCount; i++) {
-        const s = from + 4 * i, w = a.data[s + 3], at = 3 * (o.first + i);
-        col[at] = Math.max(16, Math.min(255, a.data[s] + w)); col[at + 1] = Math.max(16, Math.min(255, a.data[s + 1] + w)); col[at + 2] = Math.max(16, Math.min(255, a.data[s + 2] + w));
+        const s = from + 4 * i, w = a.data[s + 3];
+        const r = Math.max(16, Math.min(255, a.data[s] + w)), g = Math.max(16, Math.min(255, a.data[s + 1] + w)), b = Math.max(16, Math.min(255, a.data[s + 2] + w));
+        for (let k = 0; k < per; k++) { const at = 3 * (o.first + i * per + k); col[at] = r; col[at + 1] = g; col[at + 2] = b; }
       }
       o.live = col.subarray(3 * o.first, 3 * (o.first + a.ledCount));        // each section's color now, for the model's own parts
       for (const t of o.twins || []) { col[3 * t.at] = col[3 * t.of]; col[3 * t.at + 1] = col[3 * t.of + 1]; col[3 * t.at + 2] = col[3 * t.of + 2]; }
@@ -1137,7 +1144,8 @@ export function createBuilder(host) {
     for (const o of B.all) {
       const b = el('button', { type: 'button', className: 'sb-item' + (o.id === B.selected ? ' on' : '') + (o.out ? ' out' : ''), disabled: o.out },
         el('strong', { textContent: o.name }),
-        el('span', { textContent: o.shape.n.toLocaleString() + (o.shape.n === 1 ? ' light' : ' lights') + (o.mapped ? '' : ' · no map, shown as a row') }));
+        el('span', { textContent: o.per > 1 ? `${o.shape.n.toLocaleString()} LEDs · ${o.lights} sections of ${o.per}`
+          : o.shape.n.toLocaleString() + (o.shape.n === 1 ? ' light' : ' lights') + (o.mapped ? '' : ' · no map, shown as a row') }));
       if (o.away) { b.append(el('span', { className: 'dev-away', textContent: 'Not connected' })); }
       b.setAttribute('aria-pressed', o.id === B.selected);
       b.addEventListener('click', () => { const pick = o.id !== B.selected; select(pick ? o.id : null); if (pick) { focusOn(o); } });
@@ -1509,6 +1517,10 @@ export function createBuilder(host) {
       o.bendable = o.gap > 0;
       o.needsGap = canBend(s, o.mapped, o.model) && !o.bendable ? (s.devices || [])[0] || null : null;      // a string whose gap has still to be asked for
       o.straight = o.shape;
+      // A strip whose lights are several LEDs each is drawn LED by LED: `per` LEDs to a light, that much closer together.
+      o.lights = s.leds;
+      o.per = o.bendable ? perOf(s) : 1;
+      if (o.per > 1) { o.gap /= o.per; o.straight = stringShape(s.leds * o.per, o.gap, null); o.shape = o.straight; }
       objects.push(o);
     }
     objects.forEach((o, i) => {
