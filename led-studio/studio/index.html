@@ -194,6 +194,7 @@
               <button type="button" id="wz-play" title="Play / pause (Space)">Pause</button>
               <span id="wz-time">–</span>
               <label class="check" title="Turn the picture slowly by itself"><input type="checkbox" id="wz-rotate"> Auto-rotate</label>
+              <button type="button" class="glow-toggle">Remove soft glow</button>
               <label>Loop length <input id="wz-seconds" type="number" min="2" max="120" step="1"> s</label>
               <span class="gap"></span>
               <button type="button" id="wz-cat">Category</button>
@@ -246,6 +247,7 @@
             </div>
             <label class="sb-opt" title="Moves land on the grid, and turns go in steps of 15 degrees."><input type="checkbox" id="sb-snap" checked> Snap</label>
             <label class="sb-opt"><input type="checkbox" id="sb-names" checked> Device names</label>
+            <button type="button" class="glow-toggle sb-opt">Remove soft glow</button>
             <label class="sb-opt">Grid
               <select id="sb-grid">
                 <option value="0.1">0.1</option>
@@ -483,6 +485,7 @@
               <option value="2">2×</option>
             </select>
             <label class="check" title="Turn the picture slowly by itself"><input type="checkbox" data-opt="autoRotate"> Auto-rotate</label>
+            <button type="button" class="glow-toggle">Remove soft glow</button>
           </div>
         </main>
 

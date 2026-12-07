@@ -664,3 +664,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 @media (min-width: 1200px) { #work-bar:has(#work-back[hidden]) > #scene-bar { top: 28px; transform: translateX(-50%); } }
 @media (max-width: 1180px) { #work-bar:has(#work-back[hidden]) { padding: 24px 24px 16px 2px; } }
 .sb-hint[hidden] { display: none; }
+.glow-toggle { flex: none; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
+.glow-toggle.sb-opt { height: 38px; font-size: 12.5px; }
+.glow-toggle[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
