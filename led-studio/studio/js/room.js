@@ -44,7 +44,7 @@ export async function loadRoom() {
     const bend = gap && saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
     const shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
-    const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires) }, i, ready.length), m = turnOf(p);
+    const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires, layout ? layout.tall : 0) }, i, ready.length), m = turnOf(p);
     let cx = 0;
     for (let k = 0; k < count; k++) {
       const lx = shape.unit[3 * k] * p.size, ly = shape.unit[3 * k + 1] * p.size * p.tall, lz = shape.unit[3 * k + 2] * p.size;

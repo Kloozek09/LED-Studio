@@ -186,10 +186,11 @@ function nearSegment(px, py, a, b) {
 // How tall a scene's lights are drawn for their width, when LED Studio already knows: the Height chosen for that
 // scene on this device, or 1 for a map that is flat (lights on a wall or a mantelpiece are not stretched upwards
 // as a tree is). Nothing when it does not know.
-export function sceneTall(id, coords, strings) {
+export function sceneTall(id, coords, strings, kept) {
   let own;
   try { own = (JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {})[id]; } catch (err) { own = undefined; }
   if (typeof own === 'number' && own > 0) { return own; }
+  if (typeof kept === 'number' && kept > 0) { return kept; }             // a map made flat keeps the height it had
   let lo = Infinity, hi = -Infinity;
   for (let i = 2; i < coords.length; i += 3) { if (coords[i] < lo) { lo = coords[i]; } if (coords[i] > hi) { hi = coords[i]; } }
   if (!(hi - lo > 1e-4)) { return 1; }
@@ -1453,16 +1454,17 @@ export function createBuilder() {
     const ready = listed.scenes.filter((s) => s.setup);
     const objects = [];
     for (const s of ready) {
-      let coords = null, wires = null;
+      let coords = null, wires = null, tallKept = 0;
       try {
         const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } });
         const layout = res.ok ? await res.json() : null;
         wires = layout && layout.strings;
+        tallKept = layout && layout.tall;
         if (layout && Array.isArray(layout.coords) && layout.coords.length >= 3 && layout.coords.every((v) => typeof v === 'number' && Number.isFinite(v))) { coords = layout.coords; }
       } catch (err) { /* shown as a row instead */ }
       const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
         strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds), coords ? sceneDeep(coords, wires) : 1), coords: coords || rowOf(s.leds) };
-      o.tall = sceneTall(s.id, o.coords, wires);
+      o.tall = sceneTall(s.id, o.coords, wires, tallKept);
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }

@@ -37,9 +37,12 @@ const isFlat = (coords) => {
   return !(hi - lo > 1e-4);
 };
 function savedHeights() { try { return JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {}; } catch (err) { return {}; } }
-function heightFor(sceneId, coords, strings) {
+// `kept` is the height a map was drawn at before it was flattened (layout.tall): flattening takes the depth out of
+// a map, never its height, so a tree made flat stays as tall as it was.
+function heightFor(sceneId, coords, strings, kept) {
   const own = savedHeights()[sceneId];
   if (typeof own === 'number' && own > 0) { return own; }
+  if (typeof kept === 'number' && kept > 0) { return kept; }
   if (isFlat(coords)) { return 1; }
   const worked = proportions(coords, strings);            // from the even spacing of the lights themselves (shape.js)
   if (worked) { return worked.tall; }
@@ -57,7 +60,7 @@ function applyShape() {
   state.flat = isFlat(state.coords);
   editor.flatShown = null;                                  // the editor's picture follows the saved map again
   viewer.opts.zScale = depthFor(state.coords, state.layout && state.layout.strings);
-  viewer.setOption('yScale', heightFor(state.sceneId, state.coords, state.layout && state.layout.strings));
+  viewer.setOption('yScale', heightFor(state.sceneId, state.coords, state.layout && state.layout.strings, state.layout && state.layout.tall));
   const tick = (key, on) => { viewer.setOption(key, on); const box = document.querySelector(`[data-opt="${key}"]`); if (box) { box.checked = on; } };
   if (state.flat) { tick('hideFar', false); tick('autoRotate', false); }
   const height = document.querySelector('[data-opt="yScale"]');
@@ -616,7 +619,7 @@ async function showMap(scene, box) {
   const view = new TreeViewer(canvas);
   view.setLayout(coords, L.strings);
   view.opts.zScale = depthFor(coords, L.strings);
-  view.setOption('yScale', heightFor(scene.id, coords, L.strings));
+  view.setOption('yScale', heightFor(scene.id, coords, L.strings, L.tall));
   view.setOption('hideFar', false);
   view.setOption('autoRotate', !flat);
   view.resetCamera();
@@ -1391,13 +1394,13 @@ function shapeEditor(flat, edited) {
   const box = document.querySelector('[data-opt="autoRotate"]');
   if (flat) {
     editor.spun = editor.turning !== null ? editor.turning : viewer.opts.autoRotate;
-    viewer.opts.yScale = heightFor(state.sceneId, edited, state.layout.strings);
+    viewer.opts.yScale = heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall);      // only the depth goes: the height stays
     viewer.opts.zScale = 1;
     viewer.opts.autoRotate = false;
     viewer.resetCamera();
     viewer.yaw = 0; viewer.pitch = 0.03;
   } else {
-    viewer.opts.yScale = heightFor(state.sceneId, edited, state.layout.strings);
+    viewer.opts.yScale = heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall);
     viewer.opts.zScale = depthFor(edited, state.layout.strings);
     viewer.resetCamera();
     viewer.yaw = 0; viewer.pitch = 0.03;
@@ -1463,7 +1466,9 @@ async function saveEdited() {
   if (!editorChanged()) { return; }
   const coords = editedCoords().map((v) => +v.toFixed(5));
   try {
-    const reply = await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords })));
+    // A map made flat keeps, with it, the height it was drawn at: flat lights are otherwise drawn as they come.
+    const extra = editor.flatten && !isFlat(state.layout.coords) ? { tall: +heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall).toFixed(2) } : {};
+    const reply = await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords }, extra)));
     editor.moved.clear(); editor.flatten = editor.strays = false;
     run(true);
     setStatus(`Saved. The map it replaced is kept in ${reply.backup}.`);
@@ -2027,7 +2032,7 @@ function treeFollow() {
 // A small moving picture of an effect: a few hundred LEDs seen from the front. Used for the cards on the
 // My effects page, the Effect Wizard's starting points and the mobile view.
 function previewOf(a, coords, sceneId) {
-  const c = coords || state.coords, n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c, c === state.coords && state.layout ? state.layout.strings : null);
+  const c = coords || state.coords, n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c, c === state.coords && state.layout ? state.layout.strings : null, c === state.coords && state.layout ? state.layout.tall : undefined);
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); }
   // Leave out the few LEDs mapped far outside the tree, then thin the rest to about 600.
@@ -2036,7 +2041,7 @@ function previewOf(a, coords, sceneId) {
   const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
   const stepFrame = Math.max(1, Math.ceil(a.frameCount / 120)), frames = Math.ceil(a.frameCount / stepFrame);
   const xy = [];
-  if (flat || tall < 1.6) {
+  if (tall < 1.6) {
     // Flat lights, and lights that are not tall as a tree is, keep their proportions: a unit up is worth as much on the card as a unit across (times the
     // scene's Height), and the picture is shrunk if that makes it too tall for the card.
     const rise = 0.503 * tall, high = (maxY - minY) * rise, fit = high > 1 ? 1 / high : 1;
