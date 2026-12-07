@@ -13,7 +13,7 @@ varying vec3 vCol;
 varying float vFace;
 void main() {
   vec4 p = uMVP * vec4(aPos, 1.0);
-  gl_Position = p;
+  gl_Position = aScale > 0.0 ? p : vec4(2.0, 2.0, 2.0, 1.0);      // no size: no dot (its model shows its color)
   gl_PointSize = clamp(uSize * aScale / p.w, 2.0, 256.0);
   vCol = aCol;
   vec2 out2 = aPos.xz - uTrunk;

@@ -256,7 +256,11 @@ class Connection:
                         size = int.from_bytes(body[at + 9:at + 12], "big")
                         part = body[at + 12:at + 12 + size]
                         at += 12 + size
+                        if total > 16384 or offset + size > total or len(part) != size or number > 16:
+                            raise DTLSError("The other end sent something that makes no sense.")
                         buf = pieces.setdefault(number, [what, total, bytearray(total), set()])
+                        if buf[1] != total:
+                            raise DTLSError("The other end sent something that makes no sense.")
                         buf[2][offset:offset + size] = part
                         buf[3].update(range(offset, offset + size))
                         if len(buf[3]) >= total:

@@ -17,7 +17,8 @@
   "confidence": "owner, official, retailer or community",
   "note": "anything else worth knowing",
   "zones": "how many separate colors it shows at once along its length; LED Studio reads the real number from the bridge at setup",
-  "lights": "how many lamps or globes it has, where each is one light"
+  "lights": "how many lamps or globes it has, where each is one light",
+  "length_varies": "true where one family code covers more than one length (an extension, a longer model): the distance between its lights is then asked for, not worked out from one length"
  },
  "models": [
   {
@@ -929,8 +930,9 @@
    "length_m": 2,
    "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWFL200STW-WUK_Datasheet.pdf",
    "confidence": "official",
-   "note": "2 m (the TWFL200; a 3 m one exists). The maker's sheet gives no number of lights; a shop gives 192. The distance is worked out from the number the device itself gives.",
-   "leds": 192
+   "note": "2 m (the TWFL200; a 3 m one exists). The maker's sheet gives no number of lights; a shop gives 192. So the distance between its lights is asked for.",
+   "leds": 192,
+   "length_varies": true
   },
   {
    "make": "twinkly",
@@ -954,7 +956,8 @@
    "length_m": 1.5,
    "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWL100STW-BUK_Datasheet.pdf",
    "confidence": "official",
-   "note": "1.5 m lit, 3 m with one extension. How many lights it has is not agreed between sources (90 or 100), so the distance is worked out from the number the device itself gives."
+   "note": "1.5 m lit, 3 m with one extension, and how many lights it has is not agreed between sources (90 or 100). So the distance between its lights is asked for.",
+   "length_varies": true
   },
   {
    "make": "twinkly",

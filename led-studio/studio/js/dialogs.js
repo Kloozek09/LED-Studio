@@ -34,7 +34,13 @@ function show(text, build) {
     const onKey = (e) => {
       if (keys.busy) { return; }                    // it is saving, perhaps with a question of its own on screen
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); keys.no(); }
-      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); keys.yes(); }
+      else if (e.key === 'Enter') {
+        e.stopPropagation();
+        const at = document.activeElement;                  // on a button, Enter presses that button, as it does anywhere
+        if (at && at.tagName === 'BUTTON' && root.contains(at)) { return; }
+        e.preventDefault();
+        keys.yes();
+      }
       else if (e.key !== 'Tab') { e.stopPropagation(); }                    // the page's own shortcuts wait their turn
     };
     document.addEventListener('keydown', onKey, true);

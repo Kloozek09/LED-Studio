@@ -825,7 +825,7 @@
     $('editor').hidden = false;
     document.body.style.overflow = 'hidden';
     edStatus('Loading…');
-    ed.settings = null; ed.sig = ''; ed.anim = null;
+    ed.settings = null; ed.sig = ''; ed.anim = null; ed.design = null;
     try {
       if (!ed.layout) {
         const L = await (await fetch('layout.json')).json();
@@ -835,12 +835,13 @@
       if (!res.ok) { throw new Error('missing'); }
       const design = await res.json();
       if (mine !== ed.run) { return; }
-      ed.design = design;
       if (/^var composition = \{.*"room":true/m.test(design.script || '')) {
+        ed.design = null;                                     // nothing here can draw it again: Reset and Save stay out of it
         // Made for several sets of lights at once: drawn again here, for this set alone, it would no longer fit the others.
         edStatus('This effect covers your whole scene, so it is changed in LED Studio (Effect Wizard), not here.');
         return;
       }
+      ed.design = design;
       generate(ed.design.settings);
     } catch (err) { if (mine === ed.run) { edStatus('This design cannot be edited here.', true); } }
   }

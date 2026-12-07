@@ -12,14 +12,19 @@ away from switches and the app. When it stops the bridge leaves them showing the
 a Stream notes how every light was set before it starts and puts that back when it closes (found on a real
 bridge, 5 Dec 2026: without this, two kitchen bulbs stayed amber).
 """
+import http.client
 import json
 import os
 import socket
-import ssl
 import struct
 import time
 import urllib.error
 import urllib.request
+
+try:
+    import ssl
+except ImportError:                                 # a Python built without it: everything but Hue still works
+    ssl = None
 
 import dtls_psk
 
@@ -28,8 +33,19 @@ HTTP_PORT = int(os.environ.get("LED_STUDIO_HUE_HTTP", 80))
 HTTPS_PORT = int(os.environ.get("LED_STUDIO_HUE_HTTPS", 443))
 STREAM_PORT = int(os.environ.get("LED_STUDIO_HUE_STREAM", 2100))
 APP_NAME = "led_studio#server"                      # how this program is listed among the bridge's apps
-_UNCHECKED = ssl._create_unverified_context()      # a bridge's certificate is one of its own making
-_DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPSHandler(context=_UNCHECKED))
+_opener = None
+
+
+def _direct():
+    """Opens addresses on the home network straight, never through a proxy. A bridge's certificate is one of its
+    own making, so it is not checked."""
+    global _opener
+    if _opener is None:
+        handlers = [urllib.request.ProxyHandler({})]
+        if ssl is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
+        _opener = urllib.request.build_opener(*handlers)
+    return _opener
 
 
 class HueError(Exception):
@@ -41,9 +57,9 @@ class HueError(Exception):
 def bridge_info(ip, timeout=4):
     """What the bridge at an address says about itself, or None if there is no bridge there."""
     try:
-        with _DIRECT.open("http://%s:%d/api/0/config" % (ip, HTTP_PORT), timeout=timeout) as r:
+        with _direct().open("http://%s:%d/api/0/config" % (ip, HTTP_PORT), timeout=timeout) as r:
             d = json.loads(r.read().decode())
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
     if not isinstance(d, dict) or not d.get("bridgeid"):
         return None
@@ -88,9 +104,9 @@ def pair(ip, timeout=6):
     ask = json.dumps({"devicetype": APP_NAME, "generateclientkey": True}).encode()
     req = urllib.request.Request("http://%s:%d/api" % (ip, HTTP_PORT), data=ask, method="POST", headers={"Content-Type": "application/json"})
     try:
-        with _DIRECT.open(req, timeout=timeout) as r:
+        with _direct().open(req, timeout=timeout) as r:
             reply = json.loads(r.read().decode())
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, http.client.HTTPException) as e:
         raise HueError("The bridge is not answering (%s)." % e.__class__.__name__)
     first = reply[0] if isinstance(reply, list) and reply and isinstance(reply[0], dict) else {}
     got = first.get("success") or {}
@@ -108,27 +124,34 @@ class Bridge:
         self.ip, self.key, self.client_key, self.timeout = ip, key, client_key, timeout
 
     def _ask(self, method, path, body=None, headers=False):
+        if ssl is None:
+            raise HueError("This computer's Python cannot make secure connections, which a Hue bridge needs.")
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request("https://%s:%d%s" % (self.ip, HTTPS_PORT, path), data=data, method=method,
                                      headers={"hue-application-key": self.key, "Content-Type": "application/json"})
         try:
-            with _DIRECT.open(req, timeout=self.timeout) as r:
+            with _direct().open(req, timeout=self.timeout) as r:
                 raw = r.read()
                 if headers:
-                    return dict(r.headers)
+                    return {str(k).lower(): v for k, v in r.headers.items()}
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
                 raise HueError("The bridge no longer lets this program in. Set these lights up again.")
             raise HueError("The bridge refused that (%s)." % e.code)
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, http.client.HTTPException) as e:
             raise HueError("The bridge is not answering (%s)." % e.__class__.__name__)
         try:
             reply = json.loads(raw.decode() or "{}")
         except ValueError:
             raise HueError("The bridge's answer made no sense.")
-        if reply.get("errors"):
-            raise HueError("The bridge said: %s" % str(reply["errors"][0].get("description", "no"))[:120])
-        return reply.get("data", [])
+        if not isinstance(reply, dict):
+            raise HueError("The bridge's answer made no sense.")
+        errors = reply.get("errors")
+        if errors:
+            first = errors[0] if isinstance(errors, list) and isinstance(errors[0], dict) else {}
+            raise HueError("The bridge said: %s" % str(first.get("description", "no"))[:120])
+        data = reply.get("data", [])
+        return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
     def get(self, kind):
         """Everything of one kind on the bridge, such as "light" or "entertainment_configuration"."""
@@ -169,7 +192,10 @@ class Bridge:
 
     def application_id(self):
         """The name this program goes by when it opens a stream."""
-        return self._ask("GET", "/auth/v1", headers=True).get("hue-application-id") or self.key
+        name = self._ask("GET", "/auth/v1", headers=True).get("hue-application-id")
+        if not name:
+            raise HueError("The bridge did not say what it calls this program, so a stream cannot be opened.")
+        return str(name)
 
     def light_states(self, area_id):
         """How each light in an area is set right now, so that it can be put back: {light id: its settings}."""
@@ -205,6 +231,27 @@ class Bridge:
         self._ask("PUT", "/clip/v2/resource/entertainment_configuration/" + area_id, {"action": "stop"})
 
 
+def release(bridge, area_id, before, app_id=None):
+    """Ends whatever stream this program has to an area and puts its lights back as `before` has them. Returns
+    the lights that could not be put back. If another program is streaming to the area, neither its stream nor
+    the lights are touched: they are that program's now."""
+    try:
+        active, who = bridge.area_status(area_id)
+    except HueError:
+        active, who = False, None
+    if active and who is not None:
+        if app_id is None:
+            try:
+                app_id = bridge.application_id()
+            except HueError:
+                app_id = None
+        if who != app_id:
+            return []
+    bridge.stop(area_id)
+    time.sleep(0.3)                                 # the bridge needs a moment before the lights take orders again
+    return bridge.put_back(before)
+
+
 def state_of(light):
     """The part of a light's settings that streaming changes: on or off, brightness and color."""
     state = {"on": {"on": bool(light.get("on", {}).get("on"))}}
@@ -237,6 +284,9 @@ class Stream:
         self.bridge, self.area_id, self.sequence, self.link = bridge, area_id, 0, None
         self.app_id = bridge.application_id()
         identity = self.app_id.encode("ascii")
+        active, who = bridge.area_status(area_id)
+        if active and who not in (None, self.app_id):
+            raise HueError("Something else is streaming to these lights (a TV or music sync, perhaps). Stop it there first.")
         self.before = before if before is not None else bridge.light_states(area_id)
         bridge.start(area_id)
         try:
@@ -262,16 +312,10 @@ class Stream:
         If another program has since started streaming to the area, it is left alone: the lights are that
         program's now, and neither its stream nor the lights are touched."""
         if self.link is not None:
-            self.link.close()
+            try:
+                self.link.close()
+            except Exception:                       # a link that has already gone: there is nothing left to close
+                pass
             self.link = None
-        try:
-            active, who = self.bridge.area_status(self.area_id)
-        except HueError:
-            active, who = False, None
-        if active and who not in (None, self.app_id):
-            self.before = {}
-            return []
-        self.bridge.stop(self.area_id)
-        time.sleep(0.3)                             # the bridge needs a moment before the lights take orders again
         before, self.before = self.before, {}
-        return self.bridge.put_back(before)
+        return release(self.bridge, self.area_id, before, self.app_id)

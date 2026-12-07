@@ -56,7 +56,10 @@ def _listen():
             return
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            # The port is taken for this program alone: shared, some of the lights' answers would go to the other
+            # program and be lost here, with nothing to say why.
+            if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             sock.bind(("", ANSWER_PORT))
         except OSError:
             sock.close()
@@ -70,6 +73,11 @@ def _listen():
                 pass
         _listener = sock
         _send = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        if mine:                                    # the search leaves by the home network, whatever else this machine is on
+            try:
+                _send.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(mine))
+            except OSError:
+                pass
         threading.Thread(target=_receive, daemon=True).start()
 
 
@@ -83,7 +91,7 @@ def _receive():
         try:
             msg = json.loads(data.decode("utf-8", "replace")).get("msg", {})
             command, body = msg.get("cmd"), msg.get("data") or {}
-        except (ValueError, AttributeError):
+        except Exception:                           # whatever arrived, it must never stop the listening
             continue
         if not isinstance(body, dict):
             continue

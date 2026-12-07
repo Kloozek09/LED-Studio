@@ -48,7 +48,7 @@ var Compose = (function () {
     { id: 'window', name: 'Window frame', lay: 'flat', lights: 220, about: 'Lights round the edge of a window or a door.' },
     { id: 'wall', name: 'Wall, curtain or net', lay: 'flat', lights: 400, about: 'Lights spread over a flat area.' },
     { id: 'line', name: 'Garland or roofline', lay: 'line', lights: 160, about: 'One long run of lights.' },
-    { id: 'ring', name: 'Wreath or ring', lay: 'ring', lights: 150, about: 'Lights going round a centre.' },
+    { id: 'ring', name: 'Wreath or ring', lay: 'ring', lights: 150, about: 'Lights going round a center.' },
     { id: 'star', name: 'Star', lay: 'ring', lights: 120, about: 'A star outline: patterns go round it and out from its middle.' }
   ];
   var SHAPE_BY_ID = Object.create(null);         // no inherited names: "constructor" is not a shape
@@ -186,7 +186,7 @@ var Compose = (function () {
   var C = function (key, label, def) { return { key: key, label: label, def: def }; };
   function mix(o, a, b, m, cover) { o[0] = a[0] + (b[0] - a[0]) * m; o[1] = a[1] + (b[1] - a[1]) * m; o[2] = a[2] + (b[2] - a[2]) * m; o[3] = cover; }
   function coord(c, which, i) { return which === 1 ? c.U[i] : which === 2 ? c.R[i] : which === 3 ? c.S[i] : c.V[i]; }
-  var WAYS = ['Bottom to top', 'Across or round', 'Centre outwards', 'Along the string'];
+  var WAYS = ['Bottom to top', 'Across or round', 'Center outwards', 'Along the string'];
 
   var TYPES = [
     { id: 'solid', name: 'Solid color', about: 'One color over everything.', group: 'Color',
@@ -331,7 +331,7 @@ var Compose = (function () {
       } },
 
     { id: 'fire', name: 'Fire', about: 'Flames flickering upwards, hottest at the bottom.', group: 'Nature',
-      colors: [C('a', 'Hot centre', '#ffe9a0'), C('b', 'Flame', '#ff4a00')],
+      colors: [C('a', 'Hot center', '#ffe9a0'), C('b', 'Flame', '#ff4a00')],
       params: [S('height', 'Flame height', 1, 10, 6), S('speed', 'Flicker', 1, 10, 5)],
       prep: function (c, x) {
         var r = lcg(300 + x.k * 19), a = new Float32Array(c.n), b = new Float32Array(c.n);

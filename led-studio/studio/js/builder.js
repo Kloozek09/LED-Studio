@@ -28,7 +28,7 @@ uniform float uSize;
 varying vec3 vCol;
 void main() {
   vec4 p = uMVP * vec4(aPos, 1.0);
-  gl_Position = p;
+  gl_Position = aSize > 0.0 ? p : vec4(2.0, 2.0, 2.0, 1.0);       // no size: no dot (its model shows its color)
   gl_PointSize = clamp(uSize * aSize / p.w, 3.0, 96.0);
   vCol = aCol;
 }`;
@@ -213,7 +213,18 @@ export function startPlace(o, index, count) {
   return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: known ? known.size : strings ? 1.5 : 1, tall: o.tall !== undefined ? Math.max(0.2, Math.min(6, o.tall)) : strings && o.mapped ? 2.6 : 1 };
 }
 
-export function createBuilder() {
+// Loading a kept scene replaces the arrangement in use. If that arrangement has changes that are not kept under any
+// name, they would be lost for good: so it is asked first. True if the scene may be loaded.
+export async function okToLoad(name) {
+  let built = null;
+  try { built = await (await fetch('api/builder')).json(); } catch (err) { return true; }      // the load itself will say what is wrong
+  if (!built || !built.unsaved) { return true; }
+  return ask(`Load "${name}"? The arrangement in the Scene Builder has changes that are not saved as a scene. They will be replaced.`, { yes: 'Load' });
+}
+
+// host: what LED Studio's page lends it. confirmDelete(what) asks before a delete (and for the Preset Protection
+// PIN when that is on); withPin(answer) makes the header that carries the PIN.
+export function createBuilder(host) {
   const B = {
     kept: [], current: '', all: [], objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
     cam: { t: [0, 1, 0], yaw: 0.5, pitch: 0.32, dist: 9 }, mvp: null, floor: 6, loaded: false, visible: false, bound: false
@@ -440,9 +451,10 @@ export function createBuilder() {
   async function watchPlaying() {
     if (!B.visible) { return; }
     let room;
+    const whole = {};                                       // an effect for the whole scene, drawn once for every set playing it
     for (const o of B.objects.slice()) {
       try {
-        const s = await (await fetch('/api/state', { headers: { 'X-Scene': o.id } })).json();
+        const s = await (await fetch('../api/state', { headers: { 'X-Scene': o.id } })).json();
         const id = s.on && s.current ? s.current : null;
         if (!id) { delete playing[o.id]; continue; }
         if (playing[o.id] && playing[o.id].id === id) { continue; }
@@ -454,7 +466,8 @@ export function createBuilder() {
         let anim = null;
         if (/^var composition = \{.*"room":true/m.test(script)) {
           room = room || await loadRoom();
-          anim = sliceOf(room, await drawScript(script, room.coords, partsFor(room), room.capacity), o.id);
+          whole[id] = whole[id] || await drawScript(script, room.coords, partsFor(room), room.capacity);
+          anim = sliceOf(room, whole[id], o.id);
         }
         anim = anim || await drawScript(script, Float64Array.from(o.coords));
         if (playing[o.id] && playing[o.id].id === id && anim.ledCount === o.shape.n) { playing[o.id] = { id, anim, started: performance.now() }; }
@@ -469,7 +482,7 @@ export function createBuilder() {
     const col = B.col.slice();
     for (const o of B.objects) {
       const p = playing[o.id];
-      o.glow = null; o.live = null;
+      o.live = null;
       if (!p || !p.anim || o.first === undefined) { continue; }
       any = true;
       const a = p.anim, f = Math.floor((performance.now() - p.started) / 1000 * a.fps) % a.frameCount, from = f * a.ledCount * 4;
@@ -479,8 +492,6 @@ export function createBuilder() {
       }
       o.live = col.subarray(3 * o.first, 3 * (o.first + a.ledCount));        // each section's color now, for the model's own parts
       for (const t of o.twins || []) { col[3 * t.at] = col[3 * t.of]; col[3 * t.at + 1] = col[3 * t.of + 1]; col[3 * t.at + 2] = col[3 * t.of + 2]; }
-      const first = 3 * o.first;                           // a model's large lights take the color of its first section
-      o.glow = [0.1 + col[first] / 255 * 0.9, 0.1 + col[first + 1] / 255 * 0.9, 0.1 + col[first + 2] / 255 * 0.9];
     }
     if (any || B.wasPlaying) {
       gl.bindBuffer(gl.ARRAY_BUFFER, colBuf);
@@ -749,10 +760,24 @@ export function createBuilder() {
 
   // ---------- bending ----------
 
+  // The server keeps a path of at most MOST_POINTS points, none further than REACH from the middle of the string's
+  // own space (tidy_bend in server.py). A bend that would not fit is not made, and the string stays as it was.
+  const REACH = 500, MOST_POINTS = 16;
   function setBend(o, path) {
-    o.bend = path && path.length > 1 ? path.map((q) => q.map((v) => +Number(v).toFixed(4))) : null;
-    if (o.bend) { o.bend = fitPath(o.bend, o.straight.n, o.gap).map((q) => q.map((v) => +v.toFixed(4))); }
+    let bend = path && path.length > 1 ? path.map((q) => q.map((v) => +Number(v).toFixed(4))) : null;
+    if (bend) { bend = fitPath(bend, o.straight.n, o.gap).map((q) => q.map((v) => +v.toFixed(4))); }
+    if (bend && bend.length > MOST_POINTS) { say(`A string can have ${MOST_POINTS - 2} bends at most.`, true); return false; }
+    if (bend && bend.some((q) => q.some((v) => !(Math.abs(v) <= REACH)))) { say('That bend would take the string too far out.', true); return false; }
+    o.bend = bend;
     o.shape = o.bendable ? stringShape(o.straight.n, o.gap, o.bend) : o.straight;
+    return true;
+  }
+  // A few words under the buttons, gone again after a moment.
+  function say(text, bad) {
+    const note = $('#sb-note');
+    note.textContent = text;
+    note.classList.toggle('bad', !!bad);
+    setTimeout(() => { if (note.textContent === text) { note.textContent = ''; note.classList.remove('bad'); } }, 3500);
   }
   const pathOf = (o) => o.bend || straightPath(o.straight.n, o.gap);
   // A point in the room, in the string's own space: worldOf() undone.
@@ -803,7 +828,11 @@ export function createBuilder() {
       const ul = Math.hypot(u[0], u[1], u[2]), vl = Math.hypot(v[0], v[1], v[2]);
       if (ul < 1e-6 || vl < 1e-6 || (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (ul * vl) > 0.99996) { out.splice(i, 1); }      // under half a degree
     }
-    return out.length > 2 ? out : null;
+    if (out.length > 2) { return out; }
+    // One straight stretch is still a bend if the string no longer lies as an unbent one does: it was turned as a
+    // whole, about its first light.
+    const d = [out[1][0] - out[0][0], out[1][1] - out[0][1], out[1][2] - out[0][2]], len = Math.hypot(d[0], d[1], d[2]);
+    return len > 1e-6 && d[0] / len < 0.99996 ? out : null;
   }
   // Which light a point of the path sits at.
   function lightOfPoint(o, path, i) {
@@ -834,7 +863,7 @@ export function createBuilder() {
     for (let a = 0; a < 3; a++) {
       for (const sign of [1, -1]) {
         const tip = project(hand.at.map((v, i) => v + (i === a ? l * sign : 0)));
-        if (tip) { out.push({ a, sign, p: [centre[0] + ARROWS_OFF[0], centre[1] + ARROWS_OFF[1]], q: [tip[0] + ARROWS_OFF[0], tip[1] + ARROWS_OFF[1]], from: centre }); }
+        if (tip) { out.push({ a, sign, p: [centre[0] + ARROWS_OFF[0], centre[1] + ARROWS_OFF[1]], q: [tip[0] + ARROWS_OFF[0], tip[1] + ARROWS_OFF[1]] }); }
       }
     }
     return out;
@@ -857,7 +886,7 @@ export function createBuilder() {
     const dir = [tip[0] - pivot[0], tip[1] - pivot[1], tip[2] - pivot[2]], dl = Math.hypot(dir[0], dir[1], dir[2]);
     if (!(dl > 1e-9) || !(len > 1e-9)) { return path; }
     const by = [0, 1, 2].map((a) => pivot[a] + dir[a] / dl * len - next[a]);
-    return path.map((q, k) => (k > j ? q.map((v, a) => clamp(v + by[a], -30, 30)) : q.slice()));
+    return path.map((q, k) => (k > j ? q.map((v, a) => v + by[a]) : q.slice()));
   }
 
   // What is under the mouse in Bend. A light that is right under it comes first, then an arrow, then whatever of
@@ -895,10 +924,10 @@ export function createBuilder() {
     if (askingGap || B.mode !== 'bend' || !o || !o.needsGap) { return; }
     askingGap = true;
     try {
-      const said = await askText(`Distance between lights on "${o.name}", in centimetres:`, '', { max: 6, yes: 'Save' });
+      const said = await askText(`Distance between lights on "${o.name}", in centimeters:`, '', { max: 6, yes: 'Save' });
       const cm = Number(String(said || '').replace(',', '.'));
       if (said === null) { return; }
-      if (!(cm >= 0.2 && cm <= 200)) { await tell('Give the distance in centimetres, from the middle of one light to the middle of the next: a number from 0.2 to 200.'); return; }
+      if (!(cm >= 0.2 && cm <= 200)) { await tell('Give the distance in centimeters, from the middle of one light to the middle of the next: a number from 0.2 to 200.'); return; }
       const res = await fetch('api/device/spacing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': o.id }, body: JSON.stringify({ ip: o.needsGap.ip, spacing: cm }) });
       if (!res.ok) { await tell('That could not be saved. ' + (await res.text())); return; }
       B.all = [];
@@ -940,8 +969,19 @@ export function createBuilder() {
       p.tall = tidy(clamp(p.tall, LIMITS.tall[0], LIMITS.tall[1]));
     }
     refresh(); showFields(); redraw();
+    saveSoon();
+  }
+
+  // Changes are saved half a second after the last of them, one save at a time. flush() saves at once whatever is
+  // still waiting (the page is being left, or the scene is about to be kept) and says whether everything is saved.
+  let saving = Promise.resolve(true), saveFailed = false;
+  function saveSoon() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(save, 500);
+    saveTimer = setTimeout(() => { saveTimer = 0; saving = saving.then(save); }, 500);
+  }
+  function flush() {
+    if (saveTimer || saveFailed) { clearTimeout(saveTimer); saveTimer = 0; saving = saving.then(save); }      // (a save that failed is tried again)
+    return saving;
   }
 
   async function save() {
@@ -950,16 +990,20 @@ export function createBuilder() {
     const sending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.place) !== o.kept).map((o) => [o.id, Object.assign({}, o.place)]));
     const bending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.bend || null) !== o.keptBend).map((o) => [o.id, o.bend || null]));
     try {
-      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
         body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap, bends: bending }) });
       if (!res.ok) { throw new Error(await res.text()); }
       for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } if (o.id in bending) { o.keptBend = JSON.stringify(bending[o.id]); } }
-      note.textContent = '';
+      if (note.classList.contains('bad')) { note.textContent = ''; }
       if (Object.keys(sending).length || Object.keys(bending).length) { B.moved = true; }
       note.classList.remove('bad');
+      saveFailed = false;
+      return true;
     } catch (err) {
       note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
       note.classList.add('bad');
+      saveFailed = true;
+      return false;
     }
   }
 
@@ -1009,7 +1053,7 @@ export function createBuilder() {
 
   function popUnder(button, key, label) {
     const old = document.querySelector('.wz-pop');
-    if (old) { old.remove(); if (old.dataset.k === key) { return null; } }
+    if (old) { if (old.shut) { old.shut(); } else { old.remove(); } if (old.dataset.k === key) { return null; } }
     const pop = el('div', { className: 'wz-pop sb-pop' });
     pop.dataset.k = key;
     pop.setAttribute('role', 'dialog');
@@ -1028,12 +1072,11 @@ export function createBuilder() {
     return pop;
   }
 
-  async function sceneAction(body, done) {
+  async function sceneAction(body, done, headers) {
     const note = $('#sb-note');
     try {
-      clearTimeout(saveTimer);
-      if (body.keep) { await save(); }                      // what is on screen is what gets kept
-      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!await flush()) { return false; }                 // what is on screen is what gets kept; it could not be saved, and says so
+      const res = await fetch('api/builder', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}), body: JSON.stringify(body) });
       if (!res.ok) { throw new Error(await res.text()); }
       if (body.load) { B.all = []; B.undo = []; $('#sb-undo').disabled = true; B.moved = true; }      // the places on screen are dropped for the loaded ones
       await load();
@@ -1074,13 +1117,14 @@ export function createBuilder() {
     if (!B.kept.length) { pop.append(el('p', { className: 'empty-note', textContent: 'No saved scenes yet.' })); }
     for (const text of B.kept) {
       const open = el('button', { type: 'button', className: 'sb-pop-open' + (text === B.current ? ' on' : ''), textContent: text });
-      open.addEventListener('click', async () => { pop.shut(); await sceneAction({ load: text }, `Loaded "${text}"`); });
+      open.addEventListener('click', async () => { pop.shut(); await flush(); if (await okToLoad(text)) { await sceneAction({ load: text }, `Loaded "${text}"`); } });
       const bin = el('button', { type: 'button', className: 'sb-pop-bin', title: 'Delete this saved scene', textContent: '\u00d7' });
       bin.setAttribute('aria-label', 'Delete the saved scene ' + text);
       bin.addEventListener('click', async () => {
-        if (!await ask(`Delete the saved scene "${text}"? The lights stay where they are now.`)) { return; }
         pop.shut();
-        await sceneAction({ forget: text }, `Deleted "${text}"`);
+        const sure = await host.confirmDelete(`the saved scene "${text}"`, 'The lights stay where they are now.');
+        if (!sure) { return; }
+        await sceneAction({ forget: text }, `Deleted "${text}"`, host.withPin(sure));
       });
       pop.append(el('div', { className: 'sb-pop-row' }, open, bin));
     }
@@ -1259,7 +1303,7 @@ export function createBuilder() {
             const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1, to = [0, 1, 2].map((a) => pivot[a] + dir[a] / dl * len);
             if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
             const by = [0, 1, 2].map((a) => to[a] - d.path[d.i][a]);
-            for (let k = first ? 0 : d.i; k < (first ? 1 : d.path.length); k++) { d.path[k] = d.path[k].map((val, a) => clamp(val + by[a], -30, 30)); }
+            for (let k = first ? 0 : d.i; k < (first ? 1 : d.path.length); k++) { d.path[k] = d.path[k].map((val, a) => val + by[a]); }
             setBend(o, onlyBends(d.path));
             changed();
           }
@@ -1336,7 +1380,7 @@ export function createBuilder() {
     }, { passive: false });
     c.addEventListener('dblclick', (e) => {
       const [mx, my] = at(e), hit = bendAt(mx, my), o = chosen();
-      if (hit && hit.add === undefined && o && o.bend && o.bend.length > 2 && hit.i > 0 && hit.i < o.bend.length - 1) {
+      if (hit && hit.kind === 'bend' && o && o.bend && o.bend.length > 2 && hit.i > 0 && hit.i < o.bend.length - 1) {
         remember();                                   // a double-click on a corner takes it out
         const path = o.bend.map((q) => q.slice()), a = path[hit.i - 1], b = path[hit.i], c = path[hit.i + 1];
         const l1 = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1, l2 = Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
@@ -1357,11 +1401,11 @@ export function createBuilder() {
     $('#sb-load').addEventListener('click', (e) => loadMenu(e.currentTarget));
     $('#sb-names').checked = namesOn();
     $('#sb-names').addEventListener('change', (e) => { try { localStorage.setItem('led-studio-builder-names', e.target.checked ? '1' : '0'); } catch (err) { /* private browsing */ } redraw(); });
-    $('#sb-snap').addEventListener('change', (e) => { B.snap = e.target.checked; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); });
+    $('#sb-snap').addEventListener('change', (e) => { B.snap = e.target.checked; saveSoon(); });
     $('#sb-grid').addEventListener('change', (e) => {
       B.grid = Number(e.target.value);
       drawFloor(); showFields(); redraw();
-      clearTimeout(saveTimer); saveTimer = setTimeout(save, 500);
+      saveSoon();
     });
     for (const input of document.querySelectorAll('#sb-fields [data-field]')) {
       input.addEventListener('focus', () => { input.dataset.kept = ''; });
@@ -1522,15 +1566,18 @@ export function createBuilder() {
     redraw();
   }
 
+  // Leaving the page: what was still waiting to be saved is saved now. The answer comes when it is.
   function hidden() {
     B.visible = false;
     clearInterval(playTimer);
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    return flush();
   }
+  window.addEventListener('pagehide', () => { flush(); });
 
   // True once after something has been moved: effects drawn for the whole scene then need drawing again.
   const takeMoved = () => { const was = !!B.moved; B.moved = false; return was; };
 
   // openScene: a saved scene chosen from the top of the page (the builder is on screen by then).
-  return { shown, hidden, takeMoved, sceneName: () => B.current, openScene: (name) => sceneAction({ load: name }, `Loaded "${name}"`) };
+  return { shown, hidden, takeMoved, sceneName: () => B.current, openScene: async (name) => { await flush(); return (await okToLoad(name)) ? sceneAction({ load: name }, `Loaded "${name}"`) : false; } };
 }

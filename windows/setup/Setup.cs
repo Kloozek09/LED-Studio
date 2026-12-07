@@ -44,7 +44,7 @@ class Options
 static class Core
 {
     public const string Name = "LED Studio";
-    public const string Version = "1.34";               // the same number as VERSION in led-studio/server.py
+    public const string Version = "1.35";               // the same number as VERSION in led-studio/server.py
     public const string InstalledExe = "LED Studio.exe";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LED Studio";
@@ -313,15 +313,24 @@ static class Core
                 double apart = (File.GetLastWriteTime(pidFile) - p.StartTime).TotalSeconds;
                 if (p.ProcessName.ToLowerInvariant().StartsWith("python") && apart > -5 && apart < 120)
                 {
-                    p.Kill();
-                    p.WaitForExit(5000);
+                    if (!AskToStop(dir, p, 12)) { p.Kill(); p.WaitForExit(5000); }
                     stopped = true;
                 }
             }
         }
         catch { }
         try { File.Delete(pidFile); } catch { }
+        try { File.Delete(Path.Combine(dir, "server.stop")); } catch { }
         return stopped;
+    }
+
+    // Asks the server to stop by itself, so that it can hand the lights back first: it looks twice a second for a
+    // file named server.stop in its folder. False if it has not gone within the time (an earlier version does not
+    // look for the file), and it is then ended the hard way.
+    public static bool AskToStop(string dir, Process p, int seconds)
+    {
+        try { File.WriteAllText(Path.Combine(dir, "server.stop"), "stop"); } catch { return false; }
+        try { return p.WaitForExit(seconds * 1000); } catch { return false; }
     }
 
     public static string HomeAddress()
@@ -555,10 +564,12 @@ static class Core
 static class Keeper
 {
     static Process child;
+    static string folder;
     static volatile bool stopping;
 
     public static void Run(string dir)
     {
+        folder = dir;
         int quick = 0;
         while (!stopping)
         {
@@ -589,7 +600,8 @@ static class Keeper
     public static void Stop()
     {
         stopping = true;
-        try { if (child != null && !child.HasExited) { child.Kill(); } } catch { }
+        try { if (child != null && !child.HasExited) { if (folder == null || !Core.AskToStop(folder, child, 12)) { child.Kill(); } } } catch { }
+        try { if (folder != null) { File.Delete(Path.Combine(folder, "server.stop")); } } catch { }
     }
 }
 
@@ -603,7 +615,7 @@ class StudioService : ServiceBase
         keeper.IsBackground = true;
         keeper.Start();
     }
-    protected override void OnStop() { Keeper.Stop(); }
+    protected override void OnStop() { RequestAdditionalTime(20000); Keeper.Stop(); }      // the server hands the lights back before it goes
     protected override void OnShutdown() { Keeper.Stop(); }
 }
 

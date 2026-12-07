@@ -325,7 +325,7 @@ function goveeShape(w, problem) {
 async function goveeRead(w) {
   const g = w.govee, d = g.device;
   if (!(g.sections >= 1 && g.sections <= 255)) { goveeShape(w, 'The number of sections must be between 1 and 255.'); return; }
-  if (!d.known && !d.spacing && !d.gapKnown && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimetres: measure from the middle of one to the middle of the next.'); return; }
+  if (!d.known && !d.spacing && !d.gapKnown && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
   try {
@@ -579,9 +579,11 @@ function check(w, problem) {
   where.addEventListener('change', () => { w.into = where.value; showWhere(); });
   showWhere();
   // Lights on a flat thing: their map usually comes with depth they do not have. Ticked, they are saved flat.
+  // (Only for strings with a map of their own: a Hue area or a Govee light is laid out here already.)
+  if (!canFlatten(r)) { w.flat = false; }
   const flatBox = el('input', { type: 'checkbox', id: 'setup-flat', checked: !!w.flat });
   flatBox.addEventListener('change', () => { w.flat = flatBox.checked; });
-  const flatRow = (r.controllers || []).every((c) => !c.kind) ? el('label', { className: 'setup-check' }, flatBox,
+  const flatRow = canFlatten(r) ? el('label', { className: 'setup-check' }, flatBox,
     el('span', { textContent: ' These lights are on something flat (a wall, a window, a fence, a mantelpiece). Show them flat.' })) : null;
   const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
   const changing = w.status && w.status.configured;
@@ -625,13 +627,16 @@ function holders(controllers, count) {
   return `on ${count} controller${count === 1 ? '' : 's'}`;
 }
 
+const canFlatten = (r) => (r.controllers || []).every((c) => !c.kind);
+
 async function save(w) {
   const r = w.read;
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
   show(w, 4, 'Saving…', [], []);
   try {
-    if (w.flat) { r.layout = Object.assign({}, r.layout, { coords: r.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }); }
-    let body = { controllers: r.controllers, layout: r.layout, name: w.name };
+    // What was read is left as it is, so that a save that fails can be tried again with the box unticked.
+    const layout = w.flat && canFlatten(r) ? Object.assign({}, r.layout, { coords: r.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }) : r.layout;
+    let body = { controllers: r.controllers, layout, name: w.name };
     const target = w.into ? (w.scenes || []).find((sc) => sc.id === w.into) : null;
     if (target) {
       // Joining a scene: its lights as they are now (with any corrections made to their map), then the new ones.
@@ -642,12 +647,12 @@ async function save(w) {
       body = {
         name: target.name,
         controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3, kind: d.type })).concat(r.controllers),
-        layout: {
-          ledCount: shift + r.layout.ledCount,
-          devices: old.devices.map((d, i) => Object.assign({}, d, { ip: target.devices[i].ip })).concat(r.layout.devices.map((d) => Object.assign({}, d, { offset: d.offset + shift }))),
-          strings: old.strings.concat(r.layout.strings.map((st) => [st[0] + shift, st[1]])),
-          coords: old.coords.concat(r.layout.coords)
-        }
+        layout: Object.assign({
+          ledCount: shift + layout.ledCount,
+          devices: old.devices.map((d, i) => Object.assign({}, d, { ip: target.devices[i].ip })).concat(layout.devices.map((d) => Object.assign({}, d, { offset: d.offset + shift }))),
+          strings: old.strings.concat(layout.strings.map((st) => [st[0] + shift, st[1]])),
+          coords: old.coords.concat(layout.coords)
+        }, typeof old.tall === 'number' ? { tall: old.tall } : {})       // a map that was made flat keeps the height it had
       };
     }
     const saved = await ask('save', body);

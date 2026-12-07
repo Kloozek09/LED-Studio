@@ -24,7 +24,8 @@ export async function loadRoom() {
   const listed = await (await fetch('api/scenes')).json();
   const saved = await (await fetch('api/builder')).json();
   const left = Array.isArray(saved.out) ? saved.out : [];            // taken out of the scene in the Scene Builder
-  const ready = listed.scenes.filter((s) => s.setup && !left.includes(s.id));
+  const every = listed.scenes.filter((s) => s.setup);                // a set's usual place goes by its turn among them all, as in the Scene Builder
+  const ready = every.filter((s) => !left.includes(s.id));
   const parts = [], world = [];
   let first = 0;
   for (let i = 0; i < ready.length; i++) {
@@ -44,7 +45,8 @@ export async function loadRoom() {
     const bend = gap && saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
     const shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
-    const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires, layout ? layout.tall : 0) }, i, ready.length), m = turnOf(p);
+    const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires, layout ? layout.tall : 0) }, every.indexOf(s), every.length), m = turnOf(p);
+    if (gap) { p.size = 1; p.tall = 1; }                             // a string drawn at its real length is neither scaled nor stretched
     let cx = 0;
     for (let k = 0; k < count; k++) {
       const lx = shape.unit[3 * k] * p.size, ly = shape.unit[3 * k + 1] * p.size * p.tall, lz = shape.unit[3 * k + 2] * p.size;

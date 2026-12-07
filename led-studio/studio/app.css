@@ -305,7 +305,6 @@ dl.about dd { margin: 0; overflow-wrap: anywhere; }
 .setup-prev .setup-device { display: block; padding: 0 3px; }
 
 /* ---------- scenes and sync ---------- */
-#scene-pick { display: block; width: 100%; margin-top: 8px; padding: 5px 8px; font-size: 12px; }
 #scene-pick[hidden] { display: none; }
 .scene-list { display: grid; gap: 10px; max-width: 860px; }
 .scene-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 16px 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
@@ -403,10 +402,6 @@ button.danger:hover { background: var(--bad); filter: brightness(1.08); }
 .wz-stage { position: relative; min-width: 0; min-height: 0; background: var(--stage); }
 #wz-view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 #wz-view:active { cursor: grabbing; }
-#wz-show { position: absolute; left: 12px; top: 10px; z-index: 2; display: flex; gap: 2px; padding: 3px; background: rgba(17, 19, 22, .92); border: 1px solid var(--line); border-radius: 12px; }
-#wz-show button { height: 28px; padding: 0 12px; border-radius: 9px; background: none; color: var(--muted); font-size: 12px; }
-#wz-show button:hover { color: var(--text); }
-#wz-show button.on { background: var(--fill); color: var(--text); }
 #wz-tree-status { position: absolute; left: 14px; right: 14px; bottom: 12px; color: var(--muted); font-size: 12px; white-space: pre-wrap; pointer-events: none; }
 #wz-tree-status.good { color: var(--mint); }
 #wz-tree-status.error { color: var(--bad); }
@@ -527,9 +522,7 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 :root:not([data-theme="light"]) .sb-x { color: #ff6b6b; } :root:not([data-theme="light"]) .sb-y { color: #5fd38d; } :root:not([data-theme="light"]) .sb-z { color: #6aa8ff; }
 .sb-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 .sb-acts button { height: 34px; padding: 0 13px; border-radius: 10px; }
-.sb-help { margin-top: 18px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 @media (max-width: 900px) { .sb-wrap { grid-template-columns: minmax(0, 1fr) 240px; } .sb-hint { display: none; } }
-#wz-show[hidden] { display: none; }
 
 /* the bar along the top of the wizard's timeline: drag it to show more or fewer layers */
 #wz-grip { flex: none; height: 11px; margin-bottom: -4px; cursor: ns-resize; touch-action: none; position: relative; }
@@ -542,14 +535,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .setup-check input { margin-top: 2px; accent-color: var(--accent); }
 
 /* Flatten 3D map: the list of every scene's map */
-.dialog-card.flat-card { width: min(560px, 100%); max-height: 100%; overflow: auto; }
-.flat-list { display: grid; gap: 8px; margin-top: 16px; }
-.flat-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--panel-2); border-radius: 12px; }
-.flat-what { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.flat-what strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.flat-what span { color: var(--muted); font-size: 12px; }
-.flat-row button { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; }
-.flat-row button:disabled { opacity: .4; cursor: default; }
 
 /* 3D map editor: the three things that can be switched on and off */
 .ed-toggle { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--panel-2); border-radius: 12px; cursor: pointer; }

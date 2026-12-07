@@ -22,7 +22,9 @@ SCENE, set by server.py before this file runs:
   previews and settings), name() -> its name, scenes() -> every scene as [{id, name}], used_by(ip) -> the name of
   another scene already using that address (or None), alive (False once the scene has been removed),
   synced() -> True while this scene is playing in step with others, mirror(path, body) -> repeat an action on
-  the scenes in sync with this one, categories() -> {"categories": [names], "effects": {effect name: [names]}}.
+  the scenes in sync with this one, categories() -> {"categories": [names], "effects": {effect name: [names]}},
+  log(text) -> a line for the server's log, hue_keys(bridge address) -> the keys that bridge gave (or None) and
+  hue_keep(bridge address, keys) to keep them, scene_mark() -> a fingerprint of every scene's map and place.
 """
 import base64
 import catalog
@@ -312,6 +314,7 @@ class HueArea:
         self.lock = threading.Lock()
         self.down = False
         self.stream = None
+        self.broken = None                          # a stream that stopped working; its lights are still to be put back
         self.level = None                           # brightness, 0 to 1; read from this scene's memory when first needed
 
     def _bridge(self):
@@ -324,6 +327,66 @@ class HueArea:
         """Where the lights' own settings are kept while a stream runs, in case the server stops without putting them back."""
         return os.path.join(DATA, "hue-before-%s.json" % re.sub(r"[^A-Za-z0-9-]", "", self.area)[:40])
 
+    # What is kept there: {"lights": {light id: its settings}}. When some lights could not be put back at the end
+    # of a stream, only those stay in it, with "left": the moment they were left. They are put back at the end of
+    # the next stream, unless that is more than KEPT_FOR later: by then their owner will have set them some other
+    # way, and old settings must not come back from nowhere.
+    KEPT_FOR = 12 * 3600
+
+    def _read_kept(self):
+        """The lights' settings kept from an earlier stream that never put them back, or None."""
+        try:
+            with open(self._kept(), encoding="utf-8") as f:
+                kept = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(kept, dict):
+            return None
+        if "lights" not in kept:                    # as written by earlier versions: the settings alone
+            return kept
+        lights, left = kept.get("lights"), kept.get("left")
+        if not isinstance(lights, dict):
+            return None
+        if isinstance(left, (int, float)) and not 0 <= time.time() - left <= self.KEPT_FOR:
+            self._forget_kept()
+            return None
+        return lights
+
+    def _write_kept(self, lights, left=None):
+        kept = {"lights": lights}
+        if left is not None:
+            kept["left"] = left
+        try:
+            with open(self._kept() + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(kept, f)
+            swap_in(self._kept() + ".tmp", self._kept())
+        except OSError:
+            pass
+
+    def _forget_kept(self):
+        try:
+            os.remove(self._kept())
+        except OSError:
+            pass
+
+    def _put_back_done(self, before, failed):
+        """After the lights were put back: nothing more to remember, or only the ones that could not be."""
+        if failed:
+            note("%s: %d of its lights could not be put back as they were" % (self.name, len(failed)))
+            self._write_kept({k: v for k, v in before.items() if k in failed}, left=time.time())
+        else:
+            self._forget_kept()
+
+    @staticmethod
+    def _drop(stream):
+        """Closes what is left of a stream that no longer works, without a word to the bridge."""
+        try:
+            if stream is not None and stream.link is not None:
+                stream.link.close()
+                stream.link = None
+        except Exception:
+            pass
+
     def ready(self):
         return self.stream is not None
 
@@ -331,27 +394,25 @@ class HueArea:
         with self.lock:
             if self.stream is not None:
                 return
+            self._drop(self.broken)
+            self.broken = None
             noted_now = False
             try:
                 bridge = self._bridge()
-                try:
-                    with open(self._kept(), encoding="utf-8") as f:
-                        before = json.load(f)       # an earlier stream never put the lights back: these are still theirs
-                except (OSError, ValueError):
-                    before = bridge.light_states(self.area)
-                    with open(self._kept(), "w", encoding="utf-8") as f:
-                        json.dump(before, f)
+                kept = self._read_kept()            # an earlier stream never put these back: they are still theirs
+                before = bridge.light_states(self.area)
+                if kept:
+                    before.update({k: v for k, v in kept.items() if k in before})
+                else:
                     noted_now = True
+                self._write_kept(before)
                 self.stream = hue.Stream(bridge, self.area, before)
                 if self.down:
                     note("%s (%s) is answering again" % (self.name, self.bridge_ip))
                 self.down = False
             except hue.HueError as e:
                 if noted_now:                       # the stream never started, so there is nothing to put back
-                    try:
-                        os.remove(self._kept())
-                    except OSError:
-                        pass
+                    self._forget_kept()
                 if not self.down:
                     note("%s (%s) could not start: %s" % (self.name, self.bridge_ip, e))
                 self.down = True
@@ -368,7 +429,7 @@ class HueArea:
             stream.send([(ch, int(block[i * 3] * k), int(block[i * 3 + 1] * k), int(block[i * 3 + 2] * k)) for i, ch in enumerate(self.channels)])
         except Exception as e:                      # the connection has gone: health() opens it again
             note("%s (%s): the stream broke (%s)" % (self.name, self.bridge_ip, e.__class__.__name__))
-            self.stream = None
+            self.broken, self.stream = stream, None     # kept, so that its lights are still put back when the feed ends
             self.down = True
 
     def mode(self):
@@ -386,36 +447,50 @@ class HueArea:
         if mode != "rt":
             self.end_live()
 
+    def lost(self):
+        """True if the bridge has ended this stream by itself (it does when no frame reaches it for a while) and
+        nothing else is streaming to the area."""
+        stream = self.stream
+        if stream is None:
+            return False
+        try:
+            return not stream.bridge.area_status(self.area)[0]
+        except hue.HueError:
+            return False
+
+    def let_go(self):
+        """Drops a stream that no longer works, so that go_live() opens a new one. Its lights are still to be put back."""
+        with self.lock:
+            if self.stream is not None:
+                self.broken, self.stream = self.stream, None
+
     def end_live(self):
         """Ends the stream and puts every light back as it was before it started."""
         with self.lock:
-            stream, self.stream = self.stream, None
-            if stream is None:
-                return
+            stream, self.stream, broken, self.broken = self.stream, None, self.broken, None
+            stream = stream or broken
             try:
-                failed = stream.close()
-                if failed:
-                    note("%s: %d of its lights could not be put back as they were" % (self.name, len(failed)))
-                else:
-                    try:
-                        os.remove(self._kept())
-                    except OSError:
-                        pass
+                if stream is not None:
+                    before = dict(stream.before)
+                    self._put_back_done(before, stream.close())
+                    return
+                # No stream now, but one broke earlier and could not be opened again: its lights are still
+                # showing the last colors they were sent.
+                before = self._read_kept()
+                if before:
+                    self._put_back_done(before, hue.release(self._bridge(), self.area, before))
             except Exception as e:
                 note("%s: the stream did not close cleanly (%s: %s)" % (self.name, e.__class__.__name__, e))
 
     def put_back_after_a_crash(self):
         """If the server stopped while streaming, the lights are still showing the last colors: put them back."""
-        try:
-            with open(self._kept(), encoding="utf-8") as f:
-                before = json.load(f)
-        except (OSError, ValueError):
+        before = self._read_kept()
+        if not before:
             return
         try:
-            failed = self._bridge().put_back(before)
+            failed = hue.release(self._bridge(), self.area, before)
             note("%s: put its lights back as they were before the server last stopped%s" % (self.name, " (%d could not be)" % len(failed) if failed else ""))
-            if not failed:
-                os.remove(self._kept())
+            self._put_back_done(before, failed)
         except (ControllerError, hue.HueError, OSError) as e:
             note("%s: could not put its lights back yet (%s)" % (self.name, e))
 
@@ -433,7 +508,7 @@ class HueArea:
     def probe(self):
         if hue.bridge_info(self.bridge_ip) is None:
             raise ControllerError("%s is not answering" % self.name)
-        self.stream = None                          # whatever stream there was has long been dropped by the bridge
+        self.let_go()                               # whatever stream there was has long been dropped by the bridge
         self.down = False
 
     def check(self):
@@ -641,7 +716,7 @@ def tidy_spacing(value):
     """A distance between lights in centimetres, or None if it is not a sensible one."""
     try:
         cm = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return round(cm, 2) if SPACING_RANGE[0] <= cm <= SPACING_RANGE[1] else None
 
@@ -649,12 +724,13 @@ def tidy_spacing(value):
 def make_controller(entry):
     """The device a line of the controllers file describes."""
     if entry.get("kind") == "govee":
-        light = GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
-        light.spacing = tidy_spacing(entry.get("spacing")) or 0
-        return light
-    if is_hue(str(entry["ip"])):
-        return HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
-    return Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
+        device = GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
+    elif is_hue(str(entry["ip"])):
+        device = HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
+    else:
+        device = Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
+    device.spacing = tidy_spacing(entry.get("spacing")) or 0        # the distance between its lights, where it was told
+    return device
 
 
 
@@ -891,6 +967,11 @@ class Streamer:
         self.transition = recall().get("transition", "fade")
         if self.transition not in TRANSITIONS:
             self.transition = "fade"
+        # Lights are taken into the feed, and handed back from it, by one thread at a time: so a feed that is
+        # still handing its lights back can never undo what the next one has just started.
+        self.gate = threading.Lock()
+        self.ending = False         # the feed has stopped sending and is handing the lights back
+        self.playing = None         # what remote-state.json says about whether a design was left playing
 
     @staticmethod
     def load(uid):
@@ -910,7 +991,8 @@ class Streamer:
             at += size * frames
         if frames <= 0 or len(data) < at:
             raise ValueError("design does not match these lights")
-        return {"id": uid, "frames": frames, "fps": float(meta["fps"]), "data": data, "starts": starts}
+        fps = number(meta["fps"], 12.0, 1.0, 60.0)      # whatever the file says, frames go out at a rate lights can take
+        return {"id": uid, "frames": frames, "fps": fps if fps == fps else 12.0, "data": data, "starts": starts}
 
     @staticmethod
     def block(design, ci, pos):
@@ -929,6 +1011,17 @@ class Streamer:
     def alive(self):
         return self.thread is not None and self.thread.is_alive()
 
+    def feeding(self):
+        """True while frames are going out and are meant to go on: not once the feed has begun to end."""
+        return self.alive() and not self.stop_flag.is_set() and not self.ending
+
+    def _left_playing(self, on):
+        """Notes whether a design is playing, so that after a restart it is known whether to carry on. (A string's
+        controller can be asked what it was doing; a Hue bridge or a Govee light cannot.)"""
+        if self.playing != on:
+            self.playing = on
+            remember(playing=on)
+
     def play(self, uid, playlist=None, seconds=None):
         """Starts streaming a design, or fades to it if something is already streaming."""
         if not CONTROLLERS:
@@ -937,9 +1030,11 @@ class Streamer:
         if seconds:
             self.seconds = seconds
         self.error = None
-        if self.alive():
+        if self.feeding():
             self.request = uid
             self.current = uid
+            if uid not in (ENDS_ID, PREVIEW_ID):
+                self._left_playing(True)
             return []
         try:
             design = self.load(uid)
@@ -949,17 +1044,24 @@ class Streamer:
         self.started = threading.Event()
         self.request = None
         self.current = uid
+        self.ending = False
         note("Starting to play design %s" % uid)
         self.thread = threading.Thread(target=self._run, args=(design, self.stop_flag, self.started), daemon=True)
         self.thread.start()
+        if uid not in (ENDS_ID, PREVIEW_ID):
+            self._left_playing(True)
         self.started.wait(12)
         return [self.error] if self.error else []
 
-    def stop(self):
+    def stop(self, keep=False, wait=8):
+        """Ends the feed and hands the lights back. keep: the server itself is stopping, so what was playing is
+        still what to carry on with when it starts again."""
         thread = self.thread
         if thread and thread.is_alive():
             self.stop_flag.set()
-            thread.join(8)
+            thread.join(wait)
+        if not keep:
+            self._left_playing(False)
         self.thread = None
         self.current = None
         self.request = None
@@ -973,7 +1075,14 @@ class Streamer:
         try:
             def go_live(c):
                 c.go_live()
-            _, errors = on_all(go_live)
+
+            def renew(c):
+                try:
+                    c.go_live()
+                except ControllerError:
+                    pass
+            with self.gate:                             # an earlier feed may still be handing these lights back
+                _, errors = on_all(go_live)
             if len(errors) == len(CONTROLLERS):
                 raise ControllerError(errors[0])
             started.set()
@@ -1052,12 +1161,13 @@ class Streamer:
                         check = POOL.submit(lambda c=lead: c.live_mode())
                 if now - last_login > 3000:        # sessions last four hours; renew well before that
                     last_login = now
-                    on_all(go_live)
+                    for c in list(CONTROLLERS):     # in the background: a slow sign-in must not hold the frames up
+                        POOL.submit(renew, c)
                 due += 1.0 / fps
                 wait = due - time.monotonic()
                 if wait > 0:
                     stop_flag.wait(wait)
-                elif wait < -1:
+                elif wait < -0.25:                  # fell behind: carry on from now, not in a burst to catch up
                     due = time.monotonic()
         except Exception as e:
             self.error = str(e) if isinstance(e, ControllerError) else "Streaming stopped (%s)" % e.__class__.__name__
@@ -1065,14 +1175,25 @@ class Streamer:
         finally:
             started.set()
             sock.close()
-            for c in list(CONTROLLERS):             # lights that were borrowed for the feed go back to their owner
+            me = threading.current_thread()
+            if self.thread is me:
+                self.ending = True
+
+            def hand_back(c):
                 try:
                     c.end_live()
                 except Exception as e:
                     note("%s could not be handed back cleanly (%s: %s)" % (c.name, e.__class__.__name__, e))
-            if not stop_flag.is_set():
+            with self.gate:
+                # Lights that were borrowed for the feed go back to their owner, all at once so that one slow
+                # light does not keep the rest waiting. Not if another feed has started since: they are its now.
+                if self.thread is me or not self.alive():
+                    for waiting in [POOL.submit(hand_back, c) for c in list(CONTROLLERS)]:
+                        waiting.result()
+            if self.thread is me and not stop_flag.is_set():        # it ended by itself: the lights' owner took them back
                 self.current = None
                 self.playlist = None
+                self._left_playing(False)
 
 
 STREAMER = Streamer()
@@ -1327,6 +1448,9 @@ def clockwork():
             note("The clock that runs timers hit an error:" + chr(10) + traceback.format_exc())
 
 
+HEALTH_EVERY = number(os.environ.get("LED_STUDIO_HEALTH_EVERY"), 15, 1, 600)      # seconds between looks at the devices (shorter for tests)
+
+
 def health():
     """Runs in the background, so that one device going away never holds anything up.
 
@@ -1335,25 +1459,46 @@ def health():
     running. It also notices a set that was switched off and on again while a design was playing (it comes back
     showing its own thing) and brings it back into the feed."""
     turn = 0
+    again = {}                                      # device -> (not before this moment, the wait that led to it)
+
+    def join(c):
+        """Brings a device into the running feed. One that cannot be brought in is tried less and less often
+        (every half minute at first, every ten minutes in the end), so that nothing is pestered for ever."""
+        try:
+            with STREAMER.gate:
+                if STREAMER.feeding():
+                    c.go_live()
+            again.pop(c.ip, None)
+        except ControllerError:
+            wait = min(600, again.get(c.ip, (0, HEALTH_EVERY))[1] * 2)
+            again[c.ip] = (time.monotonic() + wait, wait)
+            raise
+
     while SCENE.get("alive", True):                 # noqa: F821
-        time.sleep(15)
+        time.sleep(HEALTH_EVERY)
         turn += 1
         try:
             for c in list(CONTROLLERS):
-                streaming = STREAMER.alive()
+                streaming = STREAMER.feeding()
+                if not streaming:
+                    again.clear()
                 try:
+                    if streaming and time.monotonic() < again.get(c.ip, (0, 0))[0]:
+                        continue                    # it could not be brought in a moment ago: not yet
                     if c.down:
                         c.probe()                                       # still away: this raises and we move on
                         if STREAMER.error and STREAMER.error.startswith(c.name + " "):
                             STREAMER.error = None                       # the complaint about it no longer holds
                         if streaming:
-                            c.go_live()
+                            join(c)
                     elif streaming and c is not CONTROLLERS[0]:
                         lead = CONTROLLERS[0]
                         if not lead.down and lead.mode() != "rt":
                             continue                # the lights are being run from their own app: the feed is about to step aside
+                        if c.kind == "hue" and c.ready() and c.lost():
+                            c.let_go()              # its bridge ended the stream by itself: open it again
                         if not c.ready() or c.mode() != "rt":
-                            c.go_live()
+                            join(c)
                     elif not streaming and turn % 2 == 1:
                         # Nothing is playing, so nothing else would notice a set that has been unplugged: ask it
                         # how it is, twice a minute. If it does not answer it is marked as away (and noted in the log).
@@ -2061,7 +2206,7 @@ def device_spacing(body):
     global CONFIG
     ip, cm = str(body.get("ip") or ""), tidy_spacing(body.get("spacing"))
     if cm is None:
-        raise StudioError("Give the distance between lights in centimetres, from %s to %s." % SPACING_RANGE)
+        raise StudioError("Give the distance between lights in centimeters, from %s to %s." % SPACING_RANGE)
     with ACTION:
         target = next((c for c in CONTROLLERS if c.ip == ip), None)
         if target is None:
@@ -2149,7 +2294,7 @@ def setup_govee_read(body):
     # own, such as the wall light, has no use for it).
     spacing = catalog.spacing_cm("govee", sku, n) or tidy_spacing(body.get("spacing")) or 0
     if not known and not spacing and not catalog.knows_spacing("govee", sku):
-        raise StudioError("Give the distance between its lights in centimetres, from %s to %s." % SPACING_RANGE)
+        raise StudioError("Give the distance between its lights in centimeters, from %s to %s." % SPACING_RANGE)
     return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}],
             "report": [{"name": name, "leds": n, "strands": 1, "source": "govee", "mapped3d": True}],
             "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": n, "offset": 0,
@@ -2165,6 +2310,8 @@ def setup_parts(body):
         controllers = []
         for c in wanted:
             item = {"name": str(c["name"])[:60] or c["ip"], "ip": c["ip"], "leds": int(c["leds"]), "bytes": int(c["bytes"])}
+            if not 1 <= item["leds"] <= 5000:
+                return None
             if is_hue(c["ip"]):                         # an entertainment area: its channel ids come along, or are kept
                 known = next((k for k in CONTROLLERS if k.ip == c["ip"] and k.kind == "hue"), None)
                 given = c.get("channels") if isinstance(c.get("channels"), list) else None
@@ -2178,9 +2325,10 @@ def setup_parts(body):
                     if not 1 <= item["leds"] <= govee.MOST:
                         return None
                     item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
-                    spacing = tidy_spacing(c.get("spacing")) or (getattr(known, "spacing", 0) if known is not None else 0)
-                    if spacing:
-                        item["spacing"] = spacing
+            known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
+            spacing = tidy_spacing(c.get("spacing")) or (getattr(known, "spacing", 0) if known is not None else 0)
+            if spacing:                                 # the distance between its lights, as it was told: kept
+                item["spacing"] = spacing
             controllers.append(item)
         total = sum(c["leds"] for c in controllers)
         ok = (1 <= len(controllers) <= 16 and len({c["ip"] for c in controllers}) == len(controllers)
@@ -2190,7 +2338,7 @@ def setup_parts(body):
               and len(layout["devices"]) == len(controllers)
               and all(d["ip"] == c["ip"] and int(d["leds"]) == c["leds"] for d, c in zip(layout["devices"], controllers))
               and all(len(s) == 2 and 0 <= int(s[0]) and int(s[1]) > 0 and int(s[0]) + int(s[1]) <= total for s in layout["strings"]))
-    except (KeyError, ValueError, TypeError):
+    except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
         ok = False
     return (controllers, layout, total) if ok else None
 
@@ -2207,6 +2355,9 @@ def setup_save(body):
                           "offset": int(d.get("offset", 0)), "profile": "RGBW" if str(d.get("profile")) == "RGBW" else "RGB",
                           "frameRate": float(d.get("frameRate") or 12), "movieCapacity": int(d.get("movieCapacity") or 0)} for d in layout["devices"]],
              "ledCount": total, "strings": [[int(s[0]), int(s[1])] for s in layout["strings"]], "coords": layout["coords"]}
+    tall = layout.get("tall")                               # a map that was made flat: the height it had (LED Studio's own note)
+    if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.2 <= tall <= 6:
+        clean["tall"] = round(float(tall), 3)
     with ACTION:
         STREAMER.stop()                                     # whatever was streaming was made for the old setup
         PREVIEW["design"] = None
@@ -2697,7 +2848,11 @@ def resume():
         return
     time.sleep(3)
     try:
-        if CONTROLLERS[0].mode() in ("rt", "movie"):
+        lead = CONTROLLERS[0]
+        # A string's controller says whether it is still showing something. A Hue bridge or a Govee light is its
+        # owner's again the moment the feed stops, so for those it is whether a design was left playing.
+        going = lead.mode() in ("rt", "movie") if lead.kind == "twinkly" else bool(recall().get("playing"))
+        if going:
             with ACTION:
                 if pl["on"]:
                     STREAMER.play(last if last in pl["ids"] else pl["ids"][0], pl["ids"], pl["seconds"])
@@ -2713,6 +2868,9 @@ RENAMED_EFFECTS = {"Colo" + "ur Tide": "Color Tide"}
 
 
 def tidy_renamed():
+    """Takes an effect that came under an old name over to its new one: the old file goes (if it is the stock
+    one), and what the mobile view had for it (the design, its settings, its place among the favorites, in the
+    playlist and on timers, and whether it was the one playing) carries on under the new name."""
     for was, now in RENAMED_EFFECTS.items():
         old, new = os.path.join(MY_EFFECTS, was + ".js"), os.path.join(MY_EFFECTS, now + ".js")
         if not os.path.isfile(new):
@@ -2724,20 +2882,79 @@ def tidy_renamed():
                 if not same:
                     continue                        # edited by its owner: it stays, under its old name
                 os.remove(old)
-            studio_remove_design(was)
+            move_design(was, now)
+        except (OSError, ValueError, TypeError, AttributeError):
+            pass
+
+
+def move_design(was, now):
+    """A design on the mobile view goes on under another name. Its id comes from its name, so its files are moved
+    to the new id and everything that points at the old id is pointed at the new one."""
+    old, new = design_id(was), design_id(now)
+    kinds = [(LIBRARY, ext) for ext in (".bin", ".json", ".js", ".settings")] + [(PREVIEWS, ".json")]
+    if not os.path.exists(os.path.join(LIBRARY, old + ".bin")):
+        return
+    if os.path.exists(os.path.join(LIBRARY, new + ".bin")):             # the new one is there already
+        studio_remove_design(was)
+    else:
+        for folder, ext in kinds:
+            if os.path.exists(os.path.join(folder, old + ext)):
+                os.replace(os.path.join(folder, old + ext), os.path.join(folder, new + ext))
+        try:
+            with open(os.path.join(LIBRARY, new + ".json"), encoding="utf-8") as f:
+                meta = json.load(f)
+            if isinstance(meta, dict) and meta.get("name") == was:
+                meta["name"] = now
+                with open(os.path.join(LIBRARY, new + ".json.tmp"), "w", encoding="utf-8") as f:
+                    json.dump(meta, f)
+                swap_in(os.path.join(LIBRARY, new + ".json.tmp"), os.path.join(LIBRARY, new + ".json"))
         except (OSError, ValueError):
             pass
+    memory, changes = recall(), {}
+
+    def renamed(value):
+        return new if value == old else value
+    for key in ("favorites", "hidden"):
+        if isinstance(memory.get(key), list) and old in memory[key]:
+            changes[key] = [renamed(v) for v in memory[key]]
+    if memory.get("library") == old:
+        changes["library"] = new
+    pl = memory.get("playlist")
+    if isinstance(pl, dict) and isinstance(pl.get("ids"), list) and old in pl["ids"]:
+        changes["playlist"] = dict(pl, ids=[renamed(v) for v in pl["ids"]])
+    timers = memory.get("schedule")
+    if isinstance(timers, list) and any(isinstance(e, dict) and e.get("what") == old for e in timers):
+        changes["schedule"] = [dict(e, what=new) if isinstance(e, dict) and e.get("what") == old else e for e in timers]
+    if changes:
+        remember(**changes)
 
 
 def start():
     """Called by server.py once this scene's engine is loaded."""
     tidy_renamed()
-    threading.Thread(target=resume, daemon=True).start()
+
+    def carry_on():
+        for c in list(CONTROLLERS):                 # lights left showing an effect when the server last stopped
+            if c.kind == "hue":
+                c.put_back_after_a_crash()
+        resume()
+    threading.Thread(target=carry_on, daemon=True).start()
     threading.Thread(target=clockwork, daemon=True).start()
     threading.Thread(target=health, daemon=True).start()
-    for c in CONTROLLERS:                           # lights left showing an effect when the server last stopped
-        if c.kind == "hue":
-            threading.Thread(target=c.put_back_after_a_crash, daemon=True).start()
+
+
+def shutdown():
+    """Called by server.py when the server itself is stopping: the feed ends and every light it had borrowed is
+    handed back (a Hue area is put back as it was, a Govee light that was off goes off again). What was playing
+    is still remembered, so that it carries on when the server starts again."""
+    SCENE["alive"] = False                          # noqa: F821
+    got = ACTION.acquire(timeout=3)
+    try:
+        if STREAMER.alive():
+            STREAMER.stop(keep=True, wait=12)
+    finally:
+        if got:
+            ACTION.release()
 
 
 def stop():

@@ -15,6 +15,7 @@
 
 import { TreeViewer } from './viewer.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
+import { okToLoad } from './builder.js';
 import { ask } from './dialogs.js';
 import { createSolids } from './solid.js';
 
@@ -98,7 +99,7 @@ export function createWizard(host) {
     anim: null, shownAnim: null, shownFrame: -1, t: 0, playing: true,
     viewer: null, rgb: null, viewKey: '', needCam: false, rotate: null,      // rotate: the Auto-rotate box once it has been clicked
 
-    worker: null, runId: 0, timer: 0, wantTree: false,
+    worker: null, runId: 0, timer: 0,
     room: null, live: null,                 // the whole scene, and the current scene's own part of what was drawn
     history: [], at: -1, histTimer: 0, timing: null,
     cards: [], startJob: 0, thumbClock: 0, bound: false
@@ -217,7 +218,6 @@ export function createWizard(host) {
       summary();
       if (a.real || wz.live) {
         host.treeFollow();
-        if (wz.wantTree) { wz.wantTree = false; host.treeStart(); }
       }
     };
     w.onerror = (e) => { clearTimeout(giveUp); if (id === wz.runId) { setStatus(e.message || 'The effect could not be drawn.', 'error'); } };
@@ -515,8 +515,6 @@ export function createWizard(host) {
   }
   const usable = () => host.mine().map((e) => e.name).filter((n) => !wz.entry || n !== wz.entry.name);
 
-  // A whole-scene effect: which sets of lights this layer goes on, and whether it is one picture across the room
-  // or each set gets its own copy.
   // A whole-scene effect: how a layer is laid over the sets it is on. (Which sets is chosen on the timeline,
   // with "Apply To" beside the layer's name.)
   function layoutSection(L) {
@@ -780,10 +778,12 @@ export function createWizard(host) {
   // the Scene Builder loads it, so it becomes the arrangement in use there too.
   async function loadScene(name) {
     if (name) {
+      if (!await okToLoad(name)) { return; }
       try {
         const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
         if (!res.ok) { throw new Error(await res.text()); }
       } catch (err) { setStatus('That scene could not be loaded: ' + (err.message || 'the server did not answer.'), 'error'); return; }
+      host.rearranged();                                  // effects made for the whole scene are drawn again for it
     }
     if (!wz.comp) { beginRoom(); return; }                // from the wizard's first page: a new effect on that scene
     const was = !!wz.comp.room;
@@ -853,9 +853,9 @@ export function createWizard(host) {
   // ---------- starting ----------
 
 
-  const beginRoom = () => begin({ name: '', shape: 'cone', seconds: 12, base: '#000000', layers: [], room: true }, null, [], 'mine');
+  const beginRoom = () => begin({ name: '', shape: 'cone', seconds: 12, base: '#000000', layers: [], room: true }, null, []);
 
-  function begin(comp, entry, cats, show) {
+  function begin(comp, entry, cats) {
     wz.comp = clone(comp);
     if (!Compose.SHAPES.some((s) => s.id === wz.comp.shape)) { wz.comp.shape = 'cone'; }
     wz.comp.seconds = Math.max(2, Math.min(120, Number(wz.comp.seconds) || 12));
@@ -1154,6 +1154,10 @@ export function createWizard(host) {
     $('#wz-start').addEventListener('drop', (e) => { e.preventDefault(); importEffect(e.dataTransfer.files[0]).catch(() => { const n = $('#wz-import-note'); n.textContent = 'That file could not be imported.'; n.className = 'bad'; }); });
     $('#wz-tree').addEventListener('click', () => {
       if (host.treeOn()) { host.treeStop(); return; }
+      if (wz.comp && wz.comp.room && wz.room && wz.anim && !wz.live) {
+        host.treeSay('These lights are not part of this scene, so there is nothing of it to show on them.');
+        return;
+      }
       host.treeStart();
     });
     document.addEventListener('keydown', (e) => {

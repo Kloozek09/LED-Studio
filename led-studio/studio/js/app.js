@@ -1,11 +1,17 @@
 import { TreeViewer } from './viewer.js';
 import { openSetup } from './setup.js';
 import { createWizard, compositionOf } from './wizard.js';
-import { createBuilder } from './builder.js';
+import { createBuilder, okToLoad } from './builder.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
 import { ask, tell, askText } from './dialogs.js';
 import { createSolids } from './solid.js';
+
+const VIEW_KEY = 'led-studio-view';       // the view options, remembered between visits
+try {
+  const old = 'twin' + 'kly-studio-view', was = localStorage.getItem(old);      // the name it was kept under before
+  if (was !== null) { if (localStorage.getItem(VIEW_KEY) === null) { localStorage.setItem(VIEW_KEY, was); } localStorage.removeItem(old); }
+} catch (err) { /* no storage: the options last for this visit */ }
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -47,7 +53,7 @@ function heightFor(sceneId, coords, strings, kept) {
   if (isFlat(coords)) { return 1; }
   const worked = proportions(coords, strings);            // from the even spacing of the lights themselves (shape.js)
   if (worked) { return worked.tall; }
-  try { const v = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}').yScale; return typeof v === 'number' ? v : 2.6; } catch (err) { return 2.6; }
+  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}').yScale; return typeof v === 'number' ? v : 2.6; } catch (err) { return 2.6; }
 }
 // How deep a scene is drawn for its width: a map makes everything as deep as it is wide, which lights along a wall
 // are not. 1 leaves the map's depth as it is.
@@ -92,7 +98,7 @@ let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
 // workspace (one effect or tool open).
 
 const ui = { page: 'effects' };
-const builder = createBuilder();
+const builder = createBuilder({ confirmDelete: (what, detail) => confirmDelete(what, detail), withPin: (answer) => withPin(answer) });
 
 // The name in the bar at the top: the set of lights being worked on, or on the Scene Builder page (which is about
 // all of them at once) the scene that is loaded there.
@@ -106,7 +112,7 @@ function showPillName() {
 // scenes kept in the Scene Builder, to open one there and see the whole of it.
 async function pillMenu(button) {
   const old = document.querySelector('.wz-pop');
-  if (old) { old.remove(); if (old.dataset.k === 'pill') { return; } }
+  if (old) { if (old.shut) { old.shut(); } else { old.remove(); } if (old.dataset.k === 'pill') { return; } }
   const pop = el('div', { className: 'wz-pop pill-pop' });
   pop.dataset.k = 'pill';
   pop.setAttribute('role', 'dialog');
@@ -114,25 +120,33 @@ async function pillMenu(button) {
   const away = (e) => { if (!pop.contains(e.target) && !button.contains(e.target)) { shut(); } };
   const onKey = (e) => { if (e.key === 'Escape') { shut(); } };
   const shut = () => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', onKey); };
+  pop.shut = shut;
   const list = el('div', { className: 'pill-list' });
   const tabs = el('div', { className: 'pill-tabs' });
-  let built = null;
+  let built = null, turn = 0;
   const row = (text, on, note, go) => {
     const b = el('button', { type: 'button', className: 'sb-pop-open' + (on ? ' on' : '') }, el('span', { textContent: text }), note ? el('small', { textContent: note }) : '');
     b.addEventListener('click', () => { shut(); go(); });
     list.append(b);
   };
   const fill = async (which) => {
+    const mine = ++turn;                                    // a slow answer must not fill a tab that has been left
     for (const b of tabs.children) { b.classList.toggle('on', b.dataset.tab === which); b.setAttribute('aria-selected', String(b.dataset.tab === which)); }
     list.textContent = '';
     if (which === 'devices') {
-      for (const s of scenes.list) { row(s.name, s.id === scenes.current && !onRoom(), awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } else if (onRoom()) { leaveRoom(); showPillName(); runTransitions(); } }); }
+      for (const s of scenes.list) { row(s.name, s.id === scenes.current && !onRoom(), awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } else if (onRoom()) { state.roomAgain = false; leaveRoom(); showPillName(); runTransitions(); } }); }
       return;
     }
     if (!built) { try { built = await (await fetch('api/builder')).json(); } catch (err) { built = { saved: [] }; } }
+    if (mine !== turn) { return; }
     const open = async (name) => {
-      if (ui.page === 'wizard') { await wizard.loadScene(name); return; }      // the effect being made is built on that scene
-      if (ui.page === 'work' && state.current && state.current.id === 'tool:transitions') { await roomTransitions(name); return; }
+      if (ui.page === 'wizard') { await wizard.loadScene(name); return; }      // the effect being made is built on that scene (it asks, and redraws)
+      if (ui.page === 'work' && state.current && state.current.id === 'tool:transitions') {
+        if (name && !await okToLoad(name)) { return; }
+        await roomTransitions(name);
+        if (name) { cardRoom = null; publishAll(); }        // the arrangement changed: effects for the whole scene are drawn again
+        return;
+      }
       if (ui.page !== 'builder') { showPage('builder'); }
       if (name) { await builder.openScene(name); }
     };
@@ -167,6 +181,10 @@ async function switchScene(id) {
       && !await ask('Open another scene? The changes you have not saved to this map will be dropped.', { save: saveMapNow })) {
     $('#scene-pick').value = scenes.current;
     return;
+  }
+  if (state.code !== state.original) {
+    if (!await ask('Open another set of lights? The changes to this effect have not been saved.', { yes: 'Open' })) { $('#scene-pick').value = scenes.current; return; }
+    state.original = state.code;                            // answered: the browser need not ask again as the page reloads
   }
   const back = { page: ui.page };
   if (ui.page === 'work' && state.current) { back[state.current.kind === 'tool' ? 'tool' : 'effect'] = state.current.kind === 'tool' ? state.current.id : state.current.name; }
@@ -211,6 +229,7 @@ function watchSceneBar() {
 }
 
 function showPage(page) {
+  if (page !== 'work' && state.room) { leaveRoom(); }       // the whole scene is only shown on Transitions (it comes back with it)
   ui.page = page;
   $('#page-effects').hidden = page !== 'effects';
   $('#page-wizard').hidden = page !== 'wizard';
@@ -219,7 +238,8 @@ function showPage(page) {
   $('#page-sync').hidden = page !== 'sync';
   $('#page-devices').hidden = page !== 'devices';
   $('#page-builder').hidden = page !== 'builder';
-  if (page === 'builder') { builder.shown(); } else { builder.hidden(); if (builder.takeMoved()) { publishAll(); } }
+  // Leaving the Scene Builder: once what was moved there is saved, effects made for the whole scene are drawn again.
+  if (page === 'builder') { builder.shown(); } else { builder.hidden().then(() => { if (builder.takeMoved()) { cardRoom = null; publishAll(); } }); }
   $('#page-advanced').hidden = page !== 'advanced';
   if (page === 'advanced') { $('#port-note').textContent = ''; loadPorts(); loadLogging(); }
   $('#page-protect').hidden = page !== 'protect';
@@ -306,8 +326,9 @@ async function fillThumbs() {
 const WHOLE = 'Whole scene';
 let cardRoom = null;
 async function inWholeCategory(name) {
-  if ((cats.effects[name] || []).includes(WHOLE)) { return; }
-  if (!cats.categories.includes(WHOLE)) { cats.categories.push(WHOLE); }
+  // Only while the category is there: it is made when such an effect is first saved (Effect Wizard), and someone
+  // who has since deleted it does not get it back from a card being drawn.
+  if ((cats.effects[name] || []).includes(WHOLE) || !cats.categories.includes(WHOLE)) { return; }
   cats.effects[name] = (cats.effects[name] || []).concat(WHOLE);
   await saveCats();
   if (ui.page === 'effects') { renderCatRow(); }
@@ -717,7 +738,7 @@ async function uploadDesign(name, a, layout, script, settings, sceneId) {
   let res = await fetch('api/remote/design?name=' + encodeURIComponent(name) + '&fps=' + a.fps, { method: 'POST', headers: to, body: a.data });
   if (!res.ok) { throw new Error(await res.text()); }
   const r = await res.json();
-  const p = previewOf(a, Float64Array.from(layout.coords), sceneId);
+  const p = previewOf(a, Float64Array.from(layout.coords), sceneId, layout);
   let bin = '';
   for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
   const sends = [['api/remote/preview?uid=' + encodeURIComponent(r.id), JSON.stringify({ v: 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) })]];
@@ -1140,8 +1161,12 @@ const TRANSITION_KINDS = [
   { id: 'spiral', name: 'Spiral', seconds: 3.6 }, { id: 'sparkle', name: 'Sparkle', seconds: 3 }
 ];
 const designCache = new Map();
+// An effect was saved or deleted: its drawings, for one set of lights or for a whole scene, are of no use now.
+function forgetDrawn(id) {
+  for (const key of Array.from(designCache.keys())) { if (key === id || key.startsWith(id + '\n')) { designCache.delete(key); } }
+}
 
-// One of your effects drawn with its own default settings: { fps, frameCount, data } with four bytes per light.
+// One of your effects as it plays on each set of lights in the picture (drawDesign, below), drawn once and kept.
 function renderDesign(entry, room) {
   const key = entry.id + (room ? '\n' + room.key : '');
   if (designCache.has(key)) { return designCache.get(key); }
@@ -1156,18 +1181,21 @@ function renderDesign(entry, room) {
 const onRoom = () => !!state.room && ui.page === 'work' && !!state.current && state.current.id === 'tool:transitions';
 let roomSolids = null;
 async function roomTransitions(name) {
+  const here = () => ui.page === 'work' && !!state.current && state.current.id === 'tool:transitions';     // still on Transitions?
   if (name) {
     try {
       const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
       if (!res.ok) { throw new Error(await res.text()); }
     } catch (err) { setStatus('That scene could not be loaded: ' + (err.message || 'the server did not answer.'), 'error'); return; }
   }
-  let room = null;
-  try { room = await loadRoom(); } catch (err) { room = null; }
+  let room = null, built = null;
+  try { room = await loadRoom(); built = await (await fetch('api/builder')).json(); } catch (err) { room = null; }
+  if (!here()) { return; }                                  // something else was opened while it loaded
   if (!room || !room.count) { setStatus('That scene could not be loaded.', 'error'); return; }
   if (!state.room) { state.roomBack = Object.assign({}, viewer.opts); }
   state.room = room;
-  state.roomName = name || 'Whole scene';
+  state.roomAgain = true;
+  state.roomName = name || (built && built.current) || 'Whole scene';
   state.anim = null;
   Object.assign(viewer.opts, { zScale: 1, yScale: 1, halo: 0.5, closest: 0.25, hideFar: false, autoRotate: false, showOff: true, showWire: false });
   viewer.setLayout(room.view, room.strings);
@@ -1182,10 +1210,18 @@ async function roomTransitions(name) {
   })));
   viewer.resetCamera();
   viewer.yaw = 0.3; viewer.pitch = 0.3; viewer.pan = [0, room.high / 2 - 0.5, 0];        // a room is seen from a little above
-  const box = document.querySelector('[data-opt="autoRotate"]');
-  if (box) { box.checked = false; }
+  showViewOptions();
   showPillName();
   runTransitions();
+}
+
+// The view options' controls show what the picture is set to now.
+function showViewOptions() {
+  for (const input of document.querySelectorAll('#view-options [data-opt], #transport [data-opt]')) {
+    const v = viewer.opts[input.dataset.opt];
+    if (v === undefined) { continue; }
+    if (input.type === 'checkbox') { input.checked = !!v; } else { input.value = v; }
+  }
 }
 
 // Back to the one set of lights LED Studio is on.
@@ -1197,8 +1233,7 @@ function leaveRoom() {
   rgb = new Uint8Array(state.layout.ledCount * 3);
   viewer.setLayout(state.coords, state.layout.strings);
   applyShape();
-  const box = document.querySelector('[data-opt="autoRotate"]');
-  if (box) { box.checked = !!viewer.opts.autoRotate; }
+  showViewOptions();
 }
 
 // One script drawn on one list of lights, with its own default settings.
@@ -1455,7 +1490,7 @@ async function saveLayout(path, body) {
 //   Move lights        drag any light to where it really is
 // Nothing is saved until "Save map". Saving goes through the server, which keeps the map as it was first read
 // and a dated copy of each one it replaces; "Go back to the original map" brings the first one back.
-const editor = { open: false, wasTurning: false, flatShown: null, spun: false, flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null, original: false };
+const editor = { open: false, wasTurning: false, flatShown: null, flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null };
 
 function editedCoords() {
   const c = state.layout.coords.slice();
@@ -1476,7 +1511,6 @@ function shapeEditor(flat, edited) {
   editor.flatShown = flat;
   const box = document.querySelector('[data-opt="autoRotate"]');
   if (flat) {
-    editor.spun = editor.turning !== null ? editor.turning : viewer.opts.autoRotate;
     viewer.opts.yScale = heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall);      // only the depth goes: the height stays
     viewer.opts.zScale = 1;
     viewer.opts.autoRotate = false;
@@ -1624,7 +1658,7 @@ function runStrays() {
   const strayBox = el('input', { type: 'checkbox', checked: editor.strays });
   const fillStrays = () => {
     const far = setting.defaultValue, can = editor.found.filter((s) => s.to).length;
-    strayHint.textContent = editor.found.length ? `${can} of ${editor.found.length} light${editor.found.length === 1 ? '' : 's'} out of place can be put back in line with ${can === 1 ? 'its' : 'their'} neighbours.` : `No light is more than ${far} cm from where its neighbours put it.`;
+    strayHint.textContent = editor.found.length ? `${can} of ${editor.found.length} light${editor.found.length === 1 ? '' : 's'} out of place can be put back in line with ${can === 1 ? 'its' : 'their'} neighbors.` : `No light is more than ${far} cm from where its neighbors put it.`;
     strayBox.disabled = !can;
     if (!can && editor.strays) { editor.strays = false; strayBox.checked = false; }
     strayList.textContent = '';
@@ -1633,7 +1667,7 @@ function runStrays() {
       const dev = L.devices.find((d) => s.led >= d.offset && s.led < d.offset + d.leds);
       const sw = el('i'); sw.style.background = s.to ? 'rgb(255,30,20)' : 'rgb(120,120,120)';
       const where = `${dev ? dev.name : 'LED'} light ${s.led - (dev ? dev.offset : 0) + 1}: about ${Math.round(s.out)} cm out`;
-      strayList.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: where + (s.to ? '' : ' · left alone, its neighbours do not agree') })));
+      strayList.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: where + (s.to ? '' : ' · left alone, its neighbors do not agree') })));
     }
   };
   strayBox.addEventListener('change', () => { editor.strays = strayBox.checked; paintEditor(); });
@@ -1798,7 +1832,7 @@ function runTool() {
   $('#tool-warn').hidden = state.current.id !== 'tool:strays' || !editor.strays;
   if (state.current.id === 'tool:map') { runMap(); return; }
   if (state.current.id === 'tool:strays') { runStrays(); return; }
-  if (state.current.id === 'tool:transitions') { runTransitions(); return; }
+  if (state.current.id === 'tool:transitions') { if (state.roomAgain && !state.room) { roomTransitions(''); } else { runTransitions(); } return; }
   $('#tool-title').textContent = 'Which color is which string';
   $('#tool-actions').textContent = '';
   $('#tool-note').textContent = 'Each controller sits in the middle of its string with one strand running each way. The colored ends are the far tips, furthest from the controller.';
@@ -2075,6 +2109,10 @@ async function sendPreview() {
 }
 
 async function startTreePreview() {
+  if (ui.page === 'work' && state.room && state.anim && !state.roomLive) {
+    setTreeStatus('These lights are not part of this scene, so there is nothing of it to show on them.', 'warn');
+    return;
+  }
   if (!treeAnim() || tree.busy) { return; }
   tree.previewing = true;
   treeButtons(true);
@@ -2115,8 +2153,9 @@ function treeFollow() {
 
 // A small moving picture of an effect: a few hundred LEDs seen from the front. Used for the cards on the
 // My effects page, the Effect Wizard's starting points and the mobile view.
-function previewOf(a, coords, sceneId) {
-  const c = coords || state.coords, n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c, c === state.coords && state.layout ? state.layout.strings : null, c === state.coords && state.layout ? state.layout.tall : undefined);
+function previewOf(a, coords, sceneId, layout) {
+  const c = coords || state.coords, own = layout || (c === state.coords ? state.layout : null);       // the map these lights came from, if known
+  const n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c, own ? own.strings : null, own ? own.tall : undefined);
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); }
   // Leave out the few LEDs mapped far outside the tree, then thin the rest to about 600.
@@ -2241,7 +2280,7 @@ async function save() {
   renderSettings(false);
   updateDirty();
   thumbs.delete(state.current.name);
-  designCache.delete(state.current.id);
+  forgetDrawn(state.current.id);
   if (before && before !== state.current.name && cats.effects[before] && !cats.effects[state.current.name]) {
     cats.effects[state.current.name] = cats.effects[before].slice();        // a copy starts in the same categories
     saveCats();
@@ -2262,7 +2301,7 @@ async function remove() {
   await loadMine();
   state.original = state.code;
   thumbs.delete(cur.name);
-  designCache.delete(cur.id);
+  forgetDrawn(cur.id);
   if (cats.effects[cur.name]) { delete cats.effects[cur.name]; saveCats(); }
   unpublish(cur.name);
   state.current = null;
@@ -2274,6 +2313,8 @@ async function remove() {
 
 const wizard = createWizard({
   $, el, NAME_RE, cats, confirmDelete, withPin, previewOf, paintThumb,
+  rearranged() { cardRoom = null; publishAll(); },          // a kept scene was loaded: the arrangement in use has changed
+  treeSay(text) { setTreeStatus(text, 'warn'); },
   layout: () => state.layout, coords: () => state.coords, capacity: () => state.capacity, fps: () => state.fps,
   mine: () => state.mine, viewOpts: () => viewer.opts, flat: () => !!state.flat, showing: () => ui.page === 'wizard',
   setCats(name, list) {
@@ -2285,7 +2326,7 @@ const wizard = createWizard({
     await loadMine();
     const entry = state.mine.find((e) => e.name.toLowerCase() === name.toLowerCase());
     thumbs.delete(entry.name);
-    designCache.delete(entry.id);
+    forgetDrawn(entry.id);
     if (list.length) { cats.effects[entry.name] = list.slice(); } else { delete cats.effects[entry.name]; }
     saveCats();
     renderList();
@@ -2378,7 +2419,7 @@ function bindUi() {
 
   // View options, remembered between visits. (Auto-rotate is one of them; its tick box sits in the play bar.)
   let saved = {};
-  try { saved = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}'); } catch (err) { saved = {}; }
+  try { saved = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}'); } catch (err) { saved = {}; }
   // The usual size of a light is now the smallest the slider goes. A size kept from before that (most often the old
   // usual one, never chosen by anyone) is let go once; one chosen afterwards is kept as ever.
   try { if (localStorage.getItem('led-studio-small-lights') !== '1') { delete saved.size; localStorage.setItem('led-studio-small-lights', '1'); } } catch (err) { /* no storage */ }
@@ -2388,6 +2429,7 @@ function bindUi() {
     if (isCheck) { input.checked = viewer.opts[key]; } else { input.value = viewer.opts[key]; }
     input.addEventListener('input', () => {
       viewer.setOption(key, isCheck ? input.checked : Number(input.value));
+      if (state.room) { return; }                             // the whole scene on Transitions: for this look at it only
       if (key === 'yScale') {                                 // height belongs to the scene
         const all = savedHeights(); all[state.sceneId] = viewer.opts.yScale;
         try { localStorage.setItem('led-studio-heights', JSON.stringify(all)); } catch (err) { /* it still applies for this visit */ }
@@ -2395,8 +2437,8 @@ function bindUi() {
       }
       // What a flat scene forces (no turning, no dimming, its own height) is not kept as the choice for every scene.
       const keep = Object.assign({}, viewer.opts);
-      if (state.flat) { let was = {}; try { was = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}'); } catch (err) { was = {}; } for (const k of ['yScale', 'hideFar', 'autoRotate']) { if (k in was) { keep[k] = was[k]; } else { delete keep[k]; } } }
-      localStorage.setItem('twinkly-studio-view', JSON.stringify(keep));
+      if (state.flat) { let was = {}; try { was = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}'); } catch (err) { was = {}; } for (const k of ['yScale', 'hideFar', 'autoRotate']) { if (k in was) { keep[k] = was[k]; } else { delete keep[k]; } } }
+      localStorage.setItem(VIEW_KEY, JSON.stringify(keep));
     });
   }
 
@@ -2407,11 +2449,17 @@ function bindUi() {
     const r = canvas.getBoundingClientRect();
     const i = viewer.pick(e.clientX - r.left, e.clientY - r.top);
     if (i < 0) { tip.hidden = true; return; }
-    const dev = state.layout.devices.find((d) => i >= d.offset && i < d.offset + d.leds);
-    const c = state.coords;
     tip.textContent = '';
-    tip.append(el('b', { textContent: 'LED ' + i }),
-      el('span', { textContent: ` · ${dev.name} #${i - dev.offset} · x ${c[3 * i].toFixed(2)}  y ${c[3 * i + 1].toFixed(2)}  z ${c[3 * i + 2].toFixed(2)}` }));
+    if (state.room) {                                         // the whole scene: which set the light belongs to
+      const part = state.room.parts.find((p) => i >= p.first && i < p.first + p.count);
+      if (!part) { tip.hidden = true; return; }
+      tip.append(el('b', { textContent: part.name }), el('span', { textContent: ` · light ${i - part.first + 1}` }));
+    } else {
+      const dev = state.layout.devices.find((d) => i >= d.offset && i < d.offset + d.leds), c = state.coords;
+      if (!dev || 3 * i + 2 >= c.length) { tip.hidden = true; return; }
+      tip.append(el('b', { textContent: 'LED ' + i }),
+        el('span', { textContent: ` · ${dev.name} #${i - dev.offset} · x ${c[3 * i].toFixed(2)}  y ${c[3 * i + 1].toFixed(2)}  z ${c[3 * i + 2].toFixed(2)}` }));
+    }
     tip.hidden = false;
     const x = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 8);
     tip.style.left = Math.max(8, x) + 'px';
@@ -2442,7 +2490,7 @@ async function init() {
   const layout = await mapped.json();
   state.layout = layout;
   state.coords = Float64Array.from(layout.coords);
-  state.capacity = Math.min(...layout.devices.map((d) => d.movieCapacity));
+  state.capacity = Math.min(...layout.devices.map((d) => d.movieCapacity || 2000));      // (a bridge or a Govee light stores no effects: 0)
   state.sceneId = (setup && setup.scene) || 'main';
   rgb = new Uint8Array(layout.ledCount * 3);
   viewer.setLayout(state.coords, layout.strings);
@@ -2468,9 +2516,9 @@ async function init() {
   requestAnimationFrame(tick);
 }
 
-window.twinklyAnim = () => state.anim;
+window.ledStudioAnim = () => state.anim;
 // For checking frames from the browser console: draws chosen frames side by side into an overlay.
-window.twinklyContactSheet = function (frameList, yaw, tileWidth) {
+window.ledStudioContactSheet = function (frameList, yaw, tileWidth) {
   let sheet = document.getElementById('contact-sheet');
   if (!frameList) { if (sheet) { sheet.remove(); } return; }
   const gl = $('#view'), tw = tileWidth || 200, th = Math.round(tw * gl.clientHeight / gl.clientWidth);
@@ -2492,8 +2540,8 @@ window.twinklyContactSheet = function (frameList, yaw, tileWidth) {
   return { tiles: frameList.length, width: sheet.width, height: sheet.height };
 };
 
-// Lets every saved effect be checked from the browser console: await twinklySelfTest()
-window.twinklySelfTest = async function () {
+// Lets every saved effect be checked from the browser console: await ledStudioSelfTest()
+window.ledStudioSelfTest = async function () {
   const results = [];
   for (const e of state.mine) {
     const script = await (await fetch(e.url)).text();

@@ -33,8 +33,10 @@ def load():
             with open(PATH, encoding="utf-8") as f:
                 data = json.load(f)
             if isinstance(data, dict):
-                _cache["data"] = {"models": [m for m in data.get("models", []) if isinstance(m, dict)],
-                                  "families": [m for m in data.get("families", []) if isinstance(m, dict)]}
+                def entries(key):
+                    listed = data.get(key)
+                    return [m for m in listed if isinstance(m, dict)] if isinstance(listed, list) else []
+                _cache["data"] = {"models": entries("models"), "families": entries("families")}
         except (OSError, ValueError):
             pass                                    # a broken file: keep what was read before
         _cache["at"] = at
@@ -66,13 +68,16 @@ def spacing_cm(make, model, lights=0):
     one color for each section, and the number of sections is chosen at setup) is as long as it is whatever that
     number: its distance is its length shared out among the sections, which is the distance from one LED to the
     next only when there is a section for every LED. Otherwise it is the entry's own distance between lights, or
-    its length shared among its lights."""
+    its length shared among its lights. A family that comes in several lengths ("length_varies") has no one
+    length to share out, so nothing is worked out for it and the distance is asked for instead."""
     entry = find(make, model)
     if not entry:
         return 0
     try:
         length, own = float(entry.get("length_m") or 0), float(entry.get("spacing_cm") or 0)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        return 0
+    if entry.get("length_varies") and not own:
         return 0
     if entry.get("driven") == "sections":
         return round(length * 100.0 / lights, 2) if length > 0 and lights > 1 else 0
@@ -94,4 +99,4 @@ def usual_sections(make, model, most=255):
 def knows_spacing(make, model):
     """Is there enough about this model to work its spacing out once the number of lights is known?"""
     entry = find(make, model) or {}
-    return bool(entry.get("spacing_cm") or entry.get("length_m"))
+    return bool(entry.get("spacing_cm") or (entry.get("length_m") and not entry.get("length_varies")))

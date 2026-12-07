@@ -34,6 +34,7 @@ import re
 import secrets
 import socket
 import sys
+import signal
 import threading
 import time
 import traceback
@@ -232,16 +233,19 @@ def tidy_place(value):
     return out
 
 
+BEND_POINTS, BEND_REACH = 16, 500       # the same as MOST_POINTS and REACH in studio/js/builder.js
+
+
 def tidy_bend(value):
     """The path a string of lights has been bent along in the Scene Builder: 2 to 16 points [across, up, deep] in
-    the string's own space, or None if it is not a sensible one."""
-    if not isinstance(value, list) or not 2 <= len(value) <= 16:
+    the string's own space (metres from its middle), or None if it is not a sensible one."""
+    if not isinstance(value, list) or not 2 <= len(value) <= BEND_POINTS:
         return None
     path = []
     for point in value:
         if not isinstance(point, list) or len(point) != 3:
             return None
-        if any(isinstance(n, bool) or not isinstance(n, (int, float)) or n != n or not -30 <= n <= 30 for n in point):
+        if any(isinstance(n, bool) or not isinstance(n, (int, float)) or n != n or not -BEND_REACH <= n <= BEND_REACH for n in point):
             return None
         path.append([round(float(n), 4) for n in point])
     return path
@@ -270,10 +274,27 @@ def builder():
     # effect made for the whole scene, until they are added back.
     left = saved.get("out") if isinstance(saved.get("out"), list) else []
     kept = builder_kept(saved)
-    return {"objects": objects, "grid": saved.get("grid") if saved.get("grid") in GRID_STEPS else 0.5,
-            "snap": saved.get("snap") is not False, "out": [s["id"] for s in SCENES if s["id"] in left],
-            "bends": builder_bends(saved),
-            "saved": sorted(kept, key=str.lower), "current": saved.get("current") if saved.get("current") in kept else ""}
+    grid, current = saved.get("grid"), saved.get("current")
+    current = current if isinstance(current, str) and current in kept else ""
+    out = [s["id"] for s in SCENES if s["id"] in left]
+    bends = builder_bends(saved)
+    return {"objects": objects, "grid": grid if isinstance(grid, (int, float)) and not isinstance(grid, bool) and grid in GRID_STEPS else 0.5,
+            "snap": saved.get("snap") is not False, "out": out, "bends": bends,
+            "saved": sorted(kept, key=str.lower), "current": current,
+            "unsaved": builder_unsaved(kept.get(current), objects, out, bends)}
+
+
+def builder_unsaved(scene, objects, out, bends):
+    """Does the arrangement in use hold anything that loading a kept scene would lose? Compared with the kept scene
+    it was loaded from or kept as (`scene`); with none, anything arranged at all counts."""
+    if scene is None:
+        return bool(objects or out or bends)
+    places = scene.get("objects") if isinstance(scene.get("objects"), dict) else {}
+    for sid, value in places.items():
+        if scene_named(sid) and tidy_place(value) is not None and objects.get(sid) != tidy_place(value):
+            return True
+    was_out = scene.get("out") if isinstance(scene.get("out"), list) else []
+    return sorted(s for s in was_out if isinstance(s, str) and scene_named(s)) != sorted(out) or builder_bends(scene) != bends
 
 
 # Saved scenes: the arrangement in the Scene Builder kept under a name, to bring back later (the lounge at
@@ -352,7 +373,9 @@ def save_builder(body):
     if done is not None:
         return done or None
     places = body.get("objects")
-    if not isinstance(places, dict) or body.get("grid") not in GRID_STEPS or not isinstance(body.get("snap"), bool):
+    grid = body.get("grid")
+    if (not isinstance(places, dict) or isinstance(grid, bool) or not isinstance(grid, (int, float)) or grid not in GRID_STEPS
+            or not isinstance(body.get("snap"), bool)):
         return "Bad request."
     leaving = body.get("out", {})
     if not isinstance(leaving, dict) or not all(isinstance(v, bool) and scene_named(k) for k, v in leaving.items()):
@@ -469,7 +492,7 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.34"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.35"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
 LOG_LIMIT = 1024 * 1024
@@ -1126,7 +1149,11 @@ class Front(BaseHTTPRequestHandler):
                 self._send(200, builder())
                 return
             body = self._json(200000) if self.command == "POST" and self._own_page() else None
-            problem = "Bad request." if body is None else save_builder(body)
+            refused = may_delete(self) if isinstance(body, dict) and "forget" in body else None
+            if refused:                                 # a kept scene is being deleted
+                self._send(403, refused.encode("utf-8"), "text/plain; charset=utf-8")
+                return
+            problem = "Bad request." if not isinstance(body, dict) else save_builder(body)
             if problem:
                 self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
             else:
@@ -1228,6 +1255,22 @@ class Front(BaseHTTPRequestHandler):
             detail=self.command not in ("POST", "PUT", "DELETE") or self.path.endswith("/api/clientlog"))
 
 
+def hand_back_all(seconds=15):
+    """Ends every scene's feed and hands its lights back to their owner, all scenes at once, waiting no longer
+    than `seconds` in all."""
+    def one(s):
+        try:
+            s["engine"].shutdown()
+        except Exception:
+            log("Scene %s could not hand its lights back:\n%s" % (s["id"], traceback.format_exc()))
+    threads = [threading.Thread(target=one, args=(s,), daemon=True) for s in list(SCENES)]
+    for t in threads:
+        t.start()
+    end = time.time() + seconds
+    for t in threads:
+        t.join(max(0.0, end - time.time()))
+
+
 if __name__ == "__main__":
     if "--clear-pin" in sys.argv[1:]:               # for a forgotten PIN: python3 server.py --clear-pin
         keep_settings(pin=None, sessions={}, protect=None)
@@ -1264,8 +1307,30 @@ if __name__ == "__main__":
     print("The Remote is on port %d; LED Studio on port %d at /studio/" % (remote, studio), flush=True)
     if not any(s["engine"].CONTROLLERS for s in SCENES):
         print("Not set up yet: open /studio/ in a computer's browser and follow the setup.", flush=True)
+    # Until it is told to stop: by Ctrl+C, by the system (SIGTERM, as a service is stopped), or by a file named
+    # server.stop appearing beside server.pid (how the Windows setup program asks, where there is no such signal).
+    # Then every light the feed had borrowed is handed back before the program ends.
+    stop_file, leaving = os.path.join(MAIN_DATA, "server.stop"), threading.Event()
     try:
-        while True:
-            time.sleep(3600)
+        os.remove(stop_file)
+    except OSError:
+        pass
+    for name in ("SIGTERM", "SIGBREAK"):
+        if hasattr(signal, name):
+            try:
+                signal.signal(getattr(signal, name), lambda *_: leaving.set())
+            except (ValueError, OSError):
+                pass
+    try:
+        while not leaving.wait(0.5):
+            if os.path.exists(stop_file):
+                break
     except KeyboardInterrupt:
         pass
+    log("Stopping: handing the lights back")
+    hand_back_all()
+    for path in (stop_file, os.path.join(MAIN_DATA, "server.pid")):
+        try:
+            os.remove(path)
+        except OSError:
+            pass
