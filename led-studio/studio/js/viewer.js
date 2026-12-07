@@ -114,7 +114,7 @@ export class TreeViewer {
     this.scaleBuf = gl.createBuffer();
     this.count = 0;
     this.strings = [];
-    this.opts = { zScale: 1, yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
+    this.opts = { zScale: 1, yScale: 2.6, mirror: false, size: 0.3, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
     this.yaw = 0.6; this.pitch = 0.12; this.dist = 0;
     this.pan = [0, 0, 0];           // how far the view has been slid sideways and up (middle mouse button)
     this.mvp = null;

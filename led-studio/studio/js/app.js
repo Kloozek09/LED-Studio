@@ -2290,6 +2290,9 @@ function bindUi() {
   // View options, remembered between visits. (Auto-rotate is one of them; its tick box sits in the play bar.)
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}'); } catch (err) { saved = {}; }
+  // The usual size of a light is now the smallest the slider goes. A size kept from before that (most often the old
+  // usual one, never chosen by anyone) is let go once; one chosen afterwards is kept as ever.
+  try { if (localStorage.getItem('led-studio-small-lights') !== '1') { delete saved.size; localStorage.setItem('led-studio-small-lights', '1'); } } catch (err) { /* no storage */ }
   for (const input of document.querySelectorAll('#view-options [data-opt], #transport [data-opt]')) {
     const key = input.dataset.opt, isCheck = input.type === 'checkbox';
     if (key in saved && typeof saved[key] === typeof viewer.opts[key]) { viewer.setOption(key, saved[key]); }

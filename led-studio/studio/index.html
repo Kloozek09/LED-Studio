@@ -183,6 +183,7 @@
         <div id="wz-body">
           <div class="wz-stage">
             <canvas id="wz-view"></canvas>
+            <button type="button" class="glow-toggle on-stage">Remove soft glow</button>
             <p id="wz-tree-status" aria-live="polite"></p>
           </div>
 
@@ -194,7 +195,6 @@
               <button type="button" id="wz-play" title="Play / pause (Space)">Pause</button>
               <span id="wz-time">–</span>
               <label class="check" title="Turn the picture slowly by itself"><input type="checkbox" id="wz-rotate"> Auto-rotate</label>
-              <button type="button" class="glow-toggle">Remove soft glow</button>
               <label>Loop length <input id="wz-seconds" type="number" min="2" max="120" step="1"> s</label>
               <span class="gap"></span>
               <button type="button" id="wz-cat">Category</button>
@@ -468,6 +468,7 @@
       <div id="work-body">
         <main>
           <canvas id="view"></canvas>
+          <button type="button" class="glow-toggle on-stage">Remove soft glow</button>
           <div id="tooltip" hidden></div>
           <div id="view-hint">Drag to rotate · scroll to zoom · double-click to reset</div>
 
@@ -492,7 +493,6 @@
               <option value="2">2×</option>
             </select>
             <label class="check" title="Turn the picture slowly by itself"><input type="checkbox" data-opt="autoRotate"> Auto-rotate</label>
-            <button type="button" class="glow-toggle">Remove soft glow</button>
           </div>
         </main>
 

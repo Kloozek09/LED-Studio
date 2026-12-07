@@ -409,7 +409,7 @@ export function createBuilder() {
       gl.useProgram(points);
       gl.uniform1f(gl.getUniformLocation(points, 'uFlat'), flat ? 1 : 0);
       gl.uniformMatrix4fv(gl.getUniformLocation(points, 'uMVP'), false, B.mvp);
-      gl.uniform1f(gl.getUniformLocation(points, 'uSize'), 0.07 * h);
+      gl.uniform1f(gl.getUniformLocation(points, 'uSize'), 0.03 * h);        // small, as lights are in every other picture
       const aPos = gl.getAttribLocation(points, 'aPos'), aCol = gl.getAttribLocation(points, 'aCol'), aSize = gl.getAttribLocation(points, 'aSize');
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf); gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
