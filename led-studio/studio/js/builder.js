@@ -556,7 +556,16 @@ export function createBuilder() {
     const written = [];
     for (const o of B.objects.slice().sort((a, b) => (b.id === B.selected) - (a.id === B.selected))) {
       const on = o.id === B.selected, c = corners(o).map(project);
-      if (on && c.every(Boolean)) {
+      if (on && o.bendable) {
+        // A string is marked along its own run (a box round a bent one would take in far more than the string).
+        if (B.mode !== 'bend') {
+          g.strokeStyle = 'rgba(244, 245, 246, .38)'; g.lineWidth = 9; g.lineCap = 'round';
+          g.beginPath();
+          let pen = false;
+          for (const q of pathOf(o)) { const s = project(worldOf(o, q)); if (!s) { pen = false; continue; } if (pen) { g.lineTo(s[0], s[1]); } else { g.moveTo(s[0], s[1]); pen = true; } }
+          g.globalAlpha = 0.35; g.stroke(); g.globalAlpha = 1;
+        }
+      } else if (on && c.every(Boolean)) {
         g.strokeStyle = 'rgba(244, 245, 246, .38)'; g.lineWidth = 1; g.setLineDash([4, 4]);
         g.beginPath();
         for (let i = 0; i < 8; i++) {
@@ -728,6 +737,12 @@ export function createBuilder() {
     if (best) { return best; }
     let area = Infinity;
     for (const o of B.objects) {
+      if (!o.bendable) { continue; }
+      const pts = pathOf(o).map((q) => project(worldOf(o, q)));
+      for (let i = 1; i < pts.length; i++) { if (pts[i - 1] && pts[i] && nearSegment(mx, my, pts[i - 1], pts[i]) < 14) { return o; } }
+    }
+    for (const o of B.objects) {
+      if (o.bendable) { continue; }
       const c = corners(o).map(project);
       if (!c.every(Boolean)) { continue; }
       const xs = c.map((p) => p[0]), ys = c.map((p) => p[1]);
@@ -803,12 +818,23 @@ export function createBuilder() {
   }
   // Six small arrows for the light in hand, along the room's X, Y and Z both ways. They stand a little way off
   // the string (up and to the side on screen), so that they are never in the way of choosing a light on it.
-  const ARROWS_OFF = [34, -52];
   function bendArrows() {
     const hand = jointInHand();
     if (!hand) { return []; }
     const centre = project(hand.at);
     if (!centre) { return []; }
+    // Where they stand: of sixteen places round the light, the one farthest from every light of the string, so
+    // that wherever the string runs from here (it may well have been bent this way already) no light is under them.
+    const o = hand.o, [w, h] = size(), dots = [];
+    for (let k = 0; k < o.shape.n; k++) { const q = project(lightPlace(o, k)); if (q) { dots.push(q); } }
+    let ARROWS_OFF = [34, -52], clear = -1;
+    for (let i = 0; i < 16; i++) {
+      const a = -Math.PI / 2 + i / 16 * Math.PI * 2, at = [centre[0] + Math.cos(a) * 92, centre[1] + Math.sin(a) * 92];      // straight up first: it wins a tie
+      if (at[0] < 60 || at[1] < 60 || at[0] > w - 60 || at[1] > h - 60) { continue; }
+      let near = Infinity;
+      for (const q of dots) { near = Math.min(near, Math.hypot(q[0] - at[0], q[1] - at[1])); }
+      if (near > clear + 0.5) { clear = near; ARROWS_OFF = [at[0] - centre[0], at[1] - centre[1]]; }
+    }
     const l = reach() * 0.42, out = [];
     for (let a = 0; a < 3; a++) {
       for (const sign of [1, -1]) {
@@ -839,14 +865,23 @@ export function createBuilder() {
     return path.map((q, k) => (k > j ? q.map((v, a) => clamp(v + by[a], -30, 30)) : q.slice()));
   }
 
-  // What of the chosen string is under the mouse: a handle of its path (an end, or a bend), or one of its lights.
-  function bendAt(mx, my) {
+  // What is under the mouse in Bend. A light that is right under it comes first, then an arrow, then whatever of
+  // the string is merely near: so an arrow can never keep a light from being picked.
+  function bendPick(mx, my) {
     const o = chosen();
     if (!o || !o.bendable || B.mode !== 'bend') { return null; }
-    let best = null, bestD = 10;
+    const near = bendAt(mx, my, 5);
+    return near || bendArrowAt(mx, my) || bendAt(mx, my);
+  }
+
+  // What of the chosen string is under the mouse: a handle of its path (an end, or a bend), or one of its lights.
+  function bendAt(mx, my, within) {
+    const o = chosen();
+    if (!o || !o.bendable || B.mode !== 'bend') { return null; }
+    let best = null, bestD = within || 10;
     pathOf(o).forEach((q, i) => { const p = project(worldOf(o, q)); if (p) { const d = Math.hypot(p[0] - mx, p[1] - my); if (d < bestD) { bestD = d; best = { kind: 'bend', i }; } } });
     if (best) { return best; }
-    bestD = 9;
+    bestD = within || 12;
     for (let k = 0; k < o.shape.n; k++) {
       const p = project(lightPlace(o, k));
       if (!p) { continue; }
@@ -1107,7 +1142,7 @@ export function createBuilder() {
       c.setPointerCapture(e.pointerId);
       const d = { x: mx, y: my, lastX: mx, lastY: my, moved: false, kind: 'orbit', kept: false };
       B.drag = d;
-      const arrow = e.button === 0 ? bendArrowAt(mx, my) : null;
+      const first = e.button === 0 ? bendPick(mx, my) : null, arrow = first && first.kind === 'bendAxis' ? first : null;
       if (arrow) {
         const hand = jointInHand(), axis = [0, 1, 2].map((a) => (a === arrow.a ? arrow.sign : 0));
         const made = jointAtLight(hand.o, hand.k);
@@ -1186,7 +1221,7 @@ export function createBuilder() {
     c.addEventListener('pointermove', (e) => {
       const [mx, my] = at(e), d = B.drag;
       if (!d) {
-        const hot = bendArrowAt(mx, my) || bendAt(mx, my) || handleAt(mx, my);
+        const hot = bendPick(mx, my) || handleAt(mx, my);
         if (JSON.stringify(hot) !== JSON.stringify(B.hot)) { B.hot = hot; redraw(); }
         if (B.mode === 'place') {
           const floor = onLevel(mx, my, 0);
