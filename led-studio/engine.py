@@ -2508,7 +2508,10 @@ def setup_parts(body):
                     if not 1 <= item["leds"] <= govee.MOST:
                         return None
                     item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
-                    frame = int(c.get("frame") or (getattr(known, "frame", 0) if known is not None and known.kind == "govee" else 0) or 0)
+                    # (kept from the light as it is set up only if it is being saved again unchanged: a light set up
+                    # afresh says for itself how many it is sent)
+                    same = known is not None and known.kind == "govee" and known.leds == item["leds"]
+                    frame = int(c.get("frame") or (getattr(known, "frame", 0) if same else 0) or 0)
                     if frame > item["leds"]:            # a strip cut short: how many sections it is still sent
                         if frame > govee.MOST:
                             return None
