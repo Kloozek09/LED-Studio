@@ -603,3 +603,14 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-pop-open.on { font-weight: 700; }
 .sb-pop-bin { height: 34px; padding: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 17px; }
 .sb-pop .empty-note { margin: 4px 6px; }
+
+/* ---------- the scene being worked on: a bar across the top of every page ---------- */
+#scene-bar { flex: none; align-items: center; gap: 10px; min-height: 46px; padding: 7px 34px; background: var(--side); border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+#scene-bar .dot { margin-top: 0; }
+#scene-bar .scene-now { display: flex; align-items: baseline; gap: 10px; min-width: 0; flex: 1; }
+#scene-bar strong { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#scene-bar #tree-summary { margin-top: 0; white-space: nowrap; }
+#scene-bar #scene-pick { width: auto; min-width: 200px; max-width: 320px; margin-top: 0; padding: 6px 10px; font-size: 12.5px; }
+.side-msg { display: flex; flex-direction: column; gap: 6px; }
+.side-msg #lights-away { margin-top: 0; padding: 0 4px; }
+@media (max-width: 900px) { #scene-bar { padding: 7px 16px; } #scene-bar #tree-summary { display: none; } #scene-bar #scene-pick { min-width: 0; } }
