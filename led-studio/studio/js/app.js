@@ -92,7 +92,7 @@ const builder = createBuilder();
 // The scene being worked on sits on the title line of whichever page is showing, between the title and that
 // page's own buttons, so it takes no room of its own. The settings pages are about the whole server and do
 // without it. It is moved whenever a page or a part of one is shown or hidden.
-const NO_SCENE_BAR = ['sync', 'mobile', 'protect', 'advanced'];
+const NO_SCENE_BAR = ['tools', 'sync', 'mobile', 'protect', 'advanced'];
 function placeSceneBar() {
   const bar = $('#scene-bar');
   const head = [...document.querySelectorAll('#wz-bar, #work-bar, #content .page-head')].find((h) => h.offsetParent !== null || h.contains(bar) && h.getClientRects().length);
