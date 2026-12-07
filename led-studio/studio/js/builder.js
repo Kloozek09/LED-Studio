@@ -1147,15 +1147,9 @@ export function createBuilder() {
         const hand = jointInHand(), axis = [0, 1, 2].map((a) => (a === arrow.a ? arrow.sign : 0));
         const made = jointAtLight(hand.o, hand.k);
         d.kind = 'bendAxis'; d.was = JSON.stringify(places());
-        if (e.shiftKey) {
-          // Shift and a click: the string goes straight along that arrow from here on, a square bend that way.
-          d.kind = 'joint';
-          B.undo.push(d.was); $('#sb-undo').disabled = false;
-          setBend(hand.o, onlyBends(aimStretch(hand.o, made.path, made.j, axis)));
-          changed();
-          return;
-        }
-        // A drag: the stretch leans towards the arrow (or away from it), in the plane the two make.
+        // A click on an arrow sends the string straight along it from here on, a square bend that way (done when the
+        // button comes up without the mouse having moved). A drag leans the stretch towards the arrow or away
+        // from it, in the plane the two make.
         const pw = worldOf(hand.o, made.path[made.j]), tw = worldOf(hand.o, made.path[made.j + 1]);
         let dir = [tw[0] - pw[0], tw[1] - pw[1], tw[2] - pw[2]];
         const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1;
@@ -1315,6 +1309,12 @@ export function createBuilder() {
       const d = B.drag;
       B.drag = null;
       if (d && d.kind === 'bend' && !d.moved) { redraw(); return; }           // a click on a handle only takes that joint in hand
+      if (d && d.kind === 'bendAxis' && !d.moved && e.type !== 'pointercancel' && chosen()) {
+        B.undo.push(d.was); $('#sb-undo').disabled = false;
+        setBend(chosen(), onlyBends(aimStretch(chosen(), d.path, d.j, d.axis)));
+        changed();
+        return;
+      }
       if (!d || d.moved || e.type === 'pointercancel' || d.kind === 'bend' || d.kind === 'joint' || d.kind === 'bendAxis') { return; }
       // A click that did not drag anything.
       const o = chosen();
