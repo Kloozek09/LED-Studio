@@ -5,6 +5,7 @@ import { compile, perspective, lookAt, multiply } from './viewer.js';
 import { loadGlb } from './glb.js';
 import { MODELS } from './models.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
+import { proportions } from './shape.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -102,9 +103,9 @@ function span(values) {
 
 // A map's lights as a shape about 1 across, standing on its base at the middle. The map's own axes are kept:
 // x left/right, y up, z depth (drawn the same way round as everywhere else in LED Studio).
-export function shapeOf(coords) {
+export function shapeOf(coords, deep) {
   const n = Math.floor(coords.length / 3), xs = [], ys = [], zs = [];
-  for (let i = 0; i < n; i++) { xs.push(coords[3 * i]); ys.push(coords[3 * i + 1]); zs.push(coords[3 * i + 2]); }
+  for (let i = 0; i < n; i++) { xs.push(coords[3 * i]); ys.push(coords[3 * i + 1]); zs.push(coords[3 * i + 2] * (deep || 1)); }
   const [x0, x1] = span(xs), [y0, y1] = span(ys), [z0, z1] = span(zs);
   const across = Math.max(x1 - x0, y1 - y0, z1 - z0) || 1, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
   const unit = new Float32Array(n * 3), lo = [0, 0, 0], hi = [0, 0, 0];
@@ -135,13 +136,20 @@ function nearSegment(px, py, a, b) {
 // How tall a scene's lights are drawn for their width, when LED Studio already knows: the Height chosen for that
 // scene on this device, or 1 for a map that is flat (lights on a wall or a mantelpiece are not stretched upwards
 // as a tree is). Nothing when it does not know.
-export function sceneTall(id, coords) {
+export function sceneTall(id, coords, strings) {
   let own;
   try { own = (JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {})[id]; } catch (err) { own = undefined; }
   if (typeof own === 'number' && own > 0) { return own; }
   let lo = Infinity, hi = -Infinity;
   for (let i = 2; i < coords.length; i += 3) { if (coords[i] < lo) { lo = coords[i]; } if (coords[i] > hi) { hi = coords[i]; } }
-  return hi - lo > 1e-4 ? undefined : 1;
+  if (!(hi - lo > 1e-4)) { return 1; }
+  const worked = proportions(coords, strings);            // from the even spacing of the lights themselves (shape.js)
+  return worked ? worked.tall : undefined;
+}
+// How deep its lights are drawn for their width: a map makes everything as deep as it is wide. 1 for no change.
+export function sceneDeep(coords, strings) {
+  const worked = proportions(coords, strings);
+  return worked ? worked.deep : 1;
 }
 // A place for a scene as it is used: the saved one, except that a scene now known to be flat or to have a Height
 // of its own does not keep the tree's stretch it was first given.
@@ -922,15 +930,16 @@ export function createBuilder() {
     const ready = listed.scenes.filter((s) => s.setup);
     const objects = [];
     for (const s of ready) {
-      let coords = null;
+      let coords = null, wires = null;
       try {
         const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } });
         const layout = res.ok ? await res.json() : null;
+        wires = layout && layout.strings;
         if (layout && Array.isArray(layout.coords) && layout.coords.length >= 3 && layout.coords.every((v) => typeof v === 'number' && Number.isFinite(v))) { coords = layout.coords; }
       } catch (err) { /* shown as a row instead */ }
       const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
-        strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds)), coords: coords || rowOf(s.leds) };
-      o.tall = sceneTall(s.id, o.coords);
+        strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds), coords ? sceneDeep(coords, wires) : 1), coords: coords || rowOf(s.leds) };
+      o.tall = sceneTall(s.id, o.coords, wires);
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }

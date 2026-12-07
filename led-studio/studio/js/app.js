@@ -3,6 +3,7 @@ import { openSetup } from './setup.js';
 import { createWizard, compositionOf } from './wizard.js';
 import { createBuilder } from './builder.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
+import { proportions } from './shape.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -35,17 +36,27 @@ const isFlat = (coords) => {
   return !(hi - lo > 1e-4);
 };
 function savedHeights() { try { return JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {}; } catch (err) { return {}; } }
-function heightFor(sceneId, coords) {
+function heightFor(sceneId, coords, strings) {
   const own = savedHeights()[sceneId];
   if (typeof own === 'number' && own > 0) { return own; }
   if (isFlat(coords)) { return 1; }
+  const worked = proportions(coords, strings);            // from the even spacing of the lights themselves (shape.js)
+  if (worked) { return worked.tall; }
   try { const v = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}').yScale; return typeof v === 'number' ? v : 2.6; } catch (err) { return 2.6; }
+}
+// How deep a scene is drawn for its width: a map makes everything as deep as it is wide, which lights along a wall
+// are not. 1 leaves the map's depth as it is.
+function depthFor(coords, strings) {
+  if (isFlat(coords)) { return 1; }
+  const worked = proportions(coords, strings);
+  return worked ? worked.deep : 1;
 }
 // Puts the main picture into the shape of the scene on screen. Called when the page opens and when the map changes.
 function applyShape() {
   state.flat = isFlat(state.coords);
   editor.flatShown = null;                                  // the editor's picture follows the saved map again
-  viewer.setOption('yScale', heightFor(state.sceneId, state.coords));
+  viewer.opts.zScale = depthFor(state.coords, state.layout && state.layout.strings);
+  viewer.setOption('yScale', heightFor(state.sceneId, state.coords, state.layout && state.layout.strings));
   const tick = (key, on) => { viewer.setOption(key, on); const box = document.querySelector(`[data-opt="${key}"]`); if (box) { box.checked = on; } };
   if (state.flat) { tick('hideFar', false); tick('autoRotate', false); }
   const height = document.querySelector('[data-opt="yScale"]');
@@ -490,7 +501,8 @@ async function showMap(scene, box) {
   });
   const view = new TreeViewer(canvas);
   view.setLayout(coords, L.strings);
-  view.setOption('yScale', heightFor(scene.id, coords));
+  view.opts.zScale = depthFor(coords, L.strings);
+  view.setOption('yScale', heightFor(scene.id, coords, L.strings));
   view.setOption('hideFar', false);
   view.setOption('autoRotate', !flat);
   view.resetCamera();
@@ -1243,7 +1255,7 @@ async function saveLayout(path, body) {
 //   Move lights        drag any light to where it really is
 // Nothing is saved until "Save map". Saving goes through the server, which keeps the map as it was first read
 // and a dated copy of each one it replaces; "Go back to the original map" brings the first one back.
-const editor = { flatShown: null, spun: false, flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null, original: false };
+const editor = { open: false, wasTurning: false, flatShown: null, spun: false, flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null, original: false };
 
 function editedCoords() {
   const c = state.layout.coords.slice();
@@ -1265,14 +1277,16 @@ function shapeEditor(flat, edited) {
   const box = document.querySelector('[data-opt="autoRotate"]');
   if (flat) {
     editor.spun = editor.turning !== null ? editor.turning : viewer.opts.autoRotate;
-    viewer.opts.yScale = heightFor(state.sceneId, edited);
+    viewer.opts.yScale = heightFor(state.sceneId, edited, state.layout.strings);
+    viewer.opts.zScale = 1;
     viewer.opts.autoRotate = false;
     viewer.resetCamera();
     viewer.yaw = 0; viewer.pitch = 0.03;
   } else {
-    viewer.opts.yScale = heightFor(state.sceneId, edited);
+    viewer.opts.yScale = heightFor(state.sceneId, edited, state.layout.strings);
+    viewer.opts.zScale = depthFor(edited, state.layout.strings);
     viewer.resetCamera();
-    if (editor.turning !== null) { editor.turning = !!editor.spun; } else { viewer.opts.autoRotate = !!editor.spun; }
+    viewer.yaw = 0; viewer.pitch = 0.03;
   }
   if (box) { box.checked = viewer.opts.autoRotate; }
   const height = document.querySelector('[data-opt="yScale"]');
@@ -1309,6 +1323,14 @@ function closeEditor() {
   editor.flatten = editor.strays = editor.hand = false; editor.moved.clear(); editor.found = []; editor.drag = null;
   if (dirty && state.coords) { viewer.coords = state.coords; shapeEditor(!!state.flat, state.coords); viewer.rebuild(); }
   editor.flatShown = null;
+  if (editor.open) {
+    editor.open = false;
+    viewer.setOption('autoRotate', !!editor.wasTurning && !state.flat);
+    const box = document.querySelector('[data-opt="autoRotate"]');
+    if (box) { box.checked = viewer.opts.autoRotate; }
+    viewer.resetCamera();
+    if (state.flat) { viewer.yaw = 0; viewer.pitch = 0.03; }
+  }
 }
 
 function setHand(on) {
@@ -1343,6 +1365,17 @@ async function restoreLayout() {
 
 function runStrays() {
   ++runId;
+  if (!editor.open) {
+    // The map is looked at from the front and held still, as the Effect Wizard shows lights that are not round:
+    // a picture that turns, seen from an angle, makes the same map look like a different shape.
+    editor.open = true;
+    editor.wasTurning = viewer.opts.autoRotate;
+    viewer.setOption('autoRotate', false);
+    viewer.resetCamera();
+    viewer.yaw = 0; viewer.pitch = 0.03;
+    const box = document.querySelector('[data-opt="autoRotate"]');
+    if (box) { box.checked = false; }
+  }
   state.errorLine = null;
   const L = state.layout, cm = state.settings[0].defaultValue;
   // Strays are looked for in the map as saved, with the lights moved by hand where they have been put.
@@ -1416,7 +1449,7 @@ function bindEditorDrag() {
     const away = (eye[0] - p[0]) * z[0] + (eye[1] - p[1]) * z[1] + (eye[2] - p[2]) * z[2];
     const k = Math.max(0.05, away) * Math.tan(0.35) * 2 / (canvas.clientHeight || 1);
     const q = p.map((a, i) => a + x[i] * dx * k - y[i] * dy * k), keep = (n) => Math.max(-3, Math.min(3, +n.toFixed(5)));
-    return [keep(q[0]), keep(q[1] / v.opts.yScale), keep(v.opts.mirror ? q[2] : -q[2])];
+    return [keep(q[0]), keep(q[1] / v.opts.yScale), keep((v.opts.mirror ? q[2] : -q[2]) / (v.opts.zScale || 1))];
   };
   canvas.addEventListener('pointerdown', (e) => {
     if (!inEditor() || e.button !== 0) { return; }
@@ -1845,7 +1878,7 @@ function treeFollow() {
 // A small moving picture of an effect: a few hundred LEDs seen from the front. Used for the cards on the
 // My effects page, the Effect Wizard's starting points and the mobile view.
 function previewOf(a, coords, sceneId) {
-  const c = coords || state.coords, n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c);
+  const c = coords || state.coords, n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c, c === state.coords && state.layout ? state.layout.strings : null);
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); }
   // Leave out the few LEDs mapped far outside the tree, then thin the rest to about 600.
@@ -1854,8 +1887,8 @@ function previewOf(a, coords, sceneId) {
   const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
   const stepFrame = Math.max(1, Math.ceil(a.frameCount / 120)), frames = Math.ceil(a.frameCount / stepFrame);
   const xy = [];
-  if (flat) {
-    // Flat lights keep their proportions: a unit up is worth as much on the card as a unit across (times the
+  if (flat || tall < 1.6) {
+    // Flat lights, and lights that are not tall as a tree is, keep their proportions: a unit up is worth as much on the card as a unit across (times the
     // scene's Height), and the picture is shrunk if that makes it too tall for the card.
     const rise = 0.503 * tall, high = (maxY - minY) * rise, fit = high > 1 ? 1 / high : 1;
     for (const i of leds) { xy.push(+(c[3 * i] * fit).toFixed(3), +((c[3 * i + 1] - minY) * rise * fit + (1 - Math.min(1, high)) / 2).toFixed(3)); }

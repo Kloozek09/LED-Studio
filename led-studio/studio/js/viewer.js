@@ -105,7 +105,7 @@ export class TreeViewer {
     this.scaleBuf = gl.createBuffer();
     this.count = 0;
     this.strings = [];
-    this.opts = { yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
+    this.opts = { zScale: 1, yScale: 2.6, mirror: false, size: 1, exposure: 1, showOff: true, showWire: false, autoRotate: true, hideFar: true, halo: 0.5 };
     this.yaw = 0.6; this.pitch = 0.12; this.dist = 0;
     this.pan = [0, 0, 0];           // how far the view has been slid sideways and up (middle mouse button)
     this.mvp = null;
@@ -136,12 +136,12 @@ export class TreeViewer {
 
   // Twinkly: x left/right, y 0 (bottom) to 1 (top), z depth. The tree is drawn taller than its 0..1 height.
   rebuild() {
-    const { yScale, mirror } = this.opts, c = this.coords, n = this.count;
+    const { yScale, mirror } = this.opts, zScale = this.opts.zScale || 1, c = this.coords, n = this.count;
     const pos = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       pos[3 * i] = c[3 * i];
       pos[3 * i + 1] = c[3 * i + 1] * yScale;
-      pos[3 * i + 2] = mirror ? c[3 * i + 2] : -c[3 * i + 2];
+      pos[3 * i + 2] = (mirror ? c[3 * i + 2] : -c[3 * i + 2]) * zScale;
     }
     this.pos = pos;
     // The trunk: the middle LED position, so a few stray LEDs do not pull it sideways.
@@ -166,7 +166,7 @@ export class TreeViewer {
 
   setOption(key, value) {
     this.opts[key] = value;
-    if (key === 'yScale' || key === 'mirror') { this.rebuild(); }
+    if (key === 'yScale' || key === 'zScale' || key === 'mirror') { this.rebuild(); }
     if (key === 'yScale') { this.resetCamera(); }
   }
 
