@@ -514,7 +514,7 @@ export function createBuilder() {
         g.stroke(); g.setLineDash([]);
       }
       const foot = project([o.place.x, o.place.y, o.place.z]);
-      if (foot) {
+      if (foot && namesOn()) {
         const text = o.name + (o.away ? ' (not connected)' : '');
         g.fillStyle = 'rgba(8, 9, 10, .72)';
         const wide = g.measureText(text).width + 14, box = [foot[0] - wide / 2, foot[1] + 10, wide, 20];
@@ -583,6 +583,7 @@ export function createBuilder() {
     if (now - last > 30 || B.fresh) { last = now; B.fresh = false; draw(); }
     raf = requestAnimationFrame(frame);
   }
+  const namesOn = () => { try { return localStorage.getItem('led-studio-builder-names') !== '0'; } catch (err) { return true; } };
   const redraw = () => { B.fresh = true; if (!raf && B.visible) { raf = requestAnimationFrame(frame); } };
 
   // ---------- what is under the mouse ----------
@@ -859,6 +860,8 @@ export function createBuilder() {
     for (const b of document.querySelectorAll('#sb-modes button')) { b.addEventListener('click', () => setMode(b.dataset.mode)); }
     for (const b of document.querySelectorAll('#sb-views button')) { b.addEventListener('click', () => { lookFrom(b.dataset.view); redraw(); }); }
     $('#sb-undo').addEventListener('click', undo);
+    $('#sb-names').checked = namesOn();
+    $('#sb-names').addEventListener('change', (e) => { try { localStorage.setItem('led-studio-builder-names', e.target.checked ? '1' : '0'); } catch (err) { /* private browsing */ } redraw(); });
     $('#sb-snap').addEventListener('change', (e) => { B.snap = e.target.checked; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); });
     $('#sb-grid').addEventListener('change', (e) => {
       B.grid = Number(e.target.value);
