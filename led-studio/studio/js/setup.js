@@ -209,11 +209,10 @@ function choose(w, problem) {
   if (only.length === 1 && only[0].complete) { pick(only[0], list.firstElementChild); }      // one new set: select it straight away
 }
 
-// ---------- Govee lights: find one, say how many sections it has and how it is hung ----------
+// ---------- Govee lights: find one, say how many sections it has, and (for a strip that was cut) where it ends ----------
 // A Govee light does not say either of those, so they are asked. These join the ordinary steps again at "Does
 // this look like your lights?". Nothing on the light is changed.
 
-const GOVEE_SHAPES = [['line', 'A straight line'], ['column', 'A line going up'], ['ring', 'A ring'], ['frame', 'Round a frame (a window, a door, a TV)'], ['spiral', 'Wound round a tree or a post']];
 
 async function goveeFind(w) {
   w.at = 'govee-find';
@@ -236,6 +235,7 @@ function goveeDevices(w, problem) {
   const g = w.govee, list = el('div', { className: 'setup-choices' }), all = [];
   let next = null;
   const pick = (device, card) => {
+    if (g.pickedIp !== device.ip) { g.pickedIp = device.ip; g.sections = 0; g.last = 0; g.name = ''; g.spacing = 0; }      // another light: nothing carries over
     g.device = device;
     for (const c of all) { c.classList.toggle('on', c === card); c.setAttribute('aria-checked', String(c === card)); }
     if (next) { next.disabled = false; }
@@ -289,8 +289,6 @@ function goveeShape(w, problem) {
   w.at = 'govee-shape';
   const nameInput = el('input', { type: 'text', value: g.name || d.name, maxLength: 40, id: 'govee-name' });
   const sections = el('input', { type: 'number', min: 1, max: 100, step: 1, value: Math.min(100, g.sections || d.sections || d.leds || 20), id: 'govee-sections', inputMode: 'numeric' });
-  const shape = el('select', { id: 'govee-shape' });
-  for (const [id, label] of GOVEE_SHAPES) { shape.append(new Option(label, id, false, id === g.shape)); }
   if (d.known) {
     // A light whose make-up LED Studio knows: only its name is asked.
     const keepName = () => { g.name = nameInput.value.trim(); g.sections = d.known.sections; g.shape = 'line'; };
@@ -308,19 +306,38 @@ function goveeShape(w, problem) {
   // Scene Builder can draw the light at its real length and bend it without stretching it.
   const gap = el('input', { type: 'number', min: 0.2, max: 200, step: 0.01, value: g.spacing || '', id: 'govee-gap', inputMode: 'decimal', placeholder: 'cm' });
   if (d.fixed) { sections.value = d.fixed; sections.readOnly = true; }
-  const keep = () => { g.name = nameInput.value.trim(); g.sections = d.fixed || Math.round(Number(sections.value)); g.shape = shape.value; g.spacing = d.spacing || d.gapKnown ? 0 : Number(gap.value) || 0; };
+  if (d.sections > 100) { sections.max = d.sections; }      // a kind known to take more than the usual most
+  const keep = () => { g.name = nameInput.value.trim(); g.sections = d.fixed || Math.round(Number(sections.value)); g.shape = 'line';      // laid out straight; it is bent into shape in the Scene Builder
+    g.spacing = d.spacing || d.gapKnown ? 0 : Number(gap.value) || 0; };
   show(w, 2, 'Describe this light', [
-    el('p', { textContent: 'A Govee light does not say how it is made or how it is hung, so tell LED Studio here. Both can be changed later by running this setup again.' }),
+    el('p', { textContent: 'A Govee light does not say how it is made, so tell LED Studio here. It can be changed later by running this setup again. The light is laid out straight; bend it into its real shape in the Scene Builder.' }),
+    d.live === false ? el('p', { className: 'setup-bad', textContent: `Govee does not list this kind of light${d.product ? ' (' + d.product + ')' : ''} for live colors from a computer, which is how LED Studio plays effects. It may show nothing; the next step will tell.` }) : null,
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Sections' }), sections),
     el('p', { className: 'setup-hint', textContent: d.fixed ? `This kind of light takes ${d.fixed} sections and no other number, so there is nothing to choose.`
       : 'How many stretches of the light can each show their own color. The Govee app shows them when you color the light by section. If you are not sure, 20 is a good start: a light ignores a number it cannot do, and the next step shows whether it took this one.' }),
-    el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-shape', textContent: 'How it is hung' }), shape),
     d.spacing || d.gapKnown ? null : el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-gap', textContent: 'Distance between lights (cm)' }), gap),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', () => { keep(); goveeDevices(w); }, 'quiet'],
-    ['Continue', () => { keep(); g.last = 0; goveeLast(w); }, 'primary']
+    ['Continue', () => { keep(); g.last = 0; goveeCut(w); }, 'primary']
+  ]);
+}
+
+// "Has it been cut shorter?" A strip that has is taken to "Find the last light". So is any light whose number of
+// sections is not known for certain, since that step is also what shows whether the light takes the number.
+function goveeCut(w) {
+  const g = w.govee, d = g.device;
+  const sure = d.fixed || (d.sections && g.sections === d.sections && d.tries && d.tries[0] === d.sections);
+  if (!sure) { goveeLast(w); return; }
+  w.at = 'govee-cut';
+  show(w, 2, 'Has this light been cut shorter?', [
+    el('p', { textContent: 'Some strips can be trimmed to fit. A strip that has been cut still spreads its colors over its full, original length, so LED Studio needs to know where yours really ends.' }),
+    el('p', { className: 'setup-hint', textContent: 'If you are not sure, choose "Yes": the next step lights one section at a time, and you will see whether the end is missing.' })
+  ], [
+    ['Back', () => goveeShape(w), 'quiet'],
+    ['No, it is its full length', () => { g.last = 0; goveeRead(w); }],
+    ['Yes, find where it ends', () => goveeLast(w), 'primary']
   ]);
 }
 
@@ -330,7 +347,7 @@ function goveeShape(w, problem) {
 // so the ones past the cut are simply not there.
 async function goveeLast(w, problem) {
   const g = w.govee, d = g.device;
-  if (!(g.sections >= 1 && g.sections <= 100)) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
+  if (!(g.sections >= 1 && (g.sections <= 100 || g.sections === d.sections))) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
   w.at = 'govee-last';
   const n = g.sections;
   let k = Math.min(n - 1, Math.max(0, (g.last || n) - 1));
@@ -340,7 +357,7 @@ async function goveeLast(w, problem) {
     k = Math.min(n - 1, Math.max(0, to));
     big.textContent = `White now: section ${k + 1} of ${n}`;
     try {
-      const r = await ask('govee/step', { ip: d.ip, sections: n, k });
+      const r = await ask('govee/step', { ip: d.ip, sku: d.sku, sections: n, k });
       if (w.at !== 'govee-last') { return; }
       said.className = r.showing ? 'setup-hint' : 'setup-bad';
       said.textContent = r.showing ? '' : 'The light answers but says it is not showing what it is sent. Check that LAN Control is still on for it in the Govee Home app.';
@@ -354,10 +371,19 @@ async function goveeLast(w, problem) {
     b.addEventListener('click', () => go(to()));
     moves.append(b);
   }
+  // Other numbers of sections to try, likeliest first, for a light whose number is not known for certain.
+  const others = el('div', { className: 'setup-line setup-steps' });
+  for (const count of (d.tries || [20, 10, 15, 12, 40, 30]).filter((c) => c !== n)) {
+    const b = el('button', { type: 'button', textContent: String(count) });
+    b.addEventListener('click', () => { g.sections = count; g.last = 0; goveeLast(w); });
+    others.append(b);
+  }
   show(w, 2, 'Find the last light', [
     el('p', { textContent: 'One section of the light is white now, and the rest dim blue. Go and look at it; this page works on a phone too.' }),
     big, moves,
-    el('p', { className: 'setup-hint', textContent: 'If nothing changes on the light when you step, it does not take this number of sections: go back and try another (20 and 40 are common).' }),
+    el('p', { className: 'setup-hint', textContent: d.fixed ? 'If nothing changes on the light when you step, check that LAN Control is on for it in the Govee Home app.'
+      : 'If nothing changes on the light when you step, it does not take this number of sections (a light ignores a number it cannot do). Try another:' }),
+    d.fixed ? null : others,
     el('p', { className: 'setup-hint', textContent: 'If the light has been cut short, the last sections are missing: step back from Last until the white one is the last light you can see, then press "This is the last light".' }),
     said,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
@@ -371,7 +397,7 @@ async function goveeLast(w, problem) {
 
 async function goveeRead(w) {
   const g = w.govee, d = g.device;
-  if (!(g.sections >= 1 && g.sections <= 100)) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
+  if (!(g.sections >= 1 && (g.sections <= 100 || g.sections === d.sections))) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
   if (!d.known && !d.spacing && !d.gapKnown && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);

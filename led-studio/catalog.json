@@ -1,6 +1,6 @@
 {
  "about": "LED Studio's model info database. See catalog.py for what each field means and how an entry is found.",
- "version": 1,
+ "version": 2,
  "fields": {
   "make": "govee, twinkly or hue",
   "model": "the model number the device gives (models), or \"code\": the start of a product code (families)",
@@ -19,9 +19,1319 @@
   "zones": "how many separate colors it shows at once along its length; LED Studio reads the real number from the bridge at setup",
   "lights": "how many lamps or globes it has, where each is one light",
   "length_varies": "true where one family code covers more than one length (an extension, a longer model): the distance between its lights is then asked for, not worked out from one length",
-  "accepts": "the numbers of colors in a frame that the light was seen to take over the home network; it ignored the others that were tried"
+  "accepts": "the numbers of colors in a frame that the light was seen to take over the home network; it ignored the others that were tried",
+  "live": "true if Govee lists the model for live colors from a computer (the way LED Studio plays effects); false if it lists it without",
+  "lan": "true if another project has the model answering over the home network (LAN Control)",
+  "app_segments": "how many segments the Govee app colors it in; not the number of sections in a live frame, but a hint when that is not known",
+  "sections_most": "the most colors in a frame that the light was seen to take",
+  "rows_of": "its sections run in rows of this many, back and forth",
+  "bars_of": "it is two bars of this many sections each",
+  "blend": "false where the light should be sent its colors unblended",
+  "live_source": "where 'live' came from",
+  "lan_source": "where 'lan' and 'app_segments' came from",
+  "sections_source": "where 'sections' came from, if not the entry's main source",
+  "blend_source": "where 'blend' came from"
  },
  "models": [
+  {
+   "make": "govee",
+   "model": "H1232",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1250",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 17,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1252",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 17,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1270",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H12D0",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 3,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1310",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1401",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H14A1",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H14C0",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H14C1",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1630",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 4,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H16B0",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 17,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H16C0",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 7,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1741",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1771",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10000,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1A42",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 5,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1A43",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1A45",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1AA2",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 8,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H1AB1",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H2800",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H2A40",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H2A41",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3200",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3500",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3501",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3510",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3511",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3751",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H3A53",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10000,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5051",
+   "name": "Wi-Fi Thermo-Hygrometer",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5071",
+   "name": "Wi-Fi Thermo-Hygrometer Pro",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5080",
+   "name": "Smart Plug",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5083",
+   "name": "Circular Smart Plug",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5085",
+   "name": "Smart Plug Pro",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5086",
+   "name": "Smart Plug Pro （Energy Monitoring）",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5103",
+   "name": "Wi-Fi Thermo-Hygrometer",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5106",
+   "name": "Smart AIr Quality Monitor",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H5179",
+   "name": "Wi-Fi Thermo-Hygrometer",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6002",
+   "name": "Wi-Fi+BLE LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6003",
+   "name": "Wi-Fi RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6004",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6006",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6008",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6009",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H600A",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H600B",
+   "name": "Govee Smart Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H600C",
+   "name": "Govee Smart Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H600D",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6010",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6011",
+   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6013",
+   "name": "Govee Smart Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H601A",
+   "name": "6inch Smart RGBWW LED Downlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H601B",
+   "name": "4inch Smart RGBWW LED Downlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H601C",
+   "name": "6inch Recessed Downlight（Can Light）",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H601D",
+   "name": "4inch Recessed Downlight（Can Light）",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H601E",
+   "name": "Govee Recessed Downlight 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H601F",
+   "name": "Govee Recessed Downlight 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6020",
+   "name": "Govee Table Lamp 2 Pro x Sound by JBL",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6022",
+   "name": "Govee Table Lamp 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "sections": 132,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "rows_of": 12,
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6038",
+   "name": "Govee Wall Sconce",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 12,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6039",
+   "name": "Govee Wall Sconce",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 12,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6042",
+   "name": "Govee TV Light Bar 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 5,
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6043",
+   "name": "Govee TV Light Bars 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6046",
+   "name": "RGBIC TV Light Bars",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "sections": 20,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "bars_of": 10,
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6047",
+   "name": "RGBIC Gaming Light Bars",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6048",
+   "name": "Govee RGBIC Gaming Light Bars Pro",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6049",
+   "name": "Govee DreamView P1S Light Bars",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H604A",
+   "name": "Govee DreamView G1 Pro Gaming Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H604B",
+   "name": "Govee DreamView G1 Gaming Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H604C",
+   "name": "Govee DreamView G1S Pro Gaming Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H604D",
+   "name": "Govee DreamView G1S Gaming Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6050",
+   "name": "Govee RGB Table lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6051",
+   "name": "Table Lamp Lite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6052",
+   "name": "RGBICWW Table Lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6054",
+   "name": "Govee DreamView P1 Light Bars",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6056",
+   "name": "Flow Plus Light Bar",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6057",
+   "name": "Govee Night Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6058",
+   "name": "Govee Portable Table Lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6059",
+   "name": "RGB Night Light Mini",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H605A",
+   "name": "Govee TV Backlight 3 Lite Kit",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H605B",
+   "name": "Govee DreamView T1 Pro TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H605C",
+   "name": "Govee RGBIC TV Backlight T2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H605D",
+   "name": "Govee DreamView T1S Pro TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6061",
+   "name": "Glide Hexa Light Panels",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6062",
+   "name": "Glide Wall Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6063",
+   "name": "Govee Gaming Wall Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6065",
+   "name": "Glide Y Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6066",
+   "name": "Glide Hexa Pro Light Panels",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6067",
+   "name": "Glide Tri Light Panels",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6069",
+   "name": "Govee Mini Panel Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "sections": 20,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H606A",
+   "name": "Govee Glide Hexa Light Panel Ultra",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6071",
+   "name": "Smart LED floor lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6072",
+   "name": "RGBICWW Floor Lamp",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 8,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6073",
+   "name": "Smart RGB Floor Lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6075",
+   "name": "Smart LED floor lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6076",
+   "name": "RGBICW Floor Lamp Basic",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6078",
+   "name": "Govee RGBICWW Floor Lamp",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6079",
+   "name": "Govee RGBICWW Floor Lamp",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H607C",
+   "name": "Govee RGBICWW Floor Lamp 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "sections": 174,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6087",
+   "name": "RGBIC Fixture Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 12,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6088",
+   "name": "Govee RGBIC Cube Wall Sconces",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H608A",
+   "name": "5m String Downlights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H608B",
+   "name": "3m String Downlights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H608C",
+   "name": "2m String Downlights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H608D",
+   "name": "10m String Downlights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6092",
+   "name": "Govee Galaxy Light Projector",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6093",
+   "name": "Star Light Projector(Aurora)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 0,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6094",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6095",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6097",
+   "name": "Govee TV Backlight 3 Lite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6098",
+   "name": "Govee Smart TV Backlight 3S",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6099",
+   "name": "Govee TV Backlight 3 Lite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H609D",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60A0",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60A1",
+   "name": "12inch Ceiling Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60A4",
+   "name": "Govee Square Ceiling Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 11,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60A6",
+   "name": "Govee Ceiling Light Pro",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60B0",
+   "name": "Govee Uplighter Floor Lamp",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60B1",
+   "name": "Govee Torchiere Floor Lamp",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 3,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60B2",
+   "name": "Govee Tree Floor Lamp",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60B3",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 3,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H60C1",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 3,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H610A",
+   "name": "Glide Lively Wall Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 12,
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H610B",
+   "name": "Glide Music Wall Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H610E",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 7,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H610F",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 7,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6110",
+   "name": "2*5m MultiColor Strip Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
   {
    "make": "govee",
    "model": "H6117",
@@ -33,7 +1343,118 @@
    "led_pitch_cm": 3.33,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Two rolls of 5 m."
+   "note": "Two rolls of 5 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H611A",
+   "name": "2*10m RGBIC Strip Light with Alexa",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6121",
+   "name": "10m RGB Strip Light with Alexa",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H612A",
+   "name": "5m RGBIC+W Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H612B",
+   "name": "7.5m RGBIC+W Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H612C",
+   "name": "10m RGBIC+W Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H612D",
+   "name": "2*7.5m RGBIC+W Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 20,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H612E",
+   "name": "2*10m RGBIC+W Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H612F",
+   "name": "3m RGBIC+W Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 9000,
+   "sections": 12,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6141",
+   "name": "5m Smart MultiColor  Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6142",
+   "name": "2*5m Smart MultiColor  Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -45,7 +1466,11 @@
    "leds": 150,
    "led_pitch_cm": 3.33,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -58,7 +1483,97 @@
    "led_pitch_cm": 3.33,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Two rolls of 5 m."
+   "note": "Two rolls of 5 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H614E",
+   "name": "2*15m RGB Strip Light with Alexa",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6154",
+   "name": "2*7.5m RGB Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6159",
+   "name": "5m MultiColor Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "sections": 1,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H615A",
+   "name": "5m RGB Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H615B",
+   "name": "10m RGB Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H615C",
+   "name": "15m RGB Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H615D",
+   "name": "20m RGB Strip Light with Alexa",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H615E",
+   "name": "30m RGB Strip Light with Alexa",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -70,7 +1585,80 @@
    "leds": 150,
    "led_pitch_cm": 3.33,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H6167",
+   "name": "2.4m RGBIC TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 12,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6168",
+   "name": "2*0.7m+2*1.2m RGBIC TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6169",
+   "name": "4.6m RGBIC TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H616C",
+   "name": "10m RGBIC Outdoor Strip Lights 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H616D",
+   "name": "2*7.5m RGBIC Outdoor Strip Lights 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H616E",
+   "name": "2*10m RGBIC Outdoor Strip Lights 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -82,7 +1670,11 @@
    "leds": 240,
    "led_pitch_cm": 4.17,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -95,7 +1687,11 @@
    "led_pitch_cm": 4.17,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Two rolls of 10 m."
+   "note": "Two rolls of 10 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -107,7 +1703,11 @@
    "leds": 150,
    "led_pitch_cm": 6.67,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -120,7 +1720,30 @@
    "led_pitch_cm": 5.56,
    "source": "https://us.govee.com/products/govee-wi-fi-rgbic-outdoor-strip-lights",
    "confidence": "official",
-   "note": "Three rolls of 10 m; the maker's page gives 18 LEDs a metre."
+   "note": "Three rolls of 10 m; the maker's page gives 18 LEDs a metre.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H617E",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6182",
+   "name": "Wi-Fi MultiColor  TV  Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -133,7 +1756,12 @@
    "led_pitch_cm": 5.56,
    "lan_sections": 15,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
   },
   {
    "make": "govee",
@@ -146,7 +1774,12 @@
    "led_pitch_cm": 5.56,
    "lan_sections": 15,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
   },
   {
    "make": "govee",
@@ -160,7 +1793,59 @@
    "lan_sections": 15,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Two rolls of 10 m."
+   "note": "Two rolls of 10 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
+  },
+  {
+   "make": "govee",
+   "model": "H618F",
+   "name": "2*15m RGBIC LED Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H618G",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6195",
+   "name": "2*10m Smart MultiColor  Strip Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6198",
+   "name": "Govee DreamView T1S TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6199",
+   "name": "Govee DreamView T1 TV Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -173,7 +1858,26 @@
    "led_pitch_cm": 4.17,
    "lan_sections": 10,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "sections": 20,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)"
+  },
+  {
+   "make": "govee",
+   "model": "H619B",
+   "name": "7.5m RGBIC Pro Strip Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -192,7 +1896,24 @@
    "accepts": [
     20,
     40
-   ]
+   ],
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
+  },
+  {
+   "make": "govee",
+   "model": "H619D",
+   "name": "2*7.5m RGBIC Pro Strip Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -206,7 +1927,78 @@
    "lan_sections": 10,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Two rolls of 10 m."
+   "note": "Two rolls of 10 m.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
+  },
+  {
+   "make": "govee",
+   "model": "H619Z",
+   "name": "3m RGBIC Pro Strip Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61A0",
+   "name": "3m RGBIC Neon Rope Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61A1",
+   "name": "2m RGBIC Neon Rope Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61A2",
+   "name": "5m RGBIC Neon Rope Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61A3",
+   "name": "4m RGBIC Neon Rope Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61A5",
+   "name": "10m RGBIC Neon Rope Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -217,7 +2009,11 @@
    "length_m": 10,
    "source": "https://us.govee.com/products/govee-rgbic-outdoor-neon-rope-light",
    "confidence": "official",
-   "note": "The maker's own figures for the number of LEDs disagree (840 and 1620), so none is given here."
+   "note": "The maker's own figures for the number of LEDs disagree (840 and 1620), so none is given here.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -228,7 +2024,19 @@
    "length_m": 20,
    "source": "https://us.govee.com/products/govee-rgbic-outdoor-neon-rope-light",
    "confidence": "official",
-   "note": "Two ropes of 10 m."
+   "note": "Two ropes of 10 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H61B1",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -240,7 +2048,11 @@
    "leds": 180,
    "led_pitch_cm": 1.67,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -253,7 +2065,12 @@
    "lan_sections": 15,
    "source": "https://us.govee.com/products/govee-rgbic-led-strip-lights-with-covers",
    "confidence": "official",
-   "note": "60 LEDs a metre."
+   "note": "60 LEDs a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 7200
   },
   {
    "make": "govee",
@@ -267,7 +2084,12 @@
    "lan_sections": 15,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Can be cut: a cut strip is shorter than this says."
+   "note": "Can be cut: a cut strip is shorter than this says.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
   },
   {
    "make": "govee",
@@ -279,7 +2101,78 @@
    "led_pitch_cm": 1.67,
    "source": "https://us.govee.com/products/govee-rgbic-led-strip-lights-with-covers",
    "confidence": "official",
-   "note": "60 LEDs a metre."
+   "note": "60 LEDs a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H61B8",
+   "name": "Govee Strip Light with Skyline Kit",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61B9",
+   "name": "Govee Strip Light with Skyline Kit",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61BA",
+   "name": "5m RGBICW LED Strip Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61BC",
+   "name": "10m RGBICW LED Strip Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61BE",
+   "name": "2*10m RGBICW LED Strip Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H61C2",
+   "name": "2m RGBIC Neon Rope Light for desks",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -292,7 +2185,11 @@
    "led_pitch_cm": 1.19,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "The maker gives 42 sections, 14 a metre."
+   "note": "The maker gives 42 sections, 14 a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -303,7 +2200,20 @@
    "length_m": 5,
    "source": "https://us.govee.com/products/govee-rgbic-led-neon-rope-lights-for-desks",
    "confidence": "official",
-   "note": "The maker gives 14 sections a metre."
+   "note": "The maker gives 14 sections a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H61D2",
+   "name": "2m Govee Neon Rope Light 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -316,7 +2226,24 @@
    "led_pitch_cm": 1.19,
    "lan_sections": 15,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
+  },
+  {
+   "make": "govee",
+   "model": "H61D4",
+   "name": "4m Govee Neon Rope Light 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 0,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -328,7 +2255,22 @@
    "leds": 420,
    "led_pitch_cm": 1.19,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H61D6",
+   "name": "10m Govee Neon Rope Light 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -340,7 +2282,11 @@
    "leds": 120,
    "led_pitch_cm": 1.67,
    "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official"
+   "confidence": "official",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -353,7 +2299,11 @@
    "led_pitch_cm": 1.67,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Can be cut: a cut strip is shorter than this says."
+   "note": "Can be cut: a cut strip is shorter than this says.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -365,7 +2315,12 @@
    "lan_sections": 15,
    "source": "https://us.govee.com/products/govee-cob-strip-light-pro",
    "confidence": "official",
-   "note": "A continuous line of light, with a cut mark every 8 cm."
+   "note": "A continuous line of light, with a cut mark every 8 cm.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500
   },
   {
    "make": "govee",
@@ -377,7 +2332,12 @@
    "lan_sections": 15,
    "source": "https://us.govee.com/products/govee-cob-strip-light-pro",
    "confidence": "official",
-   "note": "A continuous line of light, with a cut mark every 8 cm."
+   "note": "A continuous line of light, with a cut mark every 8 cm.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
   },
   {
    "make": "govee",
@@ -390,7 +2350,12 @@
    "lan_sections": 4,
    "source": "https://us.govee.com/products/govee-led-strip-light-2-pro",
    "confidence": "official",
-   "note": "60 LEDs a metre."
+   "note": "60 LEDs a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 4
   },
   {
    "make": "govee",
@@ -403,7 +2368,12 @@
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-led-strip-light-2-pro",
    "confidence": "official",
-   "note": "60 LEDs a metre."
+   "note": "60 LEDs a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
   },
   {
    "make": "govee",
@@ -416,7 +2386,534 @@
    "lan_sections": 15,
    "source": "https://us.govee.com/products/govee-led-strip-light-2-pro",
    "confidence": "official",
-   "note": "60 LEDs a metre."
+   "note": "60 LEDs a metre.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
+  },
+  {
+   "make": "govee",
+   "model": "H6601",
+   "name": "Govee AI Gaming Sync Box Kit",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6602",
+   "name": "Govee AI Gaming Sync Box with Backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6603",
+   "name": "Govee AI Sync Box Kit 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6604",
+   "name": "Govee AI Sync Box 2 with backlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6608",
+   "name": "Govee Gaming Light Kit G1",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6609",
+   "name": "Govee Gaming Light Strip G1",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 18,
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6630",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6631",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6640",
+   "name": "3m Govee Neon Rope Light for Wall Lining",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 14,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6641",
+   "name": "5m Govee Neon Rope Light for Wall Lining",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 14,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6671",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 14,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6672",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6800",
+   "name": "Christmas Tree LIghts",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6810",
+   "name": "240LED Net Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6811",
+   "name": "480LED Net Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "sections_most": 82,
+   "sections_source": "LedFx's Govee notes (github.com/LedFx/LedFx, docs/devices/govee.md): 82 is the most it takes",
+   "source": "LedFx's Govee notes (github.com/LedFx/LedFx, docs/devices/govee.md): 82 is the most it takes",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6840",
+   "name": "Govee Cone Tree Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6841",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6860",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6861",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6870",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H6871",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7012",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 0,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7013",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 0,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7020",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7021",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7025",
+   "name": "LED Bulb String Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7026",
+   "name": "Govee Outdoor Clear Bulb String Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7027",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7028",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H702A",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H702B",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H702C",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 0,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7030",
+   "name": "LED Bulb String Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7033",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7037",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7038",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7039",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H703A",
+   "name": "15m Dots String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H703B",
+   "name": "30m Dots String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7041",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7042",
+   "name": "LED Bulb String Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7045",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7046",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7050",
+   "name": "Smart Ground Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7051",
+   "name": "Smart Ground Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7052",
+   "name": "15m Outdoor Ground Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7053",
+   "name": "30m Outdoor Ground Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7055",
+   "name": "Govee RGBIC Path Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7056",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 8,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7057",
+   "name": "Outdoor Flood Lights 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7058",
+   "name": "Outdoor Flood Lights 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -428,7 +2925,11 @@
    "leds": 72,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "72 lights along 30 m."
+   "note": "72 lights along 30 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -440,7 +2941,11 @@
    "leds": 36,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "36 lights along 15 m."
+   "note": "36 lights along 15 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -452,7 +2957,11 @@
    "leds": 108,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "108 lights along 45 m."
+   "note": "108 lights along 45 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -465,7 +2974,12 @@
    "lan_sections": 9,
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
-   "note": "The maker gives 417 mm from one light to the next."
+   "note": "The maker gives 417 mm from one light to the next.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 9
   },
   {
    "make": "govee",
@@ -478,7 +2992,12 @@
    "lan_sections": 21,
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
-   "note": "The maker gives 417 mm from one light to the next."
+   "note": "The maker gives 417 mm from one light to the next.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 21
   },
   {
    "make": "govee",
@@ -491,7 +3010,105 @@
    "lan_sections": 15,
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
-   "note": "The maker gives 417 mm from one light to the next."
+   "note": "The maker gives 417 mm from one light to the next.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
+  },
+  {
+   "make": "govee",
+   "model": "H7060",
+   "name": "4 Pack RGBIC Flood Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7061",
+   "name": "2 Pack RGBIC Flood Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7062",
+   "name": "6 Pack RGBIC Flood Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7063",
+   "name": "Govee Outdoor Flood Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7065",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7066",
+   "name": "Govee RGBIC Spotlights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7067",
+   "name": "Govee Outdoor Deck Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7068",
+   "name": "Govee Outdoor Deck Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7069",
+   "name": "Govee Outdoor Deck Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -503,7 +3120,11 @@
    "leds": 60,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "60 lights along 30 m."
+   "note": "60 lights along 30 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -516,7 +3137,12 @@
    "lan_sections": 16,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "90 lights along 45 m."
+   "note": "90 lights along 45 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 16
   },
   {
    "make": "govee",
@@ -528,7 +3154,60 @@
    "leds": 120,
    "source": "https://us.govee.com/products/govee-rgbicww-led-permanent-outdoor-lights",
    "confidence": "official",
-   "note": "120 lights along 60 m."
+   "note": "120 lights along 60 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H7070",
+   "name": "Govee Outdoor Projector Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7071",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7072",
+   "name": "Govee Outdoor Lamp Post Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7073",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7075",
+   "name": "Govee Outdoor Wall light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -538,7 +3217,91 @@
    "sections": 36,
    "source": "owner",
    "confidence": "owner",
-   "note": "Has a shape of its own (drawn as a 3D model), so no distance between lights applies. Sections, found on a real one: the large top light, the large bottom light, then 17 up the left strip and 17 up the right."
+   "note": "Has a shape of its own (drawn as a 3D model), so no distance between lights applies. Sections, found on a real one: the large top light, the large bottom light, then 17 up the left strip and 17 up the right.",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
+  },
+  {
+   "make": "govee",
+   "model": "H7078",
+   "name": "Govee Outdoor Wall light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 4,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H707A",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H707B",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H707C",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7086",
+   "name": "Govee Outdoor Garden Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7087",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7093",
+   "name": "Govee Outdoor Spotlights 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 2,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7094",
+   "name": "Govee Outdoor Spotlights 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 4,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -552,7 +3315,12 @@
    "lan_sections": 15,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "Not made to be cut."
+   "note": "Not made to be cut.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
   },
   {
    "make": "govee",
@@ -565,7 +3333,12 @@
    "led_pitch_cm": 5.56,
    "lan_sections": 20,
    "source": "https://us.govee.com/products/govee-rgbicww-outdoor-led-strip-lights",
-   "confidence": "official"
+   "confidence": "official",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 20
   },
   {
    "make": "govee",
@@ -577,7 +3350,60 @@
    "lan_sections": 15,
    "source": "https://us.govee.com/products/govee-rgbicww-outdoor-led-strip-lights",
    "confidence": "official",
-   "note": "Length from the maker; the number of LEDs is not given."
+   "note": "Length from the maker; the number of LEDs is not given.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15
+  },
+  {
+   "make": "govee",
+   "model": "H70B1",
+   "name": "1.5*2m 520LED Curtain Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "sections": 20,
+   "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "note": "LedFx's notes say it stops working above about 20 colors in a frame.",
+   "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H70B3",
+   "name": "520LED Curtain Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H70B4",
+   "name": "1040LED Curtain Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H70B5",
+   "name": "1560LED Curtain Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 3,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -588,7 +3414,30 @@
    "spacing_cm": 5.31,
    "source": "https://us.govee.com/products/govee-curtain-lights",
    "confidence": "official",
-   "note": "960 LEDs, 2.09 inches apart."
+   "note": "960 LEDs, 2.09 inches apart.",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+  },
+  {
+   "make": "govee",
+   "model": "H70B8",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H70BC",
+   "name": "400LED Curtain Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -600,7 +3449,11 @@
    "leds": 100,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "100 lights along 10 m."
+   "note": "100 lights along 10 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -612,7 +3465,11 @@
    "leds": 200,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "200 lights along 20 m."
+   "note": "200 lights along 20 m.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
   },
   {
    "make": "govee",
@@ -624,7 +3481,12 @@
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-christmas-string-lights-2",
    "confidence": "official",
-   "note": "The number of lights is not given."
+   "note": "The number of lights is not given.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
   },
   {
    "make": "govee",
@@ -636,7 +3498,12 @@
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-christmas-string-lights-2",
    "confidence": "official",
-   "note": "The number of lights is not given."
+   "note": "The number of lights is not given.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
   },
   {
    "make": "govee",
@@ -648,7 +3515,32 @@
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-christmas-string-lights-2",
    "confidence": "official",
-   "note": "The number of lights is not given."
+   "note": "The number of lights is not given.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
+  },
+  {
+   "make": "govee",
+   "model": "H70C9",
+   "name": "100m Christmas String Lights 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H70CB",
+   "name": "20m RGBIC String Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
   },
   {
    "make": "govee",
@@ -660,7 +3552,12 @@
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-icicle-lights",
    "confidence": "official",
-   "note": "Hangs in drops; the spacing of the drops is not given."
+   "note": "Hangs in drops; the spacing of the drops is not given.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
   },
   {
    "make": "govee",
@@ -673,7 +3570,563 @@
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-icicle-lights",
    "confidence": "official",
-   "note": "Two rolls, 160 drops; the spacing of the drops is not given."
+   "note": "Two rolls, 160 drops; the spacing of the drops is not given.",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10
+  },
+  {
+   "make": "govee",
+   "model": "H70D3",
+   "name": "30m RGBIC Outdoor Icicle Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7101",
+   "name": "Smart Tower Fan",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7102",
+   "name": "Smart Tower Fan",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7105",
+   "name": "Smart Tower Fan 2 Max (42 Inch)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7106",
+   "name": "Smart Tower Fan 2 (36inch)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7122",
+   "name": "Smart Air Purifier",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7123",
+   "name": "Smart Pet Air Purifier",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7124",
+   "name": "Smart Air Purifier 2 (Sensor)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7126",
+   "name": "Smart Mini Air Purifier",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7128",
+   "name": "Smart Air Purifier 2 Pro",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7129",
+   "name": "Smart Air Purifier 2 Pro (Sensor)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H712C",
+   "name": "Smart Air Purifier 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7131",
+   "name": "Smart Portable Space Heater",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7135",
+   "name": "Smart Space Heater Lite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7140",
+   "name": "Smart Humidifier Lite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7142",
+   "name": "Smart Humidifier",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7143",
+   "name": "Cool and Warm Mist Humidifier",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7145",
+   "name": "Smart Humidifier 2 (6L)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7151",
+   "name": "Smart Dehumidifier Max",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7152",
+   "name": "Smart Dehumidifier Max (Pump)",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H7172",
+   "name": "Smart Countertop Ice Maker",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H717D",
+   "name": "Smart Countertop Ice Maker",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H800B",
+   "name": "Govee Smart Bulb",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8015",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H801A",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H801B",
+   "name": "15m Permanent Outdoor Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H801C",
+   "name": "Govee Rescessed Downlight",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H801D",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8022",
+   "name": "Govee Table Lamp 2S",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8025",
+   "name": "Govee Outdoor Clear Bulb String Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8026",
+   "name": "Govee Outdoor Clear Bulb String Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H802A",
+   "name": "5m RGBIC Basic Strip Lights with Alexa",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 15,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8048",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8057",
+   "name": "Outdoor Flood Lights 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H805A",
+   "name": "30m Permanent Outdoor Lights Elite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H805B",
+   "name": "15m Permanent Outdoor Lights Elite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H805C",
+   "name": "45m Permanent Outdoor Lights Elite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 9,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H805D",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 6500,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8066",
+   "name": "Govee Smart Outdoor Spotlight",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8069",
+   "name": "Govee Mini Panel Lights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "blend": false,
+   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8072",
+   "name": "Govee RGBICWW Floor Lamp",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 8,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8076",
+   "name": "Govee RGBICW Floor Lamp Lite",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H807C",
+   "name": "Govee Corner Floor Lamp 2",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H808A",
+   "name": "5m String Downlights",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 5,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8098",
+   "name": "Govee Smart TV Backlight 3S",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H80A1",
+   "name": "12inch Ceiling Light",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 14,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H80A4",
+   "name": "Govee Square Ceiling Light",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H80B5",
+   "name": "5m RGBIC LED Strip Light with Cover",
+   "live": true,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H80C4",
+   "name": "20m Christmas String Lights 2",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H80C5",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 10,
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H80D1",
+   "name": "10m RGBIC Outdoor Icicle Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "app_segments": 0,
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8604",
+   "name": "Govee Smart AI Sync Box",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8630",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8811",
+   "name": "480LED Net Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8840",
+   "name": "Cone Tree Lights",
+   "live": false,
+   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
+   "confidence": "community"
+  },
+  {
+   "make": "govee",
+   "model": "H8841",
+   "lan": true,
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "confidence": "community"
   },
   {
    "make": "hue",
@@ -717,6 +4170,124 @@
   },
   {
    "make": "hue",
+   "model": "Festavia globe 14 m",
+   "name": "Festavia globe outdoor string lights, 14 m (North America)",
+   "kind": "string",
+   "length_m": 14,
+   "lights": 16,
+   "spacing_cm": 88,
+   "source": "https://www.philips-hue.com/en-ca/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-14-m-45-ft/046677591410",
+   "note": "The 14 m sold in Australia and Europe has 20 globes, 70 cm apart.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 21 m",
+   "name": "Festavia globe outdoor string lights, 21 m (Australia and Europe)",
+   "kind": "string",
+   "length_m": 21,
+   "lights": 30,
+   "spacing_cm": 70,
+   "source": "https://www.philips-hue.com/en-au/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-21-m/8721103062871",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 28 m",
+   "name": "Festavia globe outdoor string lights, 28 m (North America)",
+   "kind": "string",
+   "length_m": 28,
+   "lights": 32,
+   "spacing_cm": 88,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-91-ft/046677591441",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 7 m",
+   "name": "Festavia globe outdoor string lights, 7 m (North America)",
+   "kind": "string",
+   "length_m": 7,
+   "lights": 8,
+   "spacing_cm": 88,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-7-m-22-ft/046677591380",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia permanent 150 ft",
+   "name": "Festavia permanent outdoor lights, 150 ft",
+   "kind": "permanent lights",
+   "length_m": 45.72,
+   "lights": 80,
+   "spacing_cm": 57,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-permanent-outdoor-lights-150-ft-white-string/046677607647",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia permanent 90 ft",
+   "name": "Festavia permanent outdoor lights, 90 ft",
+   "kind": "permanent lights",
+   "length_m": 27.43,
+   "lights": 48,
+   "spacing_cm": 57,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-permanent-outdoor-lights-90-ft-white-string/046677607654",
+   "note": "The maker gives 22.4 inches between lights. Can be cut; a cut string cannot be made longer again.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Flux strip light 3 m",
+   "name": "Flux strip light, 3 m",
+   "kind": "strip",
+   "length_m": 3.0,
+   "source": "https://www.philips-hue.com/en-gb/p/lightstrips-flux-strip-light-3-m/8721103087836",
+   "note": "Can be cut and extended; the maker gives no figure for either.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Gradient lightstrip 2 m",
+   "name": "Gradient lightstrip, 2 m",
+   "kind": "strip",
+   "length_m": 2.0,
+   "source": "https://philips-hue.com/en-sg/p/hue-white-and-color-ambiance-gradient-lightstrip-2-meter/8719514340022",
+   "confidence": "official",
+   "note": "Takes 1 m extensions, up to 10 m.",
+   "zones": 3,
+   "zones_source": "community (hueblog.com)"
+  },
+  {
+   "make": "hue",
+   "model": "Lightstrip Plus 2 m",
+   "name": "Lightstrip Plus, 2 m",
+   "kind": "strip",
+   "length_m": 2.0,
+   "source": "https://philips-hue.com/en-my/p/hue-white-and-color-ambiance-lightstrip-plus-base-v4-2-meter/8718699703585",
+   "note": "One color along its whole length. Takes 1 m extensions, up to 10 m.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Play gradient light tube compact",
+   "name": "Play gradient light tube, compact",
+   "kind": "tube",
+   "length_m": 0.878,
+   "source": "https://philips-hue.com/en-us/p/hue-white-and-color-ambiance-play-gradient-light-tube-compact/046677803537",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Play gradient light tube large",
+   "name": "Play gradient light tube, large",
+   "kind": "tube",
+   "length_m": 1.464,
+   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambiance-play-gradient-light-tube-large/8719514407626",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
    "model": "Play gradient lightstrip 55",
    "name": "Play gradient lightstrip, 55 inch",
    "kind": "strip",
@@ -751,100 +4322,12 @@
   },
   {
    "make": "hue",
-   "model": "Gradient lightstrip 2 m",
-   "name": "Gradient lightstrip, 2 m",
-   "kind": "strip",
-   "length_m": 2.0,
-   "source": "https://philips-hue.com/en-sg/p/hue-white-and-color-ambiance-gradient-lightstrip-2-meter/8719514340022",
-   "confidence": "official",
-   "note": "Takes 1 m extensions, up to 10 m.",
-   "zones": 3,
-   "zones_source": "community (hueblog.com)"
-  },
-  {
-   "make": "hue",
-   "model": "Play gradient light tube large",
-   "name": "Play gradient light tube, large",
-   "kind": "tube",
-   "length_m": 1.464,
-   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambiance-play-gradient-light-tube-large/8719514407626",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Play gradient light tube compact",
-   "name": "Play gradient light tube, compact",
-   "kind": "tube",
-   "length_m": 0.878,
-   "source": "https://philips-hue.com/en-us/p/hue-white-and-color-ambiance-play-gradient-light-tube-compact/046677803537",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Festavia globe 7 m",
-   "name": "Festavia globe outdoor string lights, 7 m (North America)",
-   "kind": "string",
-   "length_m": 7,
-   "lights": 8,
-   "spacing_cm": 88,
-   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-7-m-22-ft/046677591380",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Festavia globe 14 m",
-   "name": "Festavia globe outdoor string lights, 14 m (North America)",
-   "kind": "string",
-   "length_m": 14,
-   "lights": 16,
-   "spacing_cm": 88,
-   "source": "https://www.philips-hue.com/en-ca/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-14-m-45-ft/046677591410",
-   "note": "The 14 m sold in Australia and Europe has 20 globes, 70 cm apart.",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Festavia globe 28 m",
-   "name": "Festavia globe outdoor string lights, 28 m (North America)",
-   "kind": "string",
-   "length_m": 28,
-   "lights": 32,
-   "spacing_cm": 88,
-   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-91-ft/046677591441",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Festavia globe 21 m",
-   "name": "Festavia globe outdoor string lights, 21 m (Australia and Europe)",
-   "kind": "string",
-   "length_m": 21,
-   "lights": 30,
-   "spacing_cm": 70,
-   "source": "https://www.philips-hue.com/en-au/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-21-m/8721103062871",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Festavia permanent 90 ft",
-   "name": "Festavia permanent outdoor lights, 90 ft",
-   "kind": "permanent lights",
-   "length_m": 27.43,
-   "lights": 48,
-   "spacing_cm": 57,
-   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-permanent-outdoor-lights-90-ft-white-string/046677607654",
-   "note": "The maker gives 22.4 inches between lights. Can be cut; a cut string cannot be made longer again.",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Festavia permanent 150 ft",
-   "name": "Festavia permanent outdoor lights, 150 ft",
-   "kind": "permanent lights",
-   "length_m": 45.72,
-   "lights": 80,
-   "spacing_cm": 57,
-   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-permanent-outdoor-lights-150-ft-white-string/046677607647",
+   "model": "Play light bar",
+   "name": "Play light bar",
+   "kind": "bar",
+   "length_m": 0.253,
+   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambience-play-light-bar-single-pack/7820131P7",
+   "note": "One color.",
    "confidence": "official"
   },
   {
@@ -854,36 +4337,6 @@
    "kind": "lamp",
    "length_m": 0.553,
    "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambiance-gradient-signe-table-lamp/8718696176238",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Lightstrip Plus 2 m",
-   "name": "Lightstrip Plus, 2 m",
-   "kind": "strip",
-   "length_m": 2.0,
-   "source": "https://philips-hue.com/en-my/p/hue-white-and-color-ambiance-lightstrip-plus-base-v4-2-meter/8718699703585",
-   "note": "One color along its whole length. Takes 1 m extensions, up to 10 m.",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Flux strip light 3 m",
-   "name": "Flux strip light, 3 m",
-   "kind": "strip",
-   "length_m": 3.0,
-   "source": "https://www.philips-hue.com/en-gb/p/lightstrips-flux-strip-light-3-m/8721103087836",
-   "note": "Can be cut and extended; the maker gives no figure for either.",
-   "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Play light bar",
-   "name": "Play light bar",
-   "kind": "bar",
-   "length_m": 0.253,
-   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambience-play-light-bar-single-pack/7820131P7",
-   "note": "One color.",
    "confidence": "official"
   }
  ],

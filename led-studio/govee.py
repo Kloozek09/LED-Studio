@@ -213,10 +213,10 @@ def _packet(kind, payload):
 LIVE_ON, LIVE_OFF = _packet(0xB1, b"\x01"), _packet(0xB1, b"\x00")
 
 
-def frame(colors, blend=True):
+def frame(colors, blend=True, most=MOST):
     """One frame: colors is the bytes red, green, blue for each section, in order (at most MOST sections: any more are left off).
     blend: let the light shade smoothly from each color to the next along its length."""
-    count = min(len(colors) // 3, MOST)
+    count = min(len(colors) // 3, most, 255)             # `most` above MOST only for a light known to take that many
     return _packet(0xB0, bytes([1 if blend else 0, count]) + bytes(colors[:count * 3]))
 
 

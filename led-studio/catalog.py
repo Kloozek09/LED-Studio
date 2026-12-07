@@ -85,25 +85,57 @@ def spacing_cm(make, model, lights=0):
 
 
 def usual_sections(make, model, most=255):
-    """How many sections to offer for a model at setup, or 0 if nothing is known: the number it is known to take,
-    or else one for each of its LEDs, as far as one message to the light can carry. However many are chosen, the
-    lights stay where they are along the strip; more only means finer steps of color."""
+    """How many sections to set a model up with, or 0 if nothing is known: the number it is known to take. (Not
+    "one for each LED": a light ignores a frame of a size it cannot do, and a very long one has knocked a real
+    strip off the network.)"""
     entry = find(make, model) or {}
     try:
-        sure, leds = int(entry.get("sections") or 0), int(entry.get("leds") or 0)
+        return int(entry.get("sections") or 0)
     except (TypeError, ValueError):
         return 0
-    return sure or (min(leds, most) if entry.get("driven") == "sections" else 0)
 
 
 def fixed_sections(make, model):
-    """How many sections a light takes when it takes that number and ignores a frame of any other (found on a real
-    one), or 0 if that is not known."""
+    """How many sections a light takes when it was seen on a real one to take that number and ignore others
+    ("accepts" lists what it took), or 0 if that is not known."""
     entry = find(make, model) or {}
     try:
-        return int(entry.get("sections") or 0) if entry.get("driven") == "sections" else 0
+        return int(entry.get("sections") or 0) if entry.get("accepts") else 0
     except (TypeError, ValueError):
         return 0
+
+
+def tries(make, model, most=100):
+    """Numbers of sections worth trying on a light, likeliest first: what it is known to take, then what its
+    kind suggests (lights seen so far take twice or four times the segments the maker's app shows, or exactly
+    that), then the numbers most lights take. Never more than `most`, or than the model was seen to take."""
+    entry = find(make, model) or {}
+    out = []
+
+    def add(n):
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            return
+        top = min(most, int(entry.get("sections_most") or most)) if n != entry.get("sections") else 255
+        if 1 <= n <= top and n not in out:
+            out.append(n)
+    add(entry.get("sections"))
+    for n in entry.get("accepts") or []:
+        add(n)
+    app = entry.get("app_segments")
+    if isinstance(app, int) and app > 0:
+        for n in (app * 2, app * 4, app):
+            add(n)
+    for n in (20, 10, 15, 12, 40, 30):
+        add(n)
+    return out[:8]
+
+
+def fact(make, model, key, default=None):
+    """One thing the database says about a model, or the default."""
+    entry = find(make, model) or {}
+    return entry.get(key, default)
 
 
 def knows_spacing(make, model):

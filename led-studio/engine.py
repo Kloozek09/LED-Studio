@@ -543,7 +543,7 @@ class HueArea:
 
 # ---------- Govee: one light on the home network, as one device ----------
 # A light takes a color for each of a number of sections along its length and shades between them. It does not
-# say how many sections it has, so that number is chosen when it is set up, and so is the shape it hangs in.
+# say how many sections it has, so that number is chosen when it is set up. It is laid out straight; its real shape is given in the Scene Builder.
 # When the feed stops the light goes back by itself to whatever it was showing in its own app.
 
 class GoveeLight:
@@ -560,6 +560,7 @@ class GoveeLight:
         # How many colors it is sent in a frame. More than `leds` for a strip that has been cut short: the light
         # still spreads a frame over all the sections it was made with, so the ones that are gone are sent dark.
         self.frame = leds
+        self.blend = None
         self.token = None                           # (a sign-in is a thing of another kind of device)
         self.lock = threading.Lock()
         self.down = False
@@ -620,8 +621,10 @@ class GoveeLight:
             block = bytes(block).translate(self.dimmer[1])
         if self.frame > self.leds:
             block = bytes(block) + bytes(3 * (self.frame - self.leds))
+        if self.blend is None:                          # some kinds want their colors as they are, not shaded into each other
+            self.blend = catalog.fact("govee", self.sku, "blend") is not False
         try:
-            sock.sendto(govee.live_text(govee.frame(block)), (self.ip, govee.COMMAND_PORT))
+            sock.sendto(govee.live_text(govee.frame(block, self.blend, most=self.frame)), (self.ip, govee.COMMAND_PORT))
         except OSError:
             pass                                    # this machine's own network dropped for a moment: carry on
 
@@ -778,12 +781,13 @@ def make_controller(entry):
     """The device a line of the controllers file describes."""
     if entry.get("kind") == "govee":
         device = GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
-        device.frame = max(device.leds, min(govee.MOST, int(entry.get("frame") or 0)))
+        device.frame = max(device.leds, min(255, int(entry.get("frame") or 0)))
     elif is_hue(str(entry["ip"])):
         device = HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
     else:
         device = Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
     device.spacing = tidy_spacing(entry.get("spacing")) or 0        # the distance between its lights, where it was told
+    device.uid = str(entry.get("uid") or "")[:80]                   # what the device calls itself, wherever on the network it is
     return device
 
 
@@ -1527,6 +1531,113 @@ def clockwork():
             note("The clock that runs timers hit an error:" + chr(10) + traceback.format_exc())
 
 
+# ---------- a device whose address has changed ----------
+# A router can hand a light a new address at any time (after a power cut, say). Every device has a name of its own
+# that does not change: a Govee light's device id, a string controller's hardware address, a Hue bridge's id. It is
+# noted the first time the device answers. When a device then stops answering for a while, the network is asked,
+# the same way the Setup Wizard's search asks, whether that same device is somewhere else; if it is, this server's
+# own files are pointed at the new address. Nothing on the device is changed.
+
+def device_uid(c):
+    """What the device at a controller's address calls itself, or "" if it does not say."""
+    try:
+        if c.kind == "govee":
+            return str(govee.search(1.2, also=[c.ip]).get(c.ip, {}).get("id") or "")
+        if c.kind == "hue":
+            return str((hue.bridge_info(c.bridge_ip) or {}).get("id") or "")
+        g = Controller(c.name, c.ip)._http("GET", "gestalt")
+        return str(g.get("mac") or g.get("uuid") or "")
+    except Exception:
+        return ""
+
+
+def rewrite_device(c, **changes):
+    """Changes what config.json (and, for an address, the map's own list of devices) says about one device."""
+    global CONFIG, TREE
+    config = dict(CONFIG)
+    config["controllers"] = [dict(e, **changes) if e.get("ip") == c.ip else e for e in CONFIG.get("controllers", [])]
+    files = [(CONFIG_PATH, json.dumps(config, indent=2))]
+    if "ip" in changes:
+        try:
+            with open(LAYOUT, encoding="utf-8") as f:
+                layout = json.load(f)
+            at = list(CONTROLLERS).index(c)
+            if len(layout.get("devices") or []) == len(CONTROLLERS):
+                layout["devices"][at]["ip"] = changes["ip"]
+                files.append((LAYOUT, json.dumps(layout, separators=(",", ":"))))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    for path, content in files:
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            f.write(content)
+        swap_in(path + ".tmp", path)
+    CONFIG = config
+    if "ip" in changes:
+        c.ip = changes["ip"]
+        if c.kind == "hue":
+            c.bridge_ip = c.ip.split("#", 1)[0]
+        try:
+            TREE = tree_devices()
+        except Exception:
+            pass
+
+
+def learn_uid(c):
+    """Notes a device's own name, once, while it is answering."""
+    uid = device_uid(c)
+    if uid and uid != c.uid:
+        with ACTION:
+            rewrite_device(c, uid=uid)
+            c.uid = uid
+        note("%s at %s calls itself %s; that is how it will be found again if its address changes" % (c.name, c.ip, uid), detail=True)
+
+
+def look_for(c):
+    """Looks on the network for a device that has stopped answering at its address. Returns its new address, or None."""
+    if not c.uid:
+        return None
+    taken = lambda ip: any(k.ip == ip for k in CONTROLLERS) or SCENE["used_by"](ip)     # noqa: E731, F821
+    try:
+        if c.kind == "govee":
+            for ip, d in govee.search(2.5, also=setup_neighbours()).items():
+                if d.get("id") == c.uid and ip != c.ip and home_address(ip) and not taken(ip):
+                    return ip
+        elif c.kind == "hue":
+            area = c.ip.split("#", 1)[1]
+            for ip in hue.find_bridges(2.5):
+                if ip != c.bridge_ip and home_address(ip) and (hue.bridge_info(ip) or {}).get("id") == c.uid and not taken(ip + "#" + area):
+                    return ip + "#" + area
+        else:
+            for ip in sorted(setup_broadcast(2.0) | setup_ask_each(setup_neighbours())):
+                if ip == c.ip or taken(ip):
+                    continue
+                try:
+                    g = Controller(c.name, ip)._http("GET", "gestalt")
+                except Exception:
+                    continue
+                if str(g.get("mac") or g.get("uuid") or "") == c.uid:
+                    return ip
+    except Exception as e:
+        note("Looking for %s at a new address failed (%s: %s)" % (c.name, e.__class__.__name__, e), detail=True)
+    return None
+
+
+def follow(c):
+    """A device that has been away a while: if it is found at another address, carry on with it there."""
+    new = look_for(c)
+    if not new:
+        return False
+    old = c.ip
+    with ACTION:
+        if c.kind == "hue":                             # the keys its bridge gave are kept by the bridge's address
+            keys = SCENE["hue_keys"](c.bridge_ip)       # noqa: F821
+            if keys:
+                SCENE["hue_keep"](new.split("#", 1)[0], keys)      # noqa: F821
+        rewrite_device(c, ip=new)
+    note("%s has moved from %s to %s on the network (it is the same device, %s): carrying on with it there" % (c.name, old, new, c.uid))
+    return True
+
+
 HEALTH_EVERY = number(os.environ.get("LED_STUDIO_HEALTH_EVERY"), 15, 1, 600)      # seconds between looks at the devices (shorter for tests)
 
 
@@ -1539,6 +1650,7 @@ def health():
     showing its own thing) and brings it back into the feed."""
     turn = 0
     again = {}                                      # device -> (not before this moment, the wait that led to it)
+    away, asked, looked = {}, set(), {}             # turns in a row a device has not answered; whose own name was asked for; when each was last looked for
 
     def join(c):
         """Brings a device into the running feed. One that cannot be brought in is tried less and less often
@@ -1562,6 +1674,16 @@ def health():
                 streaming = STREAMER.feeding()
                 if not streaming:
                     again.clear()
+                # Its own name, asked for once while it answers; and if it has been away for a minute or more,
+                # a look for it at another address (then every five minutes at most).
+                away[id(c)] = away.get(id(c), 0) + 1 if c.down else 0
+                if not c.down and not c.uid and id(c) not in asked and not streaming:
+                    asked.add(id(c))
+                    learn_uid(c)
+                if c.down and c.uid and away[id(c)] >= 4 and time.monotonic() - looked.get(id(c), -1e9) > 300:
+                    looked[id(c)] = time.monotonic()
+                    if follow(c):
+                        away[id(c)] = 0
                 try:
                     if streaming and time.monotonic() < again.get(c.ip, (0, 0))[0]:
                         continue                    # it could not be brought in a moment ago: not yet
@@ -2344,8 +2466,11 @@ def setup_govee_find(extra):
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
                         "spacing": catalog.spacing_cm("govee", d["sku"], (getattr(mine, "frame", 0) or mine.leds) if mine else catalog.fixed_sections("govee", d["sku"])) or (getattr(mine, "spacing", 0) if mine else 0),
                         "fixed": catalog.fixed_sections("govee", d["sku"]),       # it takes this many sections and no other number: nothing to choose
+                        "tries": catalog.tries("govee", d["sku"], govee.MOST),    # numbers of sections worth trying, likeliest first
+                        "live": catalog.fact("govee", d["sku"], "live"),          # False: its maker does not list it for live colors
+                        "product": catalog.fact("govee", d["sku"], "name") or "",
                         "gapKnown": catalog.knows_spacing("govee", d["sku"]),      # nothing to ask: it follows from the strip's length
-                        "sections": catalog.usual_sections("govee", d["sku"], govee.MOST),
+                        "sections": catalog.usual_sections("govee", d["sku"]) or (catalog.tries("govee", d["sku"], govee.MOST) or [20])[0],
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
     note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
     return {"devices": devices}
@@ -2373,7 +2498,7 @@ def setup_govee_read(body):
     seen = seen if not known and 1 <= seen < n else n
     if not home_address(ip):
         raise StudioError("Choose a light first.")
-    if not 1 <= n <= govee.MOST:
+    if not 1 <= n <= govee.MOST and n != catalog.usual_sections("govee", sku):
         raise StudioError("The number of sections must be between 1 and %d." % govee.MOST)
     if shape not in GOVEE_SHAPES:
         raise StudioError("Choose how the light is hung.")
@@ -2455,7 +2580,8 @@ def setup_govee_step(body):
             n, k = int(body.get("sections")), int(body.get("k"))
         except (TypeError, ValueError):
             raise StudioError("Bad request.")
-        if not 1 <= n <= govee.MOST or not 0 <= k < n:
+        sku = re.sub(r"[^A-Za-z0-9-]", "", str(body.get("sku") or ""))[:20]
+        if not (1 <= n <= govee.MOST or n == catalog.usual_sections("govee", sku)) or not 0 <= k < n:
             raise StudioError("Bad request.")
         if STREAMER.alive() and any(c.ip == ip for c in CONTROLLERS):
             raise StudioError("This light is playing an effect. Switch it off on the mobile view first.")
@@ -2471,7 +2597,7 @@ def setup_govee_step(body):
                 govee.live(ip, True)
                 time.sleep(0.2)
                 note("Stepping along the Govee light at %s to find its last light" % ip)
-            frame = govee.frame(bytes(v for i in range(n) for v in ((255, 255, 255) if i == k else (0, 0, 60))), blend=False)
+            frame = govee.frame(bytes(v for i in range(n) for v in ((255, 255, 255) if i == k else (0, 0, 60))), blend=False, most=n)
             STEPPING.update(frame=frame, until=time.monotonic() + 120)
             for _ in range(2):
                 govee.command(ip, "razer", {"pt": base64.b64encode(frame).decode("ascii")})
@@ -2505,7 +2631,8 @@ def setup_parts(body):
             else:                                       # a Govee light: said to be one, or already set up as one
                 known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
                 if c.get("kind") == "govee" or (c.get("kind") is None and known is not None and known.kind == "govee"):
-                    if not 1 <= item["leds"] <= govee.MOST:
+                    sure = catalog.usual_sections("govee", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))
+                    if not 1 <= item["leds"] <= max(govee.MOST, sure):
                         return None
                     item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
                     # (kept from the light as it is set up only if it is being saved again unchanged: a light set up
@@ -2513,10 +2640,12 @@ def setup_parts(body):
                     same = known is not None and known.kind == "govee" and known.leds == item["leds"]
                     frame = int(c.get("frame") or (getattr(known, "frame", 0) if same else 0) or 0)
                     if frame > item["leds"]:            # a strip cut short: how many sections it is still sent
-                        if frame > govee.MOST:
+                        if frame > max(govee.MOST, sure):
                             return None
                         item["frame"] = frame
             known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
+            if known is not None and getattr(known, "uid", ""):
+                item["uid"] = known.uid                 # the device's own name, found earlier: kept
             spacing = tidy_spacing(c.get("spacing")) or (getattr(known, "spacing", 0) if known is not None else 0)
             if spacing:                                 # the distance between its lights, as it was told: kept
                 item["spacing"] = spacing
@@ -2649,6 +2778,10 @@ def report():
         extra = ["kind %s" % c.kind, "marked as %s" % ("away" if c.down else "answering"), "in the feed" if c.ready() else "not in the feed"]
         if getattr(c, "sku", ""):
             extra.append("model %s" % c.sku)
+        if getattr(c, "uid", ""):
+            extra.append("calls itself %s" % c.uid)
+        if getattr(c, "frame", c.leds) != c.leds:
+            extra.append("sent %d colors a frame (cut short)" % c.frame)
         if spacing_of(c):
             extra.append("lights %s cm apart" % spacing_of(c))
         if c.kind == "hue":
@@ -3244,7 +3377,7 @@ logbook.trace_all(globals(), (
     "find_ends", "set_hidden", "set_favorite", "borrow_tree", "return_tree", "save_design", "make_backup", "restore_backup",
     "studio_preview", "studio_stop", "studio_send_design", "studio_remove_design", "studio_save_layout", "store_preview",
     "setup_find", "setup_read", "setup_describe", "setup_hue_find", "setup_hue_pair", "setup_hue_areas", "setup_hue_read", "setup_govee_find",
-    "setup_govee_read", "setup_govee_step", "setup_save", "rename_device", "device_spacing", "resume", "tidy_renamed", "move_design", "start", "stop", "shutdown"), TRACE)
+    "setup_govee_read", "setup_govee_step", "setup_save", "follow", "learn_uid", "rename_device", "device_spacing", "resume", "tidy_renamed", "move_design", "start", "stop", "shutdown"), TRACE)
 for _kind in (Controller, HueArea, GoveeLight):
     logbook.trace_all(_kind, ("go_live", "end_live", "set_mode", "set_brightness", "probe", "check", "play_stored", "live_mode", "lost", "let_go",
                               "put_back_after_a_crash"), TRACE)
