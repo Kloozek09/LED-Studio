@@ -541,3 +541,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 #wz-grip:hover::after, #wz-grip.on::after, #wz-grip:focus-visible::after { background: var(--accent); width: 72px; margin-left: -36px; }
 #wz-grip:focus-visible { outline: none; }
 #wz-timeline.sized { max-height: none; }
+
+.setup-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.4; cursor: pointer; }
+.setup-check input { margin-top: 2px; accent-color: var(--accent); }

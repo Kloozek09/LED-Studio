@@ -159,6 +159,7 @@ export class TreeViewer {
     this.yaw = 0.6; this.pitch = 0.12; this.pan = [0, 0, 0];
     // Far enough back to fit the tree's height and its width in the current canvas shape.
     const aspect = (this.canvas.clientWidth || 1) / (this.canvas.clientHeight || 1);
+    this.refit = !(this.canvas.clientWidth > 1);
     const t = Math.tan(0.35);
     this.dist = Math.max(this.opts.yScale * 0.5 * 1.45 / t, 1.35 / (t * aspect));
   }
@@ -180,6 +181,14 @@ export class TreeViewer {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    if (this.refit && canvas.clientWidth > 1) {
+      // The camera was set while the picture was not on screen, so its shape was not known: fit it again now,
+      // looking the same way.
+      const yaw = this.yaw, pitch = this.pitch;
+      this.refit = false;
+      this.resetCamera();
+      this.yaw = yaw; this.pitch = pitch;
+    }
     if (this.opts.autoRotate && !this.dragging) { this.yaw += dt * 0.25; }
 
     const ty = this.opts.yScale * 0.5;

@@ -185,7 +185,7 @@ export function createWizard(host) {
       const a = { fps: m.fps, frameCount: m.frameCount, ledCount: m.ledCount, data: new Uint8Array(m.data), real: !model && !room };
       if (key !== wz.viewKey) {
         wz.viewKey = key;
-        const round = !room && Compose.shape(wz.comp.shape).lay === 'cone', main = host.viewOpts();
+        const round = !room && Compose.shape(wz.comp.shape).lay === 'cone' && (!!model || !host.flat()), main = host.viewOpts();      // flat lights are never shown as something round
         if (room) {
           // Each set's lights are drawn at a size to suit how closely they are packed in this picture (room.scales).
           Object.assign(wz.viewer.opts, { yScale: 1, size: main.size, halo: 0.5, closest: 0.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
@@ -745,6 +745,7 @@ export function createWizard(host) {
     wz.comp.seconds = Math.max(2, Math.min(120, Number(wz.comp.seconds) || 12));
     wz.comp.base = /^#[0-9a-f]{6}$/i.test(wz.comp.base || '') ? wz.comp.base : '#000000';
     wz.comp.layers = wz.comp.layers.filter((L) => L && Compose.type(L.type));
+    if (!entry && host.flat() && wz.comp.shape === 'cone' && !wz.comp.room) { wz.comp.shape = 'wall'; }       // a new effect for flat lights is laid out for a flat thing
     if (wz.comp.room) { wz.comp.room = true; } else { delete wz.comp.room; }
     for (const L of wz.comp.layers) {
       if (Array.isArray(L.only) && L.only.length) { L.only = L.only.filter((id) => typeof id === 'string').slice(0, 40); } else { delete L.only; }

@@ -22,6 +22,36 @@ window.fetch = async (...args) => {
 };
 
 const NAME_RE = /^[A-Za-z0-9 _\-()']{1,60}$/;
+
+// ---------- the shape of a scene's lights ----------
+// A map from the lights says where each one is, but not the true proportions: across, up and deep are each
+// stretched to fill the same range. That suits a tree (as deep as it is wide; drawn 2.6 times taller, the
+// "Height" setting). Lights on a wall, a window or a mantelpiece come out with depth they do not have, so their
+// map can be made flat (every light at the same depth), and a flat scene is then shown face on, without the
+// far side dimmed and without turning. Height is kept for each scene on this device, since no two are alike.
+const isFlat = (coords) => {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 2; i < coords.length; i += 3) { if (coords[i] < lo) { lo = coords[i]; } if (coords[i] > hi) { hi = coords[i]; } }
+  return !(hi - lo > 1e-4);
+};
+function savedHeights() { try { return JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {}; } catch (err) { return {}; } }
+function heightFor(sceneId, coords) {
+  const own = savedHeights()[sceneId];
+  if (typeof own === 'number' && own > 0) { return own; }
+  if (isFlat(coords)) { return 1; }
+  try { const v = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}').yScale; return typeof v === 'number' ? v : 2.6; } catch (err) { return 2.6; }
+}
+// Puts the main picture into the shape of the scene on screen. Called when the page opens and when the map changes.
+function applyShape() {
+  state.flat = isFlat(state.coords);
+  viewer.setOption('yScale', heightFor(state.sceneId, state.coords));
+  const tick = (key, on) => { viewer.setOption(key, on); const box = document.querySelector(`[data-opt="${key}"]`); if (box) { box.checked = on; } };
+  if (state.flat) { tick('hideFar', false); tick('autoRotate', false); }
+  const height = document.querySelector('[data-opt="yScale"]');
+  if (height) { height.value = viewer.opts.yScale; }
+  viewer.resetCamera();
+  if (state.flat) { viewer.yaw = 0; viewer.pitch = 0.03; }
+}
 const RUN_TIMEOUT_MS = 20000;
 
 const state = {
@@ -497,7 +527,7 @@ async function uploadDesign(name, a, layout, script, settings, sceneId) {
   let res = await fetch('api/remote/design?name=' + encodeURIComponent(name) + '&fps=' + a.fps, { method: 'POST', headers: to, body: a.data });
   if (!res.ok) { throw new Error(await res.text()); }
   const r = await res.json();
-  const p = previewOf(a, Float64Array.from(layout.coords));
+  const p = previewOf(a, Float64Array.from(layout.coords), sceneId);
   let bin = '';
   for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
   const sends = [['api/remote/preview?uid=' + encodeURIComponent(r.id), JSON.stringify({ v: 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) })]];
@@ -883,6 +913,26 @@ function renderTools() {
     card.addEventListener('click', () => selectEffect(t));
     grid.append(card);
   }
+  // Flat lights: not a tool with a picture of its own, just one change to the map and its way back.
+  const ico = el('span', { className: 'ico' });
+  ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="12" rx="1.5"/><path d="M8 20h8M12 17v3"/></svg>';
+  const flat = !!state.flat;
+  const card = el('button', { type: 'button', className: 'tool-card' }, ico,
+    el('strong', { textContent: flat ? 'These lights are flat' : 'Make these lights flat' }),
+    el('p', { textContent: flat
+      ? 'This scene is shown face on, with every light at the same depth. If the lights are really wound round something, put the depth back.'
+      : 'For lights on a wall, a window, a fence or a mantelpiece. Their map often comes with depth they do not have, which makes them look layered or squashed. This puts every light at the same depth. The map as it was is kept.' }),
+    el('span', { className: 'go', textContent: flat ? 'Put the depth back' : 'Make flat' }));
+  card.addEventListener('click', async () => {
+    if (!confirm(flat ? 'Put back the map as it was first read? Any stray-light corrections made since are undone too.' : 'Make this scene flat? Every effect is then drawn again for it.')) { return; }
+    card.disabled = true;
+    try {
+      if (flat) { await saveLayout('api/layout/restore'); }
+      else { await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords: state.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }))); }
+    } catch (err) { alert(err.message); }
+    renderTools();
+  });
+  grid.append(card);
 }
 
 async function loadMine() {
@@ -1091,6 +1141,7 @@ async function saveLayout(path, body) {
   thumbs.clear();
   publishAll(true);
   viewer.setLayout(state.coords, layout.strings);
+  applyShape();
   return reply;
 }
 
@@ -1546,8 +1597,8 @@ function treeFollow() {
 
 // A small moving picture of an effect: a few hundred LEDs seen from the front. Used for the cards on the
 // My effects page, the Effect Wizard's starting points and the mobile view.
-function previewOf(a, coords) {
-  const c = coords || state.coords, n = a.ledCount;
+function previewOf(a, coords, sceneId) {
+  const c = coords || state.coords, n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c);
   let minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); }
   // Leave out the few LEDs mapped far outside the tree, then thin the rest to about 600.
@@ -1556,7 +1607,14 @@ function previewOf(a, coords) {
   const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
   const stepFrame = Math.max(1, Math.ceil(a.frameCount / 120)), frames = Math.ceil(a.frameCount / stepFrame);
   const xy = [];
-  for (const i of leds) { xy.push(+c[3 * i].toFixed(3), +((c[3 * i + 1] - minY) / (maxY - minY || 1)).toFixed(3)); }
+  if (flat) {
+    // Flat lights keep their proportions: a unit up is worth as much on the card as a unit across (times the
+    // scene's Height), and the picture is shrunk if that makes it too tall for the card.
+    const rise = 0.503 * tall, high = (maxY - minY) * rise, fit = high > 1 ? 1 / high : 1;
+    for (const i of leds) { xy.push(+(c[3 * i] * fit).toFixed(3), +((c[3 * i + 1] - minY) * rise * fit + (1 - Math.min(1, high)) / 2).toFixed(3)); }
+  } else {
+    for (const i of leds) { xy.push(+c[3 * i].toFixed(3), +((c[3 * i + 1] - minY) / (maxY - minY || 1)).toFixed(3)); }
+  }
   // Seen from the front, branches hide most of the far side of a real tree, so those LEDs are dimmed here too.
   const xsAll = [], zsAll = [];
   for (let i = 0; i < n; i++) { xsAll.push(c[3 * i]); zsAll.push(c[3 * i + 2]); }
@@ -1564,7 +1622,7 @@ function previewOf(a, coords) {
   const tx = xsAll[n >> 1], tz = zsAll[n >> 1];
   const seen = leds.map((i) => {
     const dx = c[3 * i] - tx, dz = c[3 * i + 2] - tz, away = Math.hypot(dx, dz);
-    if (away < 0.15) { return 1; }
+    if (flat || away < 0.15) { return 1; }
     const facing = -dz / away, s = Math.max(0, Math.min(1, (facing + 0.45) / 0.8));
     const dim = 0.12 + 0.88 * s * s * (3 - 2 * s), edge = Math.max(0, Math.min(1, (away - 0.15) / 0.25));
     return 1 + (dim - 1) * edge;
@@ -1694,7 +1752,7 @@ async function remove() {
 const wizard = createWizard({
   $, el, NAME_RE, cats, confirmDelete, withPin, previewOf, paintThumb,
   layout: () => state.layout, coords: () => state.coords, capacity: () => state.capacity, fps: () => state.fps,
-  mine: () => state.mine, viewOpts: () => viewer.opts, showing: () => ui.page === 'wizard',
+  mine: () => state.mine, viewOpts: () => viewer.opts, flat: () => !!state.flat, showing: () => ui.page === 'wizard',
   setCats(name, list) {
     if (list.length) { cats.effects[name] = list.slice(); } else { delete cats.effects[name]; }
     saveCats();
@@ -1795,7 +1853,15 @@ function bindUi() {
     if (isCheck) { input.checked = viewer.opts[key]; } else { input.value = viewer.opts[key]; }
     input.addEventListener('input', () => {
       viewer.setOption(key, isCheck ? input.checked : Number(input.value));
-      localStorage.setItem('twinkly-studio-view', JSON.stringify(viewer.opts));
+      if (key === 'yScale') {                                 // height belongs to the scene
+        const all = savedHeights(); all[state.sceneId] = viewer.opts.yScale;
+        try { localStorage.setItem('led-studio-heights', JSON.stringify(all)); } catch (err) { /* it still applies for this visit */ }
+        thumbs.clear();
+      }
+      // What a flat scene forces (no turning, no dimming, its own height) is not kept as the choice for every scene.
+      const keep = Object.assign({}, viewer.opts);
+      if (state.flat) { let was = {}; try { was = JSON.parse(localStorage.getItem('twinkly-studio-view') || '{}'); } catch (err) { was = {}; } for (const k of ['yScale', 'hideFar', 'autoRotate']) { if (k in was) { keep[k] = was[k]; } else { delete keep[k]; } } }
+      localStorage.setItem('twinkly-studio-view', JSON.stringify(keep));
     });
   }
 
@@ -1840,6 +1906,7 @@ async function init() {
   state.layout = layout;
   state.coords = Float64Array.from(layout.coords);
   state.capacity = Math.min(...layout.devices.map((d) => d.movieCapacity));
+  state.sceneId = (setup && setup.scene) || 'main';
   rgb = new Uint8Array(layout.ledCount * 3);
   viewer.setLayout(state.coords, layout.strings);
   $('#lights-count').textContent = (setup && setup.name) || `${layout.ledCount.toLocaleString()} lights`;
@@ -1853,6 +1920,7 @@ async function init() {
   try { redraw = sessionStorage.getItem('led-republish') === '1'; sessionStorage.removeItem('led-republish'); } catch (err) { /* no storage */ }
   setTimeout(() => publishAll(redraw), 2500);
   bindUi();
+  applyShape();
   showPage('effects');
   requestAnimationFrame(tick);
 }

@@ -575,11 +575,16 @@ function check(w, problem) {
   };
   where.addEventListener('change', () => { w.into = where.value; showWhere(); });
   showWhere();
+  // Lights on a flat thing: their map usually comes with depth they do not have. Ticked, they are saved flat.
+  const flatBox = el('input', { type: 'checkbox', id: 'setup-flat', checked: !!w.flat });
+  flatBox.addEventListener('change', () => { w.flat = flatBox.checked; });
+  const flatRow = (r.controllers || []).every((c) => !c.kind) ? el('label', { className: 'setup-check' }, flatBox,
+    el('span', { textContent: ' These lights are on something flat (a wall, a window, a fence, a mantelpiece). Show them flat.' })) : null;
   const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
     el('p', { textContent: `${lights(n)} ${holders(r.controllers, L.devices.length)}. Each set is shown in its own colour. Drag to turn it.` }),
-    canvas, legend, whereRow, nameRow,
+    canvas, legend, flatRow, whereRow, nameRow,
     adding ? whereHint : null,
     flat.length ? el('p', { className: 'setup-warn', textContent: `${flat.join(' and ')} ${flat.length === 1 ? 'has' : 'have'} not been mapped in 3D in the lights' own app, so effects will not look right there. Map ${flat.length === 1 ? 'it' : 'them'} in the app, then press "Read again".` }) : null,
     changing && !adding && w.status.designs ? el('p', { className: 'setup-hint', textContent: `This replaces the current setup. The ${w.status.designs} design${w.status.designs === 1 ? '' : 's'} on the mobile view were made for the lights as they are set up now: if the lights are different, those designs drop off it until they are sent again from here.` }) : null,
@@ -622,6 +627,7 @@ async function save(w) {
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
   show(w, 4, 'Saving…', [], []);
   try {
+    if (w.flat) { r.layout = Object.assign({}, r.layout, { coords: r.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }); }
     let body = { controllers: r.controllers, layout: r.layout, name: w.name };
     const target = w.into ? (w.scenes || []).find((sc) => sc.id === w.into) : null;
     if (target) {
