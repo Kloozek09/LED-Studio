@@ -606,7 +606,7 @@ static class Core
 
     public static string NotStarted(string dir) { return "LED Studio could not be started.\n\nWhat went wrong is written in the logs folder (Start menu > LED Studio logs):\n" + LogFolder(dir); }
 
-    public static string StudioAddress(int[] ports) { return "http://localhost:" + ports[1] + "/studio/"; }
+    public static string StudioAddress(int[] ports) { string home = HomeAddress(); return "http://" + (home.Contains(" ") ? "localhost" : home) + ":" + ports[1] + "/studio/"; }
 
     // Asks Windows to show the page in the browser. False if Windows would not.
     public static bool OpenPage(string address)
@@ -892,7 +892,7 @@ class Wizard : Form
             subtitle.Text = "You will find it in the Start menu.";
             string home = Core.HomeAddress();
             Words("LED Studio is at:", 4, 20);
-            Address("http://" + (home.Contains(" ") ? "localhost" : home) + ":" + ports[1] + "/studio/", 26);
+            Address(Core.StudioAddress(ports), 26);
             Words("On a phone on your Wi-Fi, the Remote is at:", 64, 20);
             Address("http://" + home + ":" + ports[0] + "/", 86);
             Words(note.Length > 0 ? note : "The first time, LED Studio walks you through finding your lights.", 130, 56).ForeColor = note.Length > 0 ? Color.FromArgb(160, 90, 0) : Color.FromArgb(90, 96, 104);
