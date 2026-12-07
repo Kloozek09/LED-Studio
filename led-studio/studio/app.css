@@ -663,3 +663,4 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 #work-bar:has(#work-back[hidden]) { align-items: flex-start; padding: 30px 34px 20px 12px; background: none; border-bottom: 0; }
 @media (min-width: 1200px) { #work-bar:has(#work-back[hidden]) > #scene-bar { top: 28px; transform: translateX(-50%); } }
 @media (max-width: 1180px) { #work-bar:has(#work-back[hidden]) { padding: 24px 24px 16px 2px; } }
+.sb-hint[hidden] { display: none; }

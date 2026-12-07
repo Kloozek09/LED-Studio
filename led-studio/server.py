@@ -232,6 +232,32 @@ def tidy_place(value):
     return out
 
 
+def tidy_bend(value):
+    """The path a string of lights has been bent along in the Scene Builder: 2 to 16 points [across, up, deep] in
+    the string's own space, or None if it is not a sensible one."""
+    if not isinstance(value, list) or not 2 <= len(value) <= 16:
+        return None
+    path = []
+    for point in value:
+        if not isinstance(point, list) or len(point) != 3:
+            return None
+        if any(isinstance(n, bool) or not isinstance(n, (int, float)) or n != n or not -30 <= n <= 30 for n in point):
+            return None
+        path.append([round(float(n), 4) for n in point])
+    return path
+
+
+def builder_bends(source):
+    """The bends kept in a dict (the arrangement, or one saved scene), for scenes that still exist."""
+    bends = source.get("bends") if isinstance(source.get("bends"), dict) else {}
+    out = {}
+    for s in SCENES:
+        path = tidy_bend(bends.get(s["id"]))
+        if path:
+            out[s["id"]] = path
+    return out
+
+
 def builder():
     saved = read_dict(BUILDER)
     places = saved.get("objects") if isinstance(saved.get("objects"), dict) else {}
@@ -246,6 +272,7 @@ def builder():
     kept = builder_kept(saved)
     return {"objects": objects, "grid": saved.get("grid") if saved.get("grid") in GRID_STEPS else 0.5,
             "snap": saved.get("snap") is not False, "out": [s["id"] for s in SCENES if s["id"] in left],
+            "bends": builder_bends(saved),
             "saved": sorted(kept, key=str.lower), "current": saved.get("current") if saved.get("current") in kept else ""}
 
 
@@ -280,7 +307,7 @@ def builder_action(body):
         if asked[0] == "keep":
             if name not in kept and len(kept) >= MOST_KEPT:
                 return "That is as many scenes as can be kept. Delete one first."
-            kept[name] = {"objects": now["objects"], "out": now["out"]}
+            kept[name] = {"objects": now["objects"], "out": now["out"], "bends": now["bends"]}
             saved["current"] = name
         elif name not in kept:
             return "There is no saved scene of that name."
@@ -296,6 +323,7 @@ def builder_action(body):
                     objects[sid] = place
             out = kept[name].get("out") if isinstance(kept[name].get("out"), list) else []
             saved["objects"], saved["out"], saved["current"] = objects, sorted(s for s in out if scene_named(s)), name
+            saved["bends"] = builder_bends(kept[name])
         saved["saved"] = kept
         write_json(BUILDER, saved)
     return ""
@@ -313,7 +341,7 @@ def scene_mark():
         except OSError:
             pass
     built = builder()
-    mark.update(json.dumps([built["objects"], built["out"]], sort_keys=True).encode("utf-8"))
+    mark.update(json.dumps([built["objects"], built["out"], built["bends"]], sort_keys=True).encode("utf-8"))
     return mark.hexdigest()[:16]
 
 
@@ -329,9 +357,17 @@ def save_builder(body):
     leaving = body.get("out", {})
     if not isinstance(leaving, dict) or not all(isinstance(v, bool) and scene_named(k) for k, v in leaving.items()):
         return "Bad request."
+    bending = body.get("bends", {})
+    if not isinstance(bending, dict) or not all(scene_named(k) and (v is None or tidy_bend(v)) for k, v in bending.items()):
+        return "Bad request."
     with LOCK:
         built = builder()
-        objects, out = built["objects"], set(built["out"])
+        objects, out, bends = built["objects"], set(built["out"]), built["bends"]
+        for sid, path in bending.items():
+            if path is None:
+                bends.pop(sid, None)                # straightened again
+            else:
+                bends[sid] = tidy_bend(path)
         for sid, value in places.items():
             place = tidy_place(value)
             if place is None or not scene_named(sid):
@@ -340,7 +376,7 @@ def save_builder(body):
         for sid, gone in leaving.items():
             (out.add if gone else out.discard)(sid)
         saved = read_dict(BUILDER)
-        saved.update({"objects": objects, "grid": body["grid"], "snap": body["snap"], "out": sorted(out)})
+        saved.update({"objects": objects, "grid": body["grid"], "snap": body["snap"], "out": sorted(out), "bends": bends})
         write_json(BUILDER, saved)
     return None
 

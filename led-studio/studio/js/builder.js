@@ -112,6 +112,46 @@ export function rowOf(count) {
   return coords;
 }
 
+// ---------- bending a string ----------
+// A string of lights that has no real map (lights LED Studio could not read a map from, or a Govee strip, whose
+// shape was only picked from a list) can be bent in the Scene Builder to run as the real one does. The bend is a
+// path of points in the string's own space (about one unit across, as shapeOf() leaves a map); the lights are
+// spread evenly along it. It belongs to the arrangement, so saved scenes and effects for the whole scene use it.
+
+// Can this scene's lights be bent? Not ones with a real map, nor a light drawn as its 3D model.
+export function canBend(scene, mapped, model) {
+  const devices = scene.devices || [];
+  return !model && (!mapped || (devices.length > 0 && devices.every((d) => d.type === 'govee')));
+}
+
+// n lights spread evenly along a path, as a shape like shapeOf()'s (with nothing more to scale or centre).
+export function bentShape(n, path) {
+  const lens = [0];
+  for (let i = 1; i < path.length; i++) { lens.push(lens[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2])); }
+  const total = lens[lens.length - 1], unit = new Float32Array(n * 3), lo = [0, 0, 0], hi = [0, 0, 0];
+  let seg = 1;
+  for (let i = 0; i < n; i++) {
+    const want = n > 1 ? total * i / (n - 1) : total / 2;
+    while (seg < path.length - 1 && lens[seg] < want) { seg++; }
+    const span = lens[seg] - lens[seg - 1], t = span > 0 ? (want - lens[seg - 1]) / span : 0;
+    for (let a = 0; a < 3; a++) {
+      const v = path[seg - 1][a] + (path[seg][a] - path[seg - 1][a]) * t;
+      unit[3 * i + a] = v;
+      lo[a] = i ? Math.min(lo[a], v) : v;
+      hi[a] = i ? Math.max(hi[a], v) : v;
+    }
+  }
+  return { unit, n, lo, hi, norm: { cx: 0, y0: 0, cz: 0, across: 1 } };
+}
+
+// The path a string runs along before anyone has bent it: straight from its first light to its last.
+export function straightPath(shape) {
+  const u = shape.unit, n = shape.n, end = 3 * (n - 1);
+  const a = [u[0], u[1], u[2]], b = n > 1 ? [u[end], u[end + 1], u[end + 2]] : [u[0] + 0.5, u[1], u[2]];
+  if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-4) { b[0] += 0.5; }
+  return [a, b];
+}
+
 function nearSegment(px, py, a, b) {
   const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
   const t = len ? clamp(((px - a[0]) * dx + (py - a[1]) * dy) / len, 0, 1) : 0;
@@ -510,6 +550,22 @@ export function createBuilder() {
     }
 
     const o = chosen();
+    if (o && B.mode === 'bend' && o.bendable) {
+      // The path the string runs along, and a handle on each of its points: the ends, and any corner put in it.
+      const pts = pathOf(o).map((q) => project(worldOf(o, q)));
+      g.strokeStyle = 'rgba(111, 227, 165, .55)'; g.lineWidth = 1.5; g.setLineDash([5, 4]);
+      g.beginPath();
+      let pen = false;
+      for (const p of pts) { if (!p) { pen = false; continue; } if (pen) { g.lineTo(p[0], p[1]); } else { g.moveTo(p[0], p[1]); pen = true; } }
+      g.stroke(); g.setLineDash([]);
+      pts.forEach((p, i) => {
+        if (!p) { return; }
+        const hot = B.hot && B.hot.kind === 'bend' && B.hot.add === undefined && B.hot.i === i, end = i === 0 || i === pts.length - 1;
+        g.beginPath(); g.arc(p[0], p[1], hot ? 8 : 6.5, 0, Math.PI * 2);
+        g.fillStyle = hot ? '#ffffff' : end ? '#6fe3a5' : '#f4f5f6'; g.fill();
+        g.lineWidth = 2; g.strokeStyle = 'rgba(8, 9, 10, .85)'; g.stroke();
+      });
+    }
     if (o && B.mode === 'move') {
       arrowEnds(o).forEach(([from, to], a) => {
         const p = project(from), q = project(to);
@@ -619,10 +675,54 @@ export function createBuilder() {
     return best;
   }
 
+  // ---------- bending ----------
+
+  function setBend(o, path) {
+    o.bend = path && path.length > 1 ? path.map((q) => q.map((v) => +Number(v).toFixed(4))) : null;
+    o.shape = o.bend ? bentShape(o.straight.n, o.bend) : o.straight;
+  }
+  const pathOf = (o) => o.bend || straightPath(o.shape);
+  // A point in the room, in the string's own space: worldOf() undone.
+  function localOf(o, w) {
+    const p = o.place, m = turnOf(p), d = [w[0] - p.x, w[1] - p.y, w[2] - p.z];
+    return [(m[0] * d[0] + m[3] * d[1] + m[6] * d[2]) / p.size, (m[1] * d[0] + m[4] * d[1] + m[7] * d[2]) / (p.size * p.tall), (m[2] * d[0] + m[5] * d[1] + m[8] * d[2]) / p.size];
+  }
+  // Where a line from the eye through a point on screen meets the plane that faces the camera through `through`.
+  function onFacing(mx, my, through) {
+    const [w, h] = size(), v = view(), th = Math.tan(FOV / 2);
+    const nx = (mx / w * 2 - 1) * th * w / h, ny = (1 - my / h * 2) * th;
+    const d = [0, 1, 2].map((a) => -v.z[a] + v.x[a] * nx + v.y[a] * ny);
+    const along = d[0] * v.z[0] + d[1] * v.z[1] + d[2] * v.z[2];
+    if (Math.abs(along) < 1e-6) { return null; }
+    const t = ((through[0] - v.eye[0]) * v.z[0] + (through[1] - v.eye[1]) * v.z[1] + (through[2] - v.eye[2]) * v.z[2]) / along;
+    return t > 0 ? [v.eye[0] + d[0] * t, v.eye[1] + d[1] * t, v.eye[2] + d[2] * t] : null;
+  }
+  // What of the chosen string's path is under the mouse: a corner ({ i }), or a stretch between two ({ i, add: where
+  // along it, 0 to 1 }), or nothing.
+  function bendAt(mx, my) {
+    const o = chosen();
+    if (!o || !o.bendable || B.mode !== 'bend') { return null; }
+    const pts = pathOf(o).map((q) => project(worldOf(o, q)));
+    let best = null, bestD = 11;
+    pts.forEach((p, i) => { if (p) { const d = Math.hypot(p[0] - mx, p[1] - my); if (d < bestD) { bestD = d; best = { kind: 'bend', i }; } } });
+    if (best) { return best; }
+    bestD = 8;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i];
+      if (!a || !b) { continue; }
+      const d = nearSegment(mx, my, a, b);
+      if (d < bestD) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
+        bestD = d; best = { kind: 'bend', i, add: len ? clamp(((mx - a[0]) * dx + (my - a[1]) * dy) / len, 0.05, 0.95) : 0.5 };
+      }
+    }
+    return best;
+  }
+
   // ---------- changing things ----------
 
   const snapTo = (v) => (B.snap ? Math.round(v / B.grid) * B.grid : v);
-  const places = () => Object.fromEntries(B.objects.map((o) => [o.id, Object.assign({}, o.place)]));
+  const places = () => Object.assign(Object.fromEntries(B.objects.map((o) => [o.id, Object.assign({}, o.place)])), { bends: Object.fromEntries(B.objects.map((o) => [o.id, o.bend ? o.bend.map((q) => q.slice()) : null])) });
 
   function remember() {
     B.undo.push(JSON.stringify(places()));
@@ -635,7 +735,10 @@ export function createBuilder() {
     $('#sb-undo').disabled = !B.undo.length;
     if (!was) { return; }
     const old = JSON.parse(was);
-    for (const o of B.objects) { if (old[o.id]) { o.place = old[o.id]; } }
+    for (const o of B.objects) {
+      if (old[o.id]) { o.place = old[o.id]; }
+      if (old.bends && o.id in old.bends) { setBend(o, old.bends[o.id]); }
+    }
     changed();
   }
 
@@ -656,13 +759,14 @@ export function createBuilder() {
     const note = $('#sb-note');
     // Only the objects that have moved since they were last saved, so another open page's work is left alone.
     const sending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.place) !== o.kept).map((o) => [o.id, Object.assign({}, o.place)]));
+    const bending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.bend || null) !== o.keptBend).map((o) => [o.id, o.bend || null]));
     try {
       const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap }) });
+        body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap, bends: bending }) });
       if (!res.ok) { throw new Error(await res.text()); }
-      for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } }
+      for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } if (o.id in bending) { o.keptBend = JSON.stringify(bending[o.id]); } }
       note.textContent = '';
-      if (Object.keys(sending).length) { B.moved = true; }
+      if (Object.keys(sending).length || Object.keys(bending).length) { B.moved = true; }
       note.classList.remove('bad');
     } catch (err) {
       note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
@@ -672,6 +776,7 @@ export function createBuilder() {
 
   function select(id) {
     B.selected = id;
+    $('#sb-bend-note').hidden = !(B.mode === 'bend' && chosen() && !chosen().bendable);
     refresh(); showList(); showFields(); redraw();
   }
 
@@ -680,6 +785,7 @@ export function createBuilder() {
     for (const b of document.querySelectorAll('#sb-modes button')) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); }
     $('#sb-hint').textContent = '';
     glCanvas().style.cursor = mode === 'place' ? 'crosshair' : '';
+    $('#sb-bend-note').hidden = !(mode === 'bend' && chosen() && !chosen().bendable);
     redraw();
   }
 
@@ -814,6 +920,7 @@ export function createBuilder() {
     $('#sb-fields').hidden = !o;
     if (!o) { return; }
     $('#sb-name').textContent = o.name;
+    $('#sb-straight').hidden = !o.bend;
     for (const input of document.querySelectorAll('#sb-fields [data-field]')) {
       if (document.activeElement !== input) { input.value = o.place[input.dataset.field]; }
       if (MOVE_KEYS.includes(input.dataset.field)) { input.step = B.grid; }
@@ -833,6 +940,19 @@ export function createBuilder() {
       const d = { x: mx, y: my, lastX: mx, lastY: my, moved: false, kind: 'orbit', kept: false };
       B.drag = d;
       if (e.button === 2 || e.button === 1 || e.shiftKey) { d.kind = 'pan'; return; }
+      const bendHit = bendAt(mx, my);
+      if (bendHit) {
+        const o = chosen(), path = pathOf(o).map((q) => q.slice());
+        d.kind = 'bend'; d.was = JSON.stringify(places());
+        if (bendHit.add !== undefined && path.length < 16) {       // a click along the string puts a corner there, and drags it
+          const a = path[bendHit.i - 1], b = path[bendHit.i];
+          path.splice(bendHit.i, 0, [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * bendHit.add));
+          d.added = true;
+        }
+        d.path = path; d.i = bendHit.i;
+        if (d.added) { setBend(o, path); refresh(); redraw(); }
+        return;
+      }
       const handle = handleAt(mx, my), o = chosen();
       if (handle && o) {
         d.kind = handle.kind; d.i = handle.i; d.from = Object.assign({}, o.place);
@@ -864,7 +984,7 @@ export function createBuilder() {
     c.addEventListener('pointermove', (e) => {
       const [mx, my] = at(e), d = B.drag;
       if (!d) {
-        const hot = handleAt(mx, my);
+        const hot = bendAt(mx, my) || handleAt(mx, my);
         if (JSON.stringify(hot) !== JSON.stringify(B.hot)) { B.hot = hot; redraw(); }
         if (B.mode === 'place') {
           const floor = onLevel(mx, my, 0);
@@ -886,6 +1006,16 @@ export function createBuilder() {
       } else if (d.kind === 'pan') {
         const v = view(), k = B.cam.dist * Math.tan(FOV / 2) * 2 / size()[1];
         B.cam.t = B.cam.t.map((t, a) => clamp(t - v.x[a] * dx * k + v.y[a] * dy * k, -60, 60));
+      } else if (o && d.kind === 'bend') {
+        // The corner follows the mouse across the plane that faces the camera through where it was.
+        const hit = onFacing(mx, my, worldOf(o, d.path[d.i]));
+        if (hit) {
+          if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
+          d.path[d.i] = localOf(o, B.snap ? hit.map((v) => Math.round(v / (B.grid / 2)) * (B.grid / 2)) : hit).map((v) => clamp(v, -30, 30));
+          setBend(o, d.path);
+          changed();
+        }
+        return;
       } else if (o && (d.kind === 'axis' || d.kind === 'ring' || d.kind === 'slide')) {
         if (!d.kept) { d.kept = true; B.undo.push(JSON.stringify(Object.assign(places(), { [o.id]: d.from }))); $('#sb-undo').disabled = false; }
         if (d.kind === 'axis' && d.per) {
@@ -925,7 +1055,8 @@ export function createBuilder() {
     const end = (e) => {
       const d = B.drag;
       B.drag = null;
-      if (!d || d.moved || e.type === 'pointercancel') { return; }
+      if (d && d.kind === 'bend' && d.added && !d.moved) { B.undo.push(d.was); $('#sb-undo').disabled = false; changed(); return; }     // a corner added by a click alone
+      if (!d || d.moved || e.type === 'pointercancel' || d.kind === 'bend') { return; }
       // A click that did not drag anything.
       const o = chosen();
       if (B.mode === 'place' && d.kind === 'orbit') {
@@ -948,7 +1079,16 @@ export function createBuilder() {
       B.cam.dist = clamp(B.cam.dist * Math.exp(e.deltaY * 0.001), 0.4, 150);
       redraw();
     }, { passive: false });
-    c.addEventListener('dblclick', (e) => { const [mx, my] = at(e); if (!objectAt(mx, my)) { lookFrom('reset'); redraw(); } });
+    c.addEventListener('dblclick', (e) => {
+      const [mx, my] = at(e), hit = bendAt(mx, my), o = chosen();
+      if (hit && hit.add === undefined && o && o.bend && o.bend.length > 2 && hit.i > 0 && hit.i < o.bend.length - 1) {
+        remember();                                   // a double-click on a corner takes it out
+        setBend(o, o.bend.filter((_, k) => k !== hit.i));
+        changed();
+        return;
+      }
+      if (!hit && !objectAt(mx, my)) { lookFrom('reset'); redraw(); }
+    });
 
     for (const b of document.querySelectorAll('#sb-modes button')) { b.addEventListener('click', () => setMode(b.dataset.mode)); }
     for (const b of document.querySelectorAll('#sb-views button')) { b.addEventListener('click', () => { lookFrom(b.dataset.view); redraw(); }); }
@@ -980,6 +1120,13 @@ export function createBuilder() {
       if (!o) { return; }
       remember();
       o.place.y = 0; o.place.rx = 0; o.place.rz = 0;
+      changed();
+    });
+    $('#sb-straight').addEventListener('click', () => {
+      const o = chosen();
+      if (!o || !o.bend) { return; }
+      remember();
+      setBend(o, null);
       changed();
     });
     $('#sb-reset').addEventListener('click', () => {
@@ -1037,6 +1184,8 @@ export function createBuilder() {
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }
+      o.bendable = canBend(s, o.mapped, o.model);
+      o.straight = o.shape;
       objects.push(o);
     }
     objects.forEach((o, i) => {
@@ -1045,6 +1194,11 @@ export function createBuilder() {
       const unsaved = B.loaded && was && JSON.stringify(was.place) !== was.kept;
       o.place = (unsaved && was.place) || placeFor(saved.objects[o.id], o, i, objects.length);
       o.kept = unsaved ? was.kept : JSON.stringify(saved.objects[o.id] || null);
+      // Its bend: the one on screen if that has not been saved yet, else the one kept with the arrangement.
+      const bent = saved.bends && saved.bends[o.id], waiting = B.loaded && was && JSON.stringify(was.bend || null) !== was.keptBend;
+      o.bend = !o.bendable ? null : waiting ? was.bend : Array.isArray(bent) && bent.length > 1 ? bent : null;
+      o.keptBend = waiting ? was.keptBend : JSON.stringify(o.bend);
+      if (o.bend) { o.shape = bentShape(o.shape.n, o.bend); }
     });
     B.all = objects;
     B.objects = objects.filter((o) => !o.out);

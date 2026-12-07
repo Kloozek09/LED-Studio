@@ -241,6 +241,7 @@
             <div class="sb-seg" id="sb-modes" role="group" aria-label="What clicking and dragging does">
               <button type="button" data-mode="move" class="on">Move</button>
               <button type="button" data-mode="rotate">Rotate</button>
+              <button type="button" data-mode="bend" title="Bend a string of lights: drag its ends, click along it to add a corner, double-click a corner to take it out.">Bend</button>
               <button type="button" data-mode="place" title="Click a set of lights, then click a point on the grid to stand it there.">Place on grid</button>
             </div>
             <label class="sb-opt" title="Moves land on the grid, and turns go in steps of 15 degrees."><input type="checkbox" id="sb-snap" checked> Snap</label>
@@ -261,6 +262,7 @@
             <button type="button" data-view="reset">Fit all</button>
           </div>
           <p class="sb-hint" id="sb-hint"></p>
+          <p class="sb-hint" id="sb-bend-note" hidden>These lights keep the shape of their own map and cannot be bent here.</p>
           <p class="sb-empty" id="sb-empty" hidden></p>
         </div>
         <aside class="sb-panel" aria-label="The lights in the room">
@@ -288,6 +290,7 @@
             <div class="sb-acts">
               <button type="button" id="sb-floor" >Snap to ground</button>
               <button type="button" id="sb-reset" title="Back to where it stood before anyone moved it.">Reset</button>
+              <button type="button" id="sb-straight" hidden>Straighten</button>
             </div>
           </div>
         </aside>

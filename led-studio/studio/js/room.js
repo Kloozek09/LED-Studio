@@ -2,7 +2,7 @@
 // The Effect Wizard draws a whole-scene effect over this list in one go, and each scene is then given its own
 // part of the result.
 
-import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep } from './builder.js';
+import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, bentShape } from './builder.js';
 import { standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { multiply } from './viewer.js';
@@ -37,7 +37,11 @@ export async function loadRoom() {
     } catch (err) { /* drawn as a row instead */ }
     const own = layout ? layout.coords : rowOf(s.leds);
     const wires = layout ? layout.strings : null;
-    const count = own.length / 3, shape = shapeOf(own, layout ? sceneDeep(own, wires) : 1);
+    const count = own.length / 3;
+    // A string bent in the Scene Builder runs along its bend here too.
+    const known = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
+    const bend = saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 && canBend(s, !!layout, known) ? saved.bends[s.id] : null;
+    const shape = bend ? bentShape(count, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
     const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires) }, i, ready.length), m = turnOf(p);
     let cx = 0;
@@ -96,7 +100,7 @@ export async function loadRoom() {
     parts, count: first, coords: Float64Array.from(world), view, high: (hi[1] - lo[1]) / scale || 0, scales, strings: parts.map((p) => [p.first, p.count]),
     capacity: Math.min(2000, ...parts.map((p) => p.capacity)), current: listed.current,
     together: parts.length < 2 || (groups.size === 1 && !groups.has(0)),       // one sync group: it plays on everything at once
-    key: JSON.stringify([parts.map((p) => [p.id, p.count]), saved.objects])
+    key: JSON.stringify([parts.map((p) => [p.id, p.count]), saved.objects, saved.bends || null])
   };
 }
 
