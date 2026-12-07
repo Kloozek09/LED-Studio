@@ -612,37 +612,23 @@ export function createWizard(host) {
       if (comp.room) { const lay = layoutSection(L); if (lay) { box.append(lay); } }
       box.append(section('Opacity', sliderField('Opacity', 0, 100, 1, Math.round((L.opacity === undefined ? 1 : L.opacity) * 100), (x) => x + '%', (x) => { L.opacity = x / 100; changed(); })));
 
-      // when in the loop it shows
-      const from = el('input', { type: 'number', min: 0, step: 0.1 }), to = el('input', { type: 'number', min: 0, step: 0.1 });
-      from.setAttribute('aria-label', 'Starts at, in seconds');
-      to.setAttribute('aria-label', 'Ends at, in seconds');
-      const fadeBox = el('div');
+      // A layer shortened on the timeline can fade in and out; when it starts and ends is set there, on its bar.
+      const fadeBox = el('section');
       const drawFade = () => {
         fadeBox.textContent = '';
-        const whole = L.start <= 0.0005 && L.end >= 0.9995;
-        if (whole) { fadeBox.append(el('p', { className: 'empty-note', textContent: 'This layer runs for the whole loop. Shorten its bar on the timeline to make it come and go.' })); return; }
+        fadeBox.hidden = L.start <= 0.0005 && L.end >= 0.9995;
+        if (fadeBox.hidden) { return; }
+        fadeBox.append(el('h3', { textContent: 'Fade' }));
         const most = Math.max(0.1, Math.min(5, (L.end - L.start) * comp.seconds / 2));
         fadeBox.append(sliderField('Fades in and out over', 0, +most.toFixed(1), 0.1, Math.min(most, +(L.fade * comp.seconds).toFixed(1)), (x) => x.toFixed(1) + ' s', (x) => { L.fade = +(x / comp.seconds).toFixed(4); repaintBars(); changed(); }));
       };
       let wasWhole = null;
       wz.timing = () => {
-        from.value = seconds(L.start); to.value = seconds(L.end);
-        from.max = to.max = comp.seconds;
         const whole = L.start <= 0.0005 && L.end >= 0.9995;
         if (whole !== wasWhole) { wasWhole = whole; drawFade(); }
       };
       wz.timing();
-      const setTimes = () => {
-        const a = Math.min(comp.seconds, Math.max(0, Number(from.value) || 0)) / comp.seconds, b = Math.min(comp.seconds, Math.max(0, Number(to.value) || 0)) / comp.seconds;
-        L.start = +Math.min(a, 1 - MIN_LENGTH).toFixed(4);
-        L.end = +Math.max(b, L.start + MIN_LENGTH).toFixed(4);
-        wz.timing(); repaintBars(); changed(true);
-      };
-      from.addEventListener('change', setTimes);
-      to.addEventListener('change', setTimes);
-      const whole = el('button', { type: 'button', textContent: 'Whole loop' });
-      whole.addEventListener('click', () => { L.start = 0; L.end = 1; wz.timing(); repaintBars(); changed(true); });
-      box.append(section('Timing', el('div', { className: 'wz-times' }, el('label', null, 'From ', from, ' s'), el('label', null, 'to ', to, ' s'), whole), fadeBox));
+      box.append(fadeBox);
 
       const copy = el('button', { type: 'button', textContent: 'Duplicate' }), drop = el('button', { type: 'button', textContent: 'Remove layer' });
       copy.addEventListener('click', () => copyLayer(wz.sel));

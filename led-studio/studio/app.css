@@ -427,9 +427,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .wz-swatches { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
 .wz-swatches button { width: 20px; height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); }
 .wz-swatches button:hover { transform: scale(1.15); }
-.wz-times { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; color: var(--muted); font-size: 12.5px; }
-.wz-times input { width: 66px; color: var(--text); }
-.wz-times + div { margin-top: 13px; }
 .wz-buttons { display: flex; gap: 8px; }
 
 #wz-timeline { grid-column: 1 / -1; display: flex; flex-direction: column; min-height: 0; max-height: 42vh; background: var(--panel); border-top: 1px solid var(--line); }
