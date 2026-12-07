@@ -1509,12 +1509,12 @@ function runStrays() {
   actions.textContent = '';
   const save = el('button', { type: 'button', className: 'needs-change', textContent: 'Save map' });
   save.addEventListener('click', saveEdited);
-  const undo = el('button', { type: 'button', className: 'restore needs-change', textContent: 'Undo my changes' });
+  const undo = el('button', { type: 'button', className: 'restore needs-change', textContent: 'Undo' });
   undo.addEventListener('click', () => { editor.moved.clear(); editor.flatten = editor.strays = false; run(true); });
   actions.append(save, undo);
   fetch('api/layout/backup').then((r) => r.json()).then((b) => {
     if (!b.original || state.current.id !== 'tool:strays' || actions.querySelector('.original')) { return; }
-    const back = el('button', { type: 'button', className: 'restore original', textContent: 'Go back to the original map' });
+    const back = el('button', { type: 'button', className: 'restore original', textContent: 'Revert to original map' });
     back.addEventListener('click', restoreLayout);
     actions.append(back);
   }).catch(() => {});
