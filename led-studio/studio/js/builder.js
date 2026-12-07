@@ -587,6 +587,26 @@ export function createBuilder() {
         g.fillStyle = hot ? '#ffffff' : end ? '#6fe3a5' : '#f4f5f6'; g.fill();
         g.lineWidth = 2; g.strokeStyle = 'rgba(8, 9, 10, .85)'; g.stroke();
       });
+      // The joint in hand: a ring round it, and its six arrows (the three that point back the other way are fainter).
+      const hand = jointInHand();
+      if (hand && pts[hand.j]) {
+        g.beginPath(); g.arc(pts[hand.j][0], pts[hand.j][1], 11, 0, Math.PI * 2); g.lineWidth = 2; g.strokeStyle = '#f4f5f6'; g.stroke();
+        for (const arrow of bendArrows()) {
+          const p = project(arrow.from), q = project(arrow.to);
+          if (!p || !q) { continue; }
+          const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+          if (len < 10) { continue; }
+          const hot = B.hot && B.hot.kind === 'bendAxis' && B.hot.a === arrow.a && B.hot.sign === arrow.sign;
+          const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len, s = hot ? 11 : 9;
+          g.strokeStyle = g.fillStyle = AXIS_COLOR[arrow.a];
+          g.globalAlpha = hot ? 1 : arrow.sign > 0 ? 0.95 : 0.5;
+          g.lineWidth = hot ? 4 : 2.5;
+          g.beginPath(); g.moveTo(p[0] + ux * 13, p[1] + uy * 13); g.lineTo(q[0], q[1]); g.stroke();
+          g.beginPath(); g.moveTo(q[0] + ux * s, q[1] + uy * s); g.lineTo(q[0] - uy * s * 0.5, q[1] + ux * s * 0.5); g.lineTo(q[0] + uy * s * 0.5, q[1] - ux * s * 0.5); g.closePath(); g.fill();
+          if (arrow.sign > 0) { g.fillText(AXIS_NAME[arrow.a], q[0] + ux * 22, q[1] + uy * 22 + 4); }
+          g.globalAlpha = 1;
+        }
+      }
       // Beside the handle under the mouse (or being dragged): how far along the string it is.
       const live = B.drag && B.drag.kind === 'bend' ? B.drag.i : B.hot && B.hot.kind === 'bend' && B.hot.add === undefined ? B.hot.i : -1;
       if (live >= 0 && pts[live]) {
@@ -730,6 +750,43 @@ export function createBuilder() {
     const t = ((through[0] - v.eye[0]) * v.z[0] + (through[1] - v.eye[1]) * v.z[1] + (through[2] - v.eye[2]) * v.z[2]) / along;
     return t > 0 ? [v.eye[0] + d[0] * t, v.eye[1] + d[1] * t, v.eye[2] + d[2] * t] : null;
   }
+  // The joint in hand in Bend, and the stretch of string that leaves it (the last point has none after it, so there
+  // it is the stretch that arrives). Six arrows stand on that joint, along the room's own X, Y and Z, both ways:
+  // they aim the stretch without the guesswork of dragging in free space.
+  function jointInHand() {
+    const o = chosen();
+    if (!o || !o.bendable || B.mode !== 'bend' || B.joint === null || B.joint === undefined) { return null; }
+    const path = pathOf(o), j = Math.min(B.joint, path.length - 2);
+    return j < 0 ? null : { o, path, j, at: worldOf(o, path[j]) };
+  }
+  function bendArrows() {
+    const hand = jointInHand();
+    if (!hand) { return []; }
+    const l = reach() * 0.8, out = [];
+    for (let a = 0; a < 3; a++) { for (const sign of [1, -1]) { out.push({ a, sign, from: hand.at, to: hand.at.map((v, i) => v + (i === a ? l * sign : 0)) }); } }
+    return out;
+  }
+  function bendArrowAt(mx, my) {
+    let best = null, bestD = 10;
+    for (const arrow of bendArrows()) {
+      const p = project(arrow.from), q = project(arrow.to);
+      if (!p || !q || Math.hypot(q[0] - p[0], q[1] - p[1]) < 10) { continue; }
+      const d = nearSegment(mx, my, [p[0] + (q[0] - p[0]) * 0.25, p[1] + (q[1] - p[1]) * 0.25], [q[0] + (q[0] - p[0]) * 0.12, q[1] + (q[1] - p[1]) * 0.12]);
+      if (d < bestD) { bestD = d; best = { kind: 'bendAxis', a: arrow.a, sign: arrow.sign }; }
+    }
+    return best;
+  }
+  // Points the stretch that leaves joint j along a direction in the room, keeping its length; the rest of the
+  // string follows, each later stretch keeping the way it was heading.
+  function aimStretch(o, path, j, dirW) {
+    const pivot = path[j], next = path[j + 1], len = Math.hypot(next[0] - pivot[0], next[1] - pivot[1], next[2] - pivot[2]);
+    const pw = worldOf(o, pivot), tip = localOf(o, [pw[0] + dirW[0], pw[1] + dirW[1], pw[2] + dirW[2]]);
+    const dir = [tip[0] - pivot[0], tip[1] - pivot[1], tip[2] - pivot[2]], dl = Math.hypot(dir[0], dir[1], dir[2]);
+    if (!(dl > 1e-9) || !(len > 1e-9)) { return path; }
+    const by = [0, 1, 2].map((a) => pivot[a] + dir[a] / dl * len - next[a]);
+    return path.map((q, k) => (k > j ? q.map((v, a) => clamp(v + by[a], -30, 30)) : q.slice()));
+  }
+
   // What of the chosen string's path is under the mouse: a corner ({ i }), or a stretch between two ({ i, add: where
   // along it, 0 to 1 }), or nothing.
   function bendAt(mx, my) {
@@ -830,6 +887,7 @@ export function createBuilder() {
   }
 
   function select(id) {
+    if (id !== B.selected) { B.joint = null; }
     B.selected = id;
     $('#sb-bend-note').hidden = !(B.mode === 'bend' && chosen() && !chosen().bendable && !chosen().needsGap);
     wantGap();
@@ -837,7 +895,7 @@ export function createBuilder() {
   }
 
   function setMode(mode) {
-    B.mode = mode; B.hot = null; B.marker = null;
+    B.mode = mode; B.hot = null; B.marker = null; B.joint = null;
     for (const b of document.querySelectorAll('#sb-modes button')) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); }
     $('#sb-hint').textContent = '';
     glCanvas().style.cursor = mode === 'place' ? 'crosshair' : '';
@@ -996,6 +1054,33 @@ export function createBuilder() {
       c.setPointerCapture(e.pointerId);
       const d = { x: mx, y: my, lastX: mx, lastY: my, moved: false, kind: 'orbit', kept: false };
       B.drag = d;
+      const arrow = e.button === 0 ? bendArrowAt(mx, my) : null;
+      if (arrow) {
+        const hand = jointInHand(), axis = [0, 1, 2].map((a) => (a === arrow.a ? arrow.sign : 0));
+        d.kind = 'bendAxis'; d.was = JSON.stringify(places());
+        if (e.shiftKey) {
+          // Shift and a click: the stretch goes straight along that arrow, a square bend that way.
+          d.kind = 'joint';
+          B.undo.push(d.was); $('#sb-undo').disabled = false;
+          setBend(hand.o, aimStretch(hand.o, hand.path, hand.j, axis));
+          changed();
+          return;
+        }
+        // A drag: the stretch leans towards the arrow (or away from it), in the plane the two make.
+        const pw = hand.at, tw = worldOf(hand.o, hand.path[hand.j + 1]);
+        let dir = [tw[0] - pw[0], tw[1] - pw[1], tw[2] - pw[2]];
+        const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1;
+        dir = dir.map((v) => v / dl);
+        const dot = clamp(dir[0] * axis[0] + dir[1] * axis[1] + dir[2] * axis[2], -1, 1);
+        let side = dir.map((v, a) => v - axis[a] * dot);
+        let sl = Math.hypot(side[0], side[1], side[2]);
+        if (sl < 1e-4) { const v = view(); side = v.x.map((val, a) => val - axis[a] * (v.x[0] * axis[0] + v.x[1] * axis[1] + v.x[2] * axis[2])); sl = Math.hypot(side[0], side[1], side[2]) || 1; }
+        const p = project(pw), q = project(pw.map((v, a) => v + axis[a]));
+        const pl = p && q ? Math.hypot(q[0] - p[0], q[1] - p[1]) : 0;
+        d.path = hand.path.map((pt) => pt.slice()); d.j = hand.j; d.axis = axis; d.side = side.map((v) => v / sl); d.angle = Math.acos(dot);
+        d.along = pl > 1 ? [(q[0] - p[0]) / pl, (q[1] - p[1]) / pl] : [1, 0];
+        return;
+      }
       if (e.button === 2 || e.button === 1 || e.shiftKey) { d.kind = 'pan'; return; }
       const bendHit = bendAt(mx, my);
       if (bendHit) {
@@ -1012,6 +1097,7 @@ export function createBuilder() {
               path.splice(bendHit.i, 0, [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * along / len));
               B.undo.push(d.was); $('#sb-undo').disabled = false;
               setBend(o, path);
+              B.joint = bendHit.i;                    // the new joint is in hand: its arrows are ready
               changed();
             }
           }
@@ -1019,6 +1105,7 @@ export function createBuilder() {
         }
         // How long each stretch is: a string does not stretch, so these are kept as the handle is dragged.
         d.path = path; d.i = bendHit.i;
+        B.joint = Math.min(bendHit.i, path.length - 2);
         d.lens = path.map((q, i) => (i ? Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1], q[2] - path[i - 1][2]) : 0));
         return;
       }
@@ -1053,7 +1140,7 @@ export function createBuilder() {
     c.addEventListener('pointermove', (e) => {
       const [mx, my] = at(e), d = B.drag;
       if (!d) {
-        const hot = bendAt(mx, my) || handleAt(mx, my);
+        const hot = bendArrowAt(mx, my) || bendAt(mx, my) || handleAt(mx, my);
         if (JSON.stringify(hot) !== JSON.stringify(B.hot)) { B.hot = hot; redraw(); }
         if (B.mode === 'place') {
           const floor = onLevel(mx, my, 0);
@@ -1075,6 +1162,14 @@ export function createBuilder() {
       } else if (d.kind === 'pan') {
         const v = view(), k = B.cam.dist * Math.tan(FOV / 2) * 2 / size()[1];
         B.cam.t = B.cam.t.map((t, a) => clamp(t - v.x[a] * dx * k + v.y[a] * dy * k, -60, 60));
+      } else if (o && d.kind === 'bendAxis') {
+        // Towards the arrow closes the angle between the stretch and it; away opens it. 150 pixels is a quarter turn.
+        let angle = clamp(d.angle - ((mx - d.x) * d.along[0] + (my - d.y) * d.along[1]) / 150 * (Math.PI / 2), 0, Math.PI);
+        if (B.snap) { angle = Math.round(angle / (15 * DEG)) * 15 * DEG; }
+        if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
+        setBend(o, aimStretch(o, d.path, d.j, [0, 1, 2].map((a) => d.axis[a] * Math.cos(angle) + d.side[a] * Math.sin(angle))));
+        changed();
+        return;
       } else if (o && d.kind === 'bend') {
         // The stretch that ends at this handle swings about the joint at its other end, in the plane that faces
         // the camera through that joint, keeping its length. Everything after the handle moves with it, as a
@@ -1138,7 +1233,8 @@ export function createBuilder() {
     const end = (e) => {
       const d = B.drag;
       B.drag = null;
-      if (!d || d.moved || e.type === 'pointercancel' || d.kind === 'bend' || d.kind === 'joint') { return; }
+      if (d && d.kind === 'bend' && !d.moved) { redraw(); return; }           // a click on a handle only takes that joint in hand
+      if (!d || d.moved || e.type === 'pointercancel' || d.kind === 'bend' || d.kind === 'joint' || d.kind === 'bendAxis') { return; }
       // A click that did not drag anything.
       const o = chosen();
       if (B.mode === 'place' && d.kind === 'orbit') {
