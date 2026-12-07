@@ -20,7 +20,8 @@ function layOf(coords) {
 export async function loadRoom() {
   const listed = await (await fetch('api/scenes')).json();
   const saved = await (await fetch('api/builder')).json();
-  const ready = listed.scenes.filter((s) => s.setup);
+  const left = Array.isArray(saved.out) ? saved.out : [];            // taken out of the scene in the Scene Builder
+  const ready = listed.scenes.filter((s) => s.setup && !left.includes(s.id));
   const parts = [], world = [];
   let first = 0;
   for (let i = 0; i < ready.length; i++) {

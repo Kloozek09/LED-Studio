@@ -240,8 +240,11 @@ def builder():
         place = tidy_place(places.get(s["id"]))
         if place:
             objects[s["id"]] = place
+    # "out": scenes taken out of the built scene. They keep their place, but are not part of the picture or of an
+    # effect made for the whole scene, until they are added back.
+    left = saved.get("out") if isinstance(saved.get("out"), list) else []
     return {"objects": objects, "grid": saved.get("grid") if saved.get("grid") in GRID_STEPS else 0.5,
-            "snap": saved.get("snap") is not False}
+            "snap": saved.get("snap") is not False, "out": [s["id"] for s in SCENES if s["id"] in left]}
 
 
 def scene_mark():
@@ -255,7 +258,8 @@ def scene_mark():
                 mark.update(f.read())
         except OSError:
             pass
-    mark.update(json.dumps(builder()["objects"], sort_keys=True).encode("utf-8"))
+    built = builder()
+    mark.update(json.dumps([built["objects"], built["out"]], sort_keys=True).encode("utf-8"))
     return mark.hexdigest()[:16]
 
 
@@ -265,14 +269,20 @@ def save_builder(body):
     places = body.get("objects")
     if not isinstance(places, dict) or body.get("grid") not in GRID_STEPS or not isinstance(body.get("snap"), bool):
         return "Bad request."
+    leaving = body.get("out", {})
+    if not isinstance(leaving, dict) or not all(isinstance(v, bool) and scene_named(k) for k, v in leaving.items()):
+        return "Bad request."
     with LOCK:
-        objects = builder()["objects"]
+        built = builder()
+        objects, out = built["objects"], set(built["out"])
         for sid, value in places.items():
             place = tidy_place(value)
             if place is None or not scene_named(sid):
                 return "Bad request."
             objects[sid] = place
-        write_json(BUILDER, {"objects": objects, "grid": body["grid"], "snap": body["snap"]})
+        for sid, gone in leaving.items():
+            (out.add if gone else out.discard)(sid)
+        write_json(BUILDER, {"objects": objects, "grid": body["grid"], "snap": body["snap"], "out": sorted(out)})
     return None
 
 

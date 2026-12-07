@@ -167,7 +167,7 @@ export function startPlace(o, index, count) {
 
 export function createBuilder() {
   const B = {
-    objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
+    all: [], objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
     cam: { t: [0, 1, 0], yaw: 0.5, pitch: 0.32, dist: 9 }, mvp: null, floor: 6, loaded: false, visible: false, bound: false
   };
   let gl = null, points = null, lines = null, solids = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
@@ -705,17 +705,40 @@ export function createBuilder() {
 
   // ---------- the panel ----------
 
+  // "Remove from scene" / "Add to scene": a set taken out keeps its place but is left out of the picture, and of
+  // effects made for the whole scene, until it is added back.
+  async function setOut(o, out) {
+    o.out = out;
+    B.objects = B.all.filter((x) => !x.out);
+    if (out && B.selected === o.id) { B.selected = null; }
+    refresh(); drawFloor(); showList(); showFields(); setMode(B.mode);
+    const note = $('#sb-note');
+    try {
+      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ objects: {}, grid: B.grid, snap: B.snap, out: { [o.id]: out } }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+      B.moved = true;
+      note.textContent = 'Saved';
+      note.classList.remove('bad');
+    } catch (err) {
+      note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
+      note.classList.add('bad');
+    }
+  }
+
   function showList() {
     const list = $('#sb-list');
     list.replaceChildren();
-    for (const o of B.objects) {
-      const b = el('button', { type: 'button', className: 'sb-item' + (o.id === B.selected ? ' on' : '') },
+    for (const o of B.all) {
+      const b = el('button', { type: 'button', className: 'sb-item' + (o.id === B.selected ? ' on' : '') + (o.out ? ' out' : ''), disabled: o.out },
         el('strong', { textContent: o.name }),
         el('span', { textContent: o.shape.n.toLocaleString() + (o.shape.n === 1 ? ' light' : ' lights') + (o.mapped ? '' : ' · no map, shown as a row') }));
       if (o.away) { b.append(el('span', { className: 'dev-away', textContent: 'Not connected' })); }
       b.setAttribute('aria-pressed', o.id === B.selected);
       b.addEventListener('click', () => { const pick = o.id !== B.selected; select(pick ? o.id : null); if (pick) { focusOn(o); } });
-      list.append(b);
+      const swap = el('button', { type: 'button', className: 'sb-swap', textContent: o.out ? 'Add to scene' : 'Remove from scene' });
+      swap.addEventListener('click', () => setOut(o, !o.out));
+      list.append(el('div', { className: 'sb-row' }, b, swap));
     }
   }
 
@@ -946,17 +969,19 @@ export function createBuilder() {
       objects.push(o);
     }
     objects.forEach((o, i) => {
-      const was = B.objects.find((x) => x.id === o.id);
+      const was = B.all.find((x) => x.id === o.id);
+      o.out = Array.isArray(saved.out) && saved.out.includes(o.id);
       const unsaved = B.loaded && was && JSON.stringify(was.place) !== was.kept;
       o.place = (unsaved && was.place) || placeFor(saved.objects[o.id], o, i, objects.length);
       o.kept = unsaved ? was.kept : JSON.stringify(saved.objects[o.id] || null);
     });
-    B.objects = objects;
+    B.all = objects;
+    B.objects = objects.filter((o) => !o.out);
     if (!B.loaded) {
       B.grid = saved.grid; B.snap = saved.snap;
       $('#sb-grid').value = String(B.grid); $('#sb-snap').checked = B.snap;
     }
-    if (!objects.some((o) => o.id === B.selected)) { B.selected = null; }
+    if (!B.objects.some((o) => o.id === B.selected)) { B.selected = null; }
     empty.hidden = objects.length > 0;
     empty.textContent = objects.length ? '' : 'No lights have been set up yet. Run the Setup Wizard, then come back here to place them.';
     refresh(); drawFloor(); showList(); showFields(); setMode(B.mode);
