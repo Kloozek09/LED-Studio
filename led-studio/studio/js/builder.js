@@ -579,7 +579,7 @@ export function createBuilder() {
 
     const o = chosen();
     if (o && B.mode === 'bend' && o.bendable) {
-      // The path the string runs along, and a handle on each of its points: the ends, and any corner put in it.
+      // The path the string runs along, with a handle on each end and on each bend.
       const pts = pathOf(o).map((q) => project(worldOf(o, q)));
       g.strokeStyle = 'rgba(111, 227, 165, .55)'; g.lineWidth = 1.5; g.setLineDash([5, 4]);
       g.beginPath();
@@ -588,40 +588,44 @@ export function createBuilder() {
       g.stroke(); g.setLineDash([]);
       pts.forEach((p, i) => {
         if (!p) { return; }
-        const hot = B.hot && B.hot.kind === 'bend' && B.hot.add === undefined && B.hot.i === i, end = i === 0 || i === pts.length - 1;
-        g.beginPath(); g.arc(p[0], p[1], hot ? 8 : 6.5, 0, Math.PI * 2);
+        const hot = B.hot && B.hot.kind === 'bend' && B.hot.i === i, end = i === 0 || i === pts.length - 1;
+        g.beginPath(); g.arc(p[0], p[1], hot ? 7 : 5.5, 0, Math.PI * 2);
         g.fillStyle = hot ? '#ffffff' : end ? '#6fe3a5' : '#f4f5f6'; g.fill();
         g.lineWidth = 2; g.strokeStyle = 'rgba(8, 9, 10, .85)'; g.stroke();
       });
-      // The joint in hand: a ring round it, and its six arrows (the three that point back the other way are fainter).
-      const hand = jointInHand();
-      if (hand && pts[hand.j]) {
-        g.beginPath(); g.arc(pts[hand.j][0], pts[hand.j][1], 11, 0, Math.PI * 2); g.lineWidth = 2; g.strokeStyle = '#f4f5f6'; g.stroke();
-        for (const arrow of bendArrows()) {
-          const p = project(arrow.from), q = project(arrow.to);
-          if (!p || !q) { continue; }
-          const len = Math.hypot(q[0] - p[0], q[1] - p[1]);
-          if (len < 10) { continue; }
-          const hot = B.hot && B.hot.kind === 'bendAxis' && B.hot.a === arrow.a && B.hot.sign === arrow.sign;
-          const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len, s = hot ? 11 : 9;
-          g.strokeStyle = g.fillStyle = AXIS_COLOR[arrow.a];
-          g.globalAlpha = hot ? 1 : arrow.sign > 0 ? 0.95 : 0.5;
-          g.lineWidth = hot ? 4 : 2.5;
-          g.beginPath(); g.moveTo(p[0] + ux * 13, p[1] + uy * 13); g.lineTo(q[0], q[1]); g.stroke();
-          g.beginPath(); g.moveTo(q[0] + ux * s, q[1] + uy * s); g.lineTo(q[0] - uy * s * 0.5, q[1] + ux * s * 0.5); g.lineTo(q[0] + uy * s * 0.5, q[1] - ux * s * 0.5); g.closePath(); g.fill();
-          if (arrow.sign > 0) { g.fillText(AXIS_NAME[arrow.a], q[0] + ux * 22, q[1] + uy * 22 + 4); }
-          g.globalAlpha = 1;
-        }
+      // The light under the mouse, faintly; and the light in hand: one ring, its number, and its arrows off to the side.
+      if (B.hot && B.hot.kind === 'bendLight') {
+        const p = project(lightPlace(o, B.hot.k));
+        if (p) { g.beginPath(); g.arc(p[0], p[1], 8, 0, Math.PI * 2); g.lineWidth = 1.5; g.strokeStyle = 'rgba(244, 245, 246, .55)'; g.stroke(); }
       }
-      // Beside the handle under the mouse (or being dragged): how far along the string it is.
-      const live = B.drag && B.drag.kind === 'bend' ? B.drag.i : B.hot && B.hot.kind === 'bend' && B.hot.add === undefined ? B.hot.i : -1;
-      if (live >= 0 && pts[live]) {
-        const path = pathOf(o);
-        let far = 0;
-        for (let i = 1; i <= live; i++) { far += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]); }
-        const text = far.toFixed(2) + ' m', wide = g.measureText(text).width + 12;
-        g.fillStyle = 'rgba(8, 9, 10, .8)'; g.beginPath(); g.roundRect(pts[live][0] - wide / 2, pts[live][1] - 32, wide, 19, 9); g.fill();
-        g.fillStyle = '#f4f5f6'; g.fillText(text, pts[live][0], pts[live][1] - 18);
+      const hand = jointInHand(), at = hand && project(hand.at);
+      if (hand && at) {
+        g.beginPath(); g.arc(at[0], at[1], 9, 0, Math.PI * 2); g.lineWidth = 2; g.strokeStyle = '#f4f5f6'; g.stroke();
+        const arrows = bendArrows();
+        if (arrows.length) {
+          const c = arrows[0].p;
+          g.strokeStyle = 'rgba(244, 245, 246, .35)'; g.lineWidth = 1; g.setLineDash([2, 3]);
+          g.beginPath(); g.moveTo(at[0], at[1]); g.lineTo(c[0], c[1]); g.stroke(); g.setLineDash([]);
+          g.font = '600 10px Geist, system-ui, sans-serif';
+          for (const arrow of arrows) {
+            const { p, q } = arrow, len = Math.hypot(q[0] - p[0], q[1] - p[1]);
+            if (len < 8) { continue; }
+            const hot = B.hot && B.hot.kind === 'bendAxis' && B.hot.a === arrow.a && B.hot.sign === arrow.sign;
+            const ux = (q[0] - p[0]) / len, uy = (q[1] - p[1]) / len, s = hot ? 8 : 6.5;
+            g.strokeStyle = g.fillStyle = AXIS_COLOR[arrow.a];
+            g.globalAlpha = hot ? 1 : arrow.sign > 0 ? 0.95 : 0.5;
+            g.lineWidth = hot ? 3 : 2;
+            g.beginPath(); g.moveTo(p[0], p[1]); g.lineTo(q[0], q[1]); g.stroke();
+            g.beginPath(); g.moveTo(q[0] + ux * s, q[1] + uy * s); g.lineTo(q[0] - uy * s * 0.5, q[1] + ux * s * 0.5); g.lineTo(q[0] + uy * s * 0.5, q[1] - ux * s * 0.5); g.closePath(); g.fill();
+            if (arrow.sign > 0) { g.fillText(AXIS_NAME[arrow.a], q[0] + ux * 15, q[1] + uy * 15 + 3); }
+            g.globalAlpha = 1;
+          }
+          g.fillStyle = '#f4f5f6'; g.beginPath(); g.arc(c[0], c[1], 2.5, 0, Math.PI * 2); g.fill();
+          g.font = '500 12px Geist, system-ui, sans-serif';
+        }
+        const text = `LED ${hand.k + 1} · ${(hand.k * o.gap).toFixed(2)} m`, wide = g.measureText(text).width + 12;
+        g.fillStyle = 'rgba(8, 9, 10, .8)'; g.beginPath(); g.roundRect(at[0] - wide / 2, at[1] + 14, wide, 19, 9); g.fill();
+        g.fillStyle = '#f4f5f6'; g.fillText(text, at[0], at[1] + 28);
       }
     }
     if (o && B.mode === 'move') {
@@ -756,28 +760,70 @@ export function createBuilder() {
     const t = ((through[0] - v.eye[0]) * v.z[0] + (through[1] - v.eye[1]) * v.z[1] + (through[2] - v.eye[2]) * v.z[2]) / along;
     return t > 0 ? [v.eye[0] + d[0] * t, v.eye[1] + d[1] * t, v.eye[2] + d[2] * t] : null;
   }
-  // The joint in hand in Bend, and the stretch of string that leaves it (the last point has none after it, so there
-  // it is the stretch that arrives). Six arrows stand on that joint, along the room's own X, Y and Z, both ways:
-  // they aim the stretch without the guesswork of dragging in free space.
+  // The light in hand in Bend: the string bends there. It is only a mark until the string is actually bent at it;
+  // then a joint is put into the path at that light. (B.joint is the light's number along the string, from 0.)
+  const lightPlace = (o, k) => worldOf(o, [o.shape.unit[3 * k], o.shape.unit[3 * k + 1], o.shape.unit[3 * k + 2]]);
   function jointInHand() {
     const o = chosen();
-    if (!o || !o.bendable || B.mode !== 'bend' || B.joint === null || B.joint === undefined) { return null; }
-    const path = pathOf(o), j = Math.min(B.joint, path.length - 2);
-    return j < 0 ? null : { o, path, j, at: worldOf(o, path[j]) };
+    if (!o || !o.bendable || B.mode !== 'bend' || typeof B.joint !== 'number') { return null; }
+    const k = clamp(B.joint, 0, Math.max(0, o.shape.n - 2));
+    return { o, k, at: lightPlace(o, k) };
   }
+  // The path with a joint at light k (put in if there is none), and where in the path that joint is.
+  function jointAtLight(o, k) {
+    const path = pathOf(o).map((q) => q.slice()), want = k * o.gap, near = o.gap * 0.25;
+    let run = 0;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i], len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      if (Math.abs(run - want) < near) { return { path, j: i - 1 }; }
+      if (want < run + len - near) {
+        path.splice(i, 0, [0, 1, 2].map((c) => a[c] + (b[c] - a[c]) * (want - run) / len));
+        return { path, j: i };
+      }
+      run += len;
+    }
+    return { path, j: Math.max(0, path.length - 2) };
+  }
+  // A path without the joints where the string does not turn: only real bends are kept.
+  function onlyBends(path) {
+    const out = path.map((q) => q.slice());
+    for (let i = out.length - 2; i > 0; i--) {
+      const a = out[i - 1], b = out[i], c = out[i + 1];
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+      const ul = Math.hypot(u[0], u[1], u[2]), vl = Math.hypot(v[0], v[1], v[2]);
+      if (ul < 1e-6 || vl < 1e-6 || (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (ul * vl) > 0.99996) { out.splice(i, 1); }      // under half a degree
+    }
+    return out.length > 2 ? out : null;
+  }
+  // Which light a point of the path sits at.
+  function lightOfPoint(o, path, i) {
+    let run = 0;
+    for (let k = 1; k <= i; k++) { run += Math.hypot(path[k][0] - path[k - 1][0], path[k][1] - path[k - 1][1], path[k][2] - path[k - 1][2]); }
+    return clamp(Math.round(run / o.gap), 0, Math.max(0, o.shape.n - 2));
+  }
+  // Six small arrows for the light in hand, along the room's X, Y and Z both ways. They stand a little way off
+  // the string (up and to the side on screen), so that they are never in the way of choosing a light on it.
+  const ARROWS_OFF = [34, -52];
   function bendArrows() {
     const hand = jointInHand();
     if (!hand) { return []; }
-    const l = reach() * 0.8, out = [];
-    for (let a = 0; a < 3; a++) { for (const sign of [1, -1]) { out.push({ a, sign, from: hand.at, to: hand.at.map((v, i) => v + (i === a ? l * sign : 0)) }); } }
+    const centre = project(hand.at);
+    if (!centre) { return []; }
+    const l = reach() * 0.42, out = [];
+    for (let a = 0; a < 3; a++) {
+      for (const sign of [1, -1]) {
+        const tip = project(hand.at.map((v, i) => v + (i === a ? l * sign : 0)));
+        if (tip) { out.push({ a, sign, p: [centre[0] + ARROWS_OFF[0], centre[1] + ARROWS_OFF[1]], q: [tip[0] + ARROWS_OFF[0], tip[1] + ARROWS_OFF[1]], from: centre }); }
+      }
+    }
     return out;
   }
   function bendArrowAt(mx, my) {
-    let best = null, bestD = 10;
+    let best = null, bestD = 9;
     for (const arrow of bendArrows()) {
-      const p = project(arrow.from), q = project(arrow.to);
-      if (!p || !q || Math.hypot(q[0] - p[0], q[1] - p[1]) < 10) { continue; }
-      const d = nearSegment(mx, my, [p[0] + (q[0] - p[0]) * 0.25, p[1] + (q[1] - p[1]) * 0.25], [q[0] + (q[0] - p[0]) * 0.12, q[1] + (q[1] - p[1]) * 0.12]);
+      const { p, q } = arrow;
+      if (Math.hypot(q[0] - p[0], q[1] - p[1]) < 8) { continue; }
+      const d = nearSegment(mx, my, [p[0] + (q[0] - p[0]) * 0.3, p[1] + (q[1] - p[1]) * 0.3], [q[0] + (q[0] - p[0]) * 0.15, q[1] + (q[1] - p[1]) * 0.15]);
       if (d < bestD) { bestD = d; best = { kind: 'bendAxis', a: arrow.a, sign: arrow.sign }; }
     }
     return best;
@@ -793,24 +839,19 @@ export function createBuilder() {
     return path.map((q, k) => (k > j ? q.map((v, a) => clamp(v + by[a], -30, 30)) : q.slice()));
   }
 
-  // What of the chosen string's path is under the mouse: a corner ({ i }), or a stretch between two ({ i, add: where
-  // along it, 0 to 1 }), or nothing.
+  // What of the chosen string is under the mouse: a handle of its path (an end, or a bend), or one of its lights.
   function bendAt(mx, my) {
     const o = chosen();
     if (!o || !o.bendable || B.mode !== 'bend') { return null; }
-    const pts = pathOf(o).map((q) => project(worldOf(o, q)));
-    let best = null, bestD = 11;
-    pts.forEach((p, i) => { if (p) { const d = Math.hypot(p[0] - mx, p[1] - my); if (d < bestD) { bestD = d; best = { kind: 'bend', i }; } } });
+    let best = null, bestD = 10;
+    pathOf(o).forEach((q, i) => { const p = project(worldOf(o, q)); if (p) { const d = Math.hypot(p[0] - mx, p[1] - my); if (d < bestD) { bestD = d; best = { kind: 'bend', i }; } } });
     if (best) { return best; }
-    bestD = 8;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i];
-      if (!a || !b) { continue; }
-      const d = nearSegment(mx, my, a, b);
-      if (d < bestD) {
-        const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy;
-        bestD = d; best = { kind: 'bend', i, add: len ? clamp(((mx - a[0]) * dx + (my - a[1]) * dy) / len, 0.05, 0.95) : 0.5 };
-      }
+    bestD = 9;
+    for (let k = 0; k < o.shape.n; k++) {
+      const p = project(lightPlace(o, k));
+      if (!p) { continue; }
+      const d = Math.hypot(p[0] - mx, p[1] - my);
+      if (d < bestD) { bestD = d; best = { kind: 'bendLight', k: Math.min(k, Math.max(0, o.shape.n - 2)) }; }
     }
     return best;
   }
@@ -895,8 +936,7 @@ export function createBuilder() {
   function select(id) {
     if (id !== B.selected) { B.joint = null; }
     B.selected = id;
-    $('#sb-bend-note').hidden = !(B.mode === 'bend' && chosen() && !chosen().bendable && !chosen().needsGap);
-    wantGap();
+    if (B.mode === 'bend' && !(chosen() && (chosen().bendable || chosen().needsGap))) { B.mode = 'move'; setMode('move'); }       // Bend is only for a string that can be bent
     refresh(); showList(); showFields(); redraw();
   }
 
@@ -905,7 +945,7 @@ export function createBuilder() {
     for (const b of document.querySelectorAll('#sb-modes button')) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); }
     $('#sb-hint').textContent = '';
     glCanvas().style.cursor = mode === 'place' ? 'crosshair' : '';
-    $('#sb-bend-note').hidden = !(mode === 'bend' && chosen() && !chosen().bendable && !chosen().needsGap);
+    $('#sb-bend-go').classList.toggle('on', mode === 'bend');
     redraw();
     wantGap();
   }
@@ -1041,7 +1081,14 @@ export function createBuilder() {
     $('#sb-fields').hidden = !o;
     if (!o) { return; }
     $('#sb-name').textContent = o.name;
+    // A string that can be bent is drawn at its real length, so it has no Size or Height to set; it has Bend instead.
+    const strip = !!(o.bendable || o.needsGap);
+    $('#sb-size-box').hidden = strip;
+    $('#sb-bend-box').hidden = !strip;
     $('#sb-straight').hidden = !o.bend;
+    const led = $('#sb-bend-led');
+    led.max = Math.max(1, o.shape.n - 1);
+    if (document.activeElement !== led) { led.value = (typeof B.joint === 'number' ? clamp(B.joint, 0, Math.max(0, o.shape.n - 2)) : 0) + 1; }
     for (const input of document.querySelectorAll('#sb-fields [data-field]')) {
       if (document.activeElement !== input) { input.value = o.place[input.dataset.field]; }
       if (MOVE_KEYS.includes(input.dataset.field)) { input.step = B.grid; }
@@ -1063,17 +1110,18 @@ export function createBuilder() {
       const arrow = e.button === 0 ? bendArrowAt(mx, my) : null;
       if (arrow) {
         const hand = jointInHand(), axis = [0, 1, 2].map((a) => (a === arrow.a ? arrow.sign : 0));
+        const made = jointAtLight(hand.o, hand.k);
         d.kind = 'bendAxis'; d.was = JSON.stringify(places());
         if (e.shiftKey) {
-          // Shift and a click: the stretch goes straight along that arrow, a square bend that way.
+          // Shift and a click: the string goes straight along that arrow from here on, a square bend that way.
           d.kind = 'joint';
           B.undo.push(d.was); $('#sb-undo').disabled = false;
-          setBend(hand.o, aimStretch(hand.o, hand.path, hand.j, axis));
+          setBend(hand.o, onlyBends(aimStretch(hand.o, made.path, made.j, axis)));
           changed();
           return;
         }
         // A drag: the stretch leans towards the arrow (or away from it), in the plane the two make.
-        const pw = hand.at, tw = worldOf(hand.o, hand.path[hand.j + 1]);
+        const pw = worldOf(hand.o, made.path[made.j]), tw = worldOf(hand.o, made.path[made.j + 1]);
         let dir = [tw[0] - pw[0], tw[1] - pw[1], tw[2] - pw[2]];
         const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1;
         dir = dir.map((v) => v / dl);
@@ -1083,36 +1131,28 @@ export function createBuilder() {
         if (sl < 1e-4) { const v = view(); side = v.x.map((val, a) => val - axis[a] * (v.x[0] * axis[0] + v.x[1] * axis[1] + v.x[2] * axis[2])); sl = Math.hypot(side[0], side[1], side[2]) || 1; }
         const p = project(pw), q = project(pw.map((v, a) => v + axis[a]));
         const pl = p && q ? Math.hypot(q[0] - p[0], q[1] - p[1]) : 0;
-        d.path = hand.path.map((pt) => pt.slice()); d.j = hand.j; d.axis = axis; d.side = side.map((v) => v / sl); d.angle = Math.acos(dot);
+        d.path = made.path; d.j = made.j; d.axis = axis; d.side = side.map((v) => v / sl); d.angle = Math.acos(dot);
         d.along = pl > 1 ? [(q[0] - p[0]) / pl, (q[1] - p[1]) / pl] : [1, 0];
         return;
       }
       if (e.button === 2 || e.button === 1 || e.shiftKey) { d.kind = 'pan'; return; }
       const bendHit = bendAt(mx, my);
       if (bendHit) {
-        const o = chosen(), path = pathOf(o).map((q) => q.slice());
-        d.kind = 'bend'; d.was = JSON.stringify(places());
-        if (bendHit.add !== undefined) {
-          // A click along the string puts a joint there, at the nearest light: a place for it to bend. Nothing
-          // moves yet; the handle after it is then dragged to swing that stretch round the joint.
+        const o = chosen();
+        if (bendHit.kind === 'bendLight') {              // a light of the string: it is the one in hand now
           d.kind = 'joint';
-          if (path.length < 16) {
-            const a = path[bendHit.i - 1], b = path[bendHit.i], len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-            const along = clamp(Math.round(bendHit.add * len / o.gap) * o.gap, o.gap, len - o.gap);
-            if (len > 2 * o.gap - 1e-6) {
-              path.splice(bendHit.i, 0, [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * along / len));
-              B.undo.push(d.was); $('#sb-undo').disabled = false;
-              setBend(o, path);
-              B.joint = bendHit.i;                    // the new joint is in hand: its arrows are ready
-              changed();
-            }
-          }
+          B.joint = bendHit.k;
+          showFields(); redraw();
           return;
         }
-        // How long each stretch is: a string does not stretch, so these are kept as the handle is dragged.
+        // A handle (an end, or a bend): it can be swung about the joint before it. How long each stretch is is
+        // kept as it is dragged: a string does not stretch.
+        const path = pathOf(o).map((q) => q.slice());
+        d.kind = 'bend'; d.was = JSON.stringify(places());
         d.path = path; d.i = bendHit.i;
-        B.joint = Math.min(bendHit.i, path.length - 2);
+        B.joint = lightOfPoint(o, path, bendHit.i);
         d.lens = path.map((q, i) => (i ? Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1], q[2] - path[i - 1][2]) : 0));
+        showFields();
         return;
       }
       const handle = handleAt(mx, my), o = chosen();
@@ -1173,7 +1213,7 @@ export function createBuilder() {
         let angle = clamp(d.angle - ((mx - d.x) * d.along[0] + (my - d.y) * d.along[1]) / 150 * (Math.PI / 2), 0, Math.PI);
         if (B.snap) { angle = Math.round(angle / (15 * DEG)) * 15 * DEG; }
         if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
-        setBend(o, aimStretch(o, d.path, d.j, [0, 1, 2].map((a) => d.axis[a] * Math.cos(angle) + d.side[a] * Math.sin(angle))));
+        setBend(o, onlyBends(aimStretch(o, d.path, d.j, [0, 1, 2].map((a) => d.axis[a] * Math.cos(angle) + d.side[a] * Math.sin(angle)))));
         changed();
         return;
       } else if (o && d.kind === 'bend') {
@@ -1195,7 +1235,7 @@ export function createBuilder() {
             if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
             const by = [0, 1, 2].map((a) => to[a] - d.path[d.i][a]);
             for (let k = first ? 0 : d.i; k < (first ? 1 : d.path.length); k++) { d.path[k] = d.path[k].map((val, a) => clamp(val + by[a], -30, 30)); }
-            setBend(o, d.path.map((q) => q.slice()));
+            setBend(o, onlyBends(d.path));
             changed();
           }
         }
@@ -1312,6 +1352,18 @@ export function createBuilder() {
       o.place.y = 0; o.place.rx = 0; o.place.rz = 0;
       changed();
     });
+    // "Starting LED" and "Bend": the light the string is to bend at, typed in (or clicked in the picture).
+    const ledNow = () => { const o = chosen(); return o ? clamp(Math.round(Number($('#sb-bend-led').value) || 1), 1, Math.max(1, o.shape.n - 1)) - 1 : 0; };
+    $('#sb-bend-go').addEventListener('click', () => {
+      const o = chosen();
+      if (!o) { return; }
+      const k = ledNow();
+      if (B.mode !== 'bend') { setMode('bend'); }
+      B.joint = k;
+      showFields(); redraw();
+    });
+    $('#sb-bend-led').addEventListener('input', () => { if (B.mode === 'bend' && chosen()) { B.joint = ledNow(); redraw(); } });
+    $('#sb-bend-led').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('#sb-bend-go').click(); } });
     $('#sb-straight').addEventListener('click', () => {
       const o = chosen();
       if (!o || !o.bend) { return; }
@@ -1324,6 +1376,7 @@ export function createBuilder() {
       if (!o) { return; }
       remember();
       o.place = startPlace(o, B.objects.indexOf(o), B.objects.length);
+      if (o.bendable) { o.place.size = 1; o.place.tall = 1; }
       changed();
     });
 
@@ -1390,7 +1443,7 @@ export function createBuilder() {
       const bent = saved.bends && saved.bends[o.id], waiting = B.loaded && was && JSON.stringify(was.bend || null) !== was.keptBend;
       o.bend = !o.bendable ? null : waiting ? was.bend : Array.isArray(bent) && bent.length > 1 ? bent : null;
       o.keptBend = waiting ? was.keptBend : JSON.stringify(o.bend);
-      if (o.bendable) { if (o.bend) { o.bend = fitPath(o.bend, o.straight.n, o.gap); } o.shape = stringShape(o.straight.n, o.gap, o.bend); }
+      if (o.bendable) { if (o.bend) { o.bend = fitPath(o.bend, o.straight.n, o.gap); } o.shape = stringShape(o.straight.n, o.gap, o.bend); o.place.size = 1; o.place.tall = 1; }
     });
     B.all = objects;
     B.objects = objects.filter((o) => !o.out);

@@ -242,7 +242,6 @@
             <div class="sb-seg" id="sb-modes" role="group" aria-label="What clicking and dragging does">
               <button type="button" data-mode="move" class="on">Move</button>
               <button type="button" data-mode="rotate">Rotate</button>
-              <button type="button" data-mode="bend" title="Bend a string of lights. Click along it to put a joint there, then drag a handle to swing that stretch round the joint before it. Double-click a joint to take it out.">Bend</button>
               <button type="button" data-mode="place" title="Click a set of lights, then click a point on the grid to stand it there.">Place on grid</button>
             </div>
             <label class="sb-opt" title="Moves land on the grid, and turns go in steps of 15 degrees."><input type="checkbox" id="sb-snap" checked> Snap</label>
@@ -264,7 +263,6 @@
             <button type="button" data-view="reset">Fit all</button>
           </div>
           <p class="sb-hint" id="sb-hint"></p>
-          <p class="sb-hint" id="sb-bend-note" hidden>These lights keep the shape of their own map and cannot be bent here.</p>
           <p class="sb-empty" id="sb-empty" hidden></p>
         </div>
         <aside class="sb-panel" aria-label="The lights in the room">
@@ -284,15 +282,24 @@
               <label><span class="sb-y">Y</span><input type="number" data-field="ry" step="5" min="-360" max="360"></label>
               <label><span class="sb-z">Z</span><input type="number" data-field="rz" step="5" min="-360" max="360"></label>
             </div>
+            <div id="sb-size-box">
             <h3>Size</h3>
             <div class="sb-three">
               <label title="How big it is in the room, in grid units."><span>Size</span><input type="number" data-field="size" step="0.1" min="0.05" max="20"></label>
               <label title="Stretches it upwards: a map does not say how tall the lights really are."><span>Height</span><input type="number" data-field="tall" step="0.1" min="0.2" max="6"></label>
             </div>
+            </div>
+            <div id="sb-bend-box" hidden>
+              <h3>Bend</h3>
+              <div class="sb-bend">
+                <label><span>Starting LED</span><input type="number" id="sb-bend-led" min="1" step="1" value="1"></label>
+                <button type="button" id="sb-bend-go">Bend</button>
+                <button type="button" id="sb-straight" hidden>Straighten</button>
+              </div>
+            </div>
             <div class="sb-acts">
               <button type="button" id="sb-floor" >Snap to ground</button>
               <button type="button" id="sb-reset" title="Back to where it stood before anyone moved it.">Reset</button>
-              <button type="button" id="sb-straight" hidden>Straighten</button>
             </div>
           </div>
         </aside>

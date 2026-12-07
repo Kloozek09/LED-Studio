@@ -667,3 +667,8 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .glow-toggle { flex: none; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
 .glow-toggle.sb-opt { height: 38px; font-size: 12.5px; }
 .glow-toggle[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.sb-bend { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.sb-bend label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
+.sb-bend input { width: 92px; height: 36px; }
+.sb-bend button { height: 36px; padding: 0 14px; border-radius: 10px; }
+.sb-bend button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
