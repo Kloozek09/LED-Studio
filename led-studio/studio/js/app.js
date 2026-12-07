@@ -1437,9 +1437,9 @@ function runStrays() {
   const base = state.layout.coords.slice();
   for (const [led, p] of editor.moved) { base[3 * led] = p[0]; base[3 * led + 1] = p[1]; base[3 * led + 2] = p[2]; }
   editor.found = findStrays(L, base, cm);
-  const fixable = editor.found.filter((s) => s.to).length, already = isFlat(L.coords);
+  const already = isFlat(L.coords);
   if (already) { editor.flatten = false; }
-  renderSettings(false);
+  $('#settings-section').hidden = true;                 // its one setting sits with "Fix stray lights" below
   $('#scrub').max = 1;
   $('#tool-title').textContent = scenes.list.filter((s) => s.setup).length > 1 ? 'Select Map' : 'Edit Map';
   const box = $('#tool-legend');
@@ -1466,14 +1466,45 @@ function runStrays() {
     box.append(el('label', { className: 'ed-toggle' + (off ? ' off' : '') }, input, el('span', {}, el('b', { textContent: label }), el('small', { textContent: hint }))));
   };
   toggle('Flatten', already ? 'This map is already flat.' : 'Every light at the same depth: for lights on a wall, a window, a fence or a mantelpiece.', editor.flatten, (v) => { editor.flatten = v; paintEditor(); }, already);
-  toggle('Fix stray lights', editor.found.length ? `${fixable} of ${editor.found.length} light${editor.found.length === 1 ? '' : 's'} out of place can be put back in line with ${fixable === 1 ? 'its' : 'their'} neighbours.` : `No light is more than ${cm} cm from where its neighbours put it.`, editor.strays, (v) => { editor.strays = v; paintEditor(); }, !fixable);
-  toggle('Move lights by hand', 'Drag any light to where it really is. Drag the empty space to turn the picture; the wheel zooms.', editor.hand, (v) => { setHand(v); paintEditor(); });
-  for (const s of editor.found) {
-    const dev = L.devices.find((d) => s.led >= d.offset && s.led < d.offset + d.leds);
-    const sw = el('i'); sw.style.background = s.to ? 'rgb(255,30,20)' : 'rgb(120,120,120)';
-    const where = `${dev ? dev.name : 'LED'} light ${s.led - (dev ? dev.offset : 0) + 1}: about ${Math.round(s.out)} cm from the lights next to it`;
-    box.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: where + (s.to ? '' : ' · left alone, its neighbours do not agree on where it belongs') })));
-  }
+  toggle('Manually adjust individual LED', 'Drag any light to where it really is. Drag the empty space to turn the picture; the wheel zooms.', editor.hand, (v) => { setHand(v); paintEditor(); });
+  // Fix stray lights: the tick box, how far out counts as a stray, and the lights found, in a window of their own
+  // that scrolls so a long list does not push the buttons off the screen.
+  const setting = state.settings[0];
+  const strayHint = el('small'), strayList = el('div', { className: 'ed-strays' });
+  const strayBox = el('input', { type: 'checkbox', checked: editor.strays });
+  const fillStrays = () => {
+    const far = setting.defaultValue, can = editor.found.filter((s) => s.to).length;
+    strayHint.textContent = editor.found.length ? `${can} of ${editor.found.length} light${editor.found.length === 1 ? '' : 's'} out of place can be put back in line with ${can === 1 ? 'its' : 'their'} neighbours.` : `No light is more than ${far} cm from where its neighbours put it.`;
+    strayBox.disabled = !can;
+    if (!can && editor.strays) { editor.strays = false; strayBox.checked = false; }
+    strayList.textContent = '';
+    strayList.hidden = !editor.found.length;
+    for (const s of editor.found) {
+      const dev = L.devices.find((d) => s.led >= d.offset && s.led < d.offset + d.leds);
+      const sw = el('i'); sw.style.background = s.to ? 'rgb(255,30,20)' : 'rgb(120,120,120)';
+      const where = `${dev ? dev.name : 'LED'} light ${s.led - (dev ? dev.offset : 0) + 1}: about ${Math.round(s.out)} cm out`;
+      strayList.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: where + (s.to ? '' : ' · left alone, its neighbours do not agree') })));
+    }
+  };
+  strayBox.addEventListener('change', () => { editor.strays = strayBox.checked; paintEditor(); });
+  const farOut = el('output', { textContent: setting.defaultValue });
+  const far = el('input', { type: 'range', min: setting.minValue, max: setting.maxValue, step: 1, value: setting.defaultValue });
+  far.setAttribute('aria-label', setting.title);
+  far.addEventListener('input', () => {
+    // Looked for again as the slider moves, without drawing this panel afresh (which would drop the slider mid-drag).
+    setting.defaultValue = Number(far.value);
+    farOut.textContent = far.value;
+    const from = state.layout.coords.slice();
+    for (const [led, p] of editor.moved) { from[3 * led] = p[0]; from[3 * led + 1] = p[1]; from[3 * led + 2] = p[2]; }
+    editor.found = findStrays(L, from, setting.defaultValue);
+    fillStrays();
+    paintEditor();
+  });
+  fillStrays();
+  box.append(el('div', { className: 'ed-block' },
+    el('label', { className: 'ed-toggle' }, strayBox, el('span', {}, el('b', { textContent: 'Fix stray lights' }), strayHint)),
+    el('div', { className: 'setting ed-far' }, el('div', { className: 'setting-head' }, el('span', { textContent: setting.title }), farOut), far),
+    strayList));
   const actions = $('#tool-actions');
   actions.textContent = '';
   const save = el('button', { type: 'button', className: 'needs-change', textContent: 'Save map' });
@@ -1786,6 +1817,7 @@ function cssOf(h) {
 
 function renderSettings(force) {
   const list = state.settings || [];
+  $('#settings-section').hidden = !!state.current && state.current.id === 'tool:strays';      // the 3D map editor keeps its one setting in its own panel
   const sig = (state.current ? state.current.id : '') + JSON.stringify(list.map((s) => [s.paramName, s.type, s.minValue, s.maxValue, (s.options || []).length]));
   if (!force && sig === state.settingsSig) { return; }
   state.settingsSig = sig;
