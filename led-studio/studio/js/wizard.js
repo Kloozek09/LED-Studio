@@ -722,46 +722,68 @@ export function createWizard(host) {
     $('#wz-name').value = comp.name || '';
     $('#wz-seconds').value = comp.seconds;
     $('#wz-delete').hidden = !wz.entry;
-    $('#wz-shape').value = comp.room ? '' : comp.shape;
+    $('#wz-shape').classList.toggle('on', !comp.room && wz.show === 'shape');
     $('#wz-scene').classList.toggle('on', !!comp.room);
   }
 
   // "Preset Shape or Scene": what the effect is laid out for. A preset shape (a tree, a window, a wall...), or
   // the whole scene, every set of lights at once where the Scene Builder has them.
-  // "Preset shape": a small list of the things lights go on. Choosing one lays the effect out for that, on this
-  // scene's own lights (and takes it off the whole scene, if it was on that).
-  function fillShapes() {
-    const pick = $('#wz-shape');
-    pick.textContent = '';
-    pick.add(new Option('Preset shape', '', false, false));
-    pick.options[0].disabled = true;
-    for (const s of Compose.SHAPES) { pick.add(new Option(s.name, s.id)); }
+  // A small window of choices under a button of the bar. Returns it (with shut() and place()), or null when the
+  // click was to close the one already open.
+  function barMenu(button, key, label) {
+    const old = document.querySelector('.wz-pop');
+    if (old) { old.remove(); if (old.dataset.k === key) { return null; } }
+    const pop = el('div', { className: 'wz-pop sb-pop' });
+    pop.dataset.k = key;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', label);
+    const away = (e) => { if (!pop.contains(e.target) && e.target !== button) { pop.shut(); } };
+    const onKey = (e) => { if (e.key === 'Escape') { pop.shut(); button.focus(); } };
+    pop.shut = () => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', onKey); };
+    pop.row = (text, on, go) => {
+      const b = el('button', { type: 'button', className: 'sb-pop-open' + (on ? ' on' : ''), textContent: text });
+      b.addEventListener('click', () => { pop.shut(); go(); });
+      pop.append(b);
+    };
+    pop.place = () => {
+      document.body.append(pop);
+      const at = button.getBoundingClientRect();
+      pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, at.left)) + 'px';
+      pop.style.top = (at.bottom + 6) + 'px';
+      document.addEventListener('pointerdown', away, true);
+      document.addEventListener('keydown', onKey);
+      const first = pop.querySelector('button');
+      if (first) { first.focus(); }
+    };
+    return pop;
   }
-  function pickShape(id) {
-    if (!wz.comp || !Compose.SHAPES.some((s) => s.id === id)) { return; }
-    if (!wz.comp.room && wz.comp.shape === id) { return; }
-    delete wz.comp.room;
-    wz.comp.shape = id;
-    fillBar(); drawTimeline(); drawInspector(); changed(true); render();
+
+  // "Preset shape": the things lights go on. Choosing one builds the effect on that shape, shown as a ready-made
+  // model of it; "My lights" goes back to this scene's own lights. Either takes the effect off the whole scene.
+  function shapeMenu(button) {
+    const pop = barMenu(button, 'shape', 'Preset shape');
+    if (!pop) { return; }
+    const room = !!wz.comp.room;
+    const use = (show, id) => {
+      delete wz.comp.room;
+      if (id) { wz.comp.shape = id; }
+      wz.show = show;
+      fillBar(); drawTimeline(); drawInspector(); changed(true); render();
+    };
+    pop.row('My lights', !room && wz.show !== 'shape', () => use('mine'));
+    for (const s of Compose.SHAPES) { pop.row(s.name, !room && wz.show === 'shape' && wz.comp.shape === s.id, () => use('shape', s.id)); }
+    pop.place();
   }
 
   // "Load scene": the scenes kept in the Scene Builder, and the arrangement as it stands now. Choosing one builds
   // the effect on every set of lights at once, standing where that scene has them. A kept scene is loaded just as
   // the Scene Builder loads it, so it becomes the arrangement in use there too.
   async function sceneMenu(button) {
-    const old = document.querySelector('.wz-pop');
-    if (old) { old.remove(); if (old.dataset.k === 'scene') { return; } }
+    const pop = barMenu(button, 'scene', 'Load scene');
+    if (!pop) { return; }
     let built = null;
     try { built = await (await fetch('api/builder')).json(); } catch (err) { built = null; }
-    const pop = el('div', { className: 'wz-pop sb-pop' });
-    pop.dataset.k = 'scene';
-    pop.setAttribute('role', 'dialog');
-    pop.setAttribute('aria-label', 'Load scene');
-    const away = (e) => { if (!pop.contains(e.target) && e.target !== button) { shut(); } };
-    const onKey = (e) => { if (e.key === 'Escape') { shut(); button.focus(); } };
-    const shut = () => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', onKey); };
     const use = async (name) => {
-      shut();
       if (name) {
         try {
           const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
@@ -773,21 +795,10 @@ export function createWizard(host) {
       wz.room = null;
       fillBar(); drawTimeline(); drawInspector(); changed(!was); render();
     };
-    const row = (text, name, on) => {
-      const b = el('button', { type: 'button', className: 'sb-pop-open' + (on ? ' on' : ''), textContent: text });
-      b.addEventListener('click', () => use(name));
-      pop.append(b);
-    };
     const kept = built && Array.isArray(built.saved) ? built.saved : [];
-    row('Current scene', '', !!wz.comp.room && !(built && built.current));
-    for (const name of kept) { row(name, name, !!wz.comp.room && built.current === name); }
-    document.body.append(pop);
-    const at = button.getBoundingClientRect();
-    pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, at.left)) + 'px';
-    pop.style.top = (at.bottom + 6) + 'px';
-    document.addEventListener('pointerdown', away, true);
-    document.addEventListener('keydown', onKey);
-    pop.querySelector('button').focus();
+    pop.row('Current scene', !!wz.comp.room && !(built && built.current), () => use(''));
+    for (const name of kept) { pop.row(name, !!wz.comp.room && built.current === name, () => use(name)); }
+    pop.place();
   }
 
   async function save() {
@@ -1072,8 +1083,7 @@ export function createWizard(host) {
   function bind() {
     if (wz.bound) { return; }
     wz.bound = true;
-    fillShapes();
-    $('#wz-shape').addEventListener('change', (e) => pickShape(e.target.value));
+    $('#wz-shape').addEventListener('click', (e) => shapeMenu(e.currentTarget));
     $('#wz-scene').addEventListener('click', (e) => sceneMenu(e.currentTarget));
     $('#wz-room').addEventListener('click', () => begin({ name: '', shape: 'cone', seconds: 12, base: '#000000', layers: [], room: true }, null, [], 'mine'));
     $('#wz-name').addEventListener('input', () => { wz.comp.name = $('#wz-name').value.trim(); changed(); });
