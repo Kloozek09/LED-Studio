@@ -201,7 +201,7 @@ export class TreeViewer {
     gl.clearColor(0.016, 0.02, 0.028, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
     // Solid things to draw behind the lights (the 3D models of lights, in the Effect Wizard's picture of a scene).
-    if (this.solids) { this.solids(this.mvp); }
+    const behind = this.solids ? this.solids(this.mvp) : false;
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
@@ -218,6 +218,8 @@ export class TreeViewer {
       for (const [first, len] of this.strings) { gl.drawArrays(gl.LINE_STRIP, first, len); }
     }
 
+    // Lights behind a solid are hidden by it: tested against the depth it left, writing none of their own.
+    if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
     gl.useProgram(this.points);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.points, 'uMVP'), false, this.mvp);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * (this.few || 1) * h);
@@ -238,6 +240,7 @@ export class TreeViewer {
     gl.enableVertexAttribArray(aCol);
     gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
     gl.drawArrays(gl.POINTS, 0, this.count);
+    if (behind) { gl.disable(gl.DEPTH_TEST); gl.depthMask(true); }
     gl.disableVertexAttribArray(aScale);
   }
 

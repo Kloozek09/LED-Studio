@@ -333,9 +333,12 @@ export function createBuilder() {
     }
 
     paintPlaying();
-    drawModels();
+    const behind = drawModels();
 
     if (total) {
+      // Lights behind a model are hidden by it: they are tested against the depth the models left, without
+      // writing any of their own (they are glows, and add up).
+      if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
       gl.useProgram(points);
       gl.uniformMatrix4fv(gl.getUniformLocation(points, 'uMVP'), false, B.mvp);
       gl.uniform1f(gl.getUniformLocation(points, 'uSize'), 0.07 * h);
@@ -344,6 +347,7 @@ export function createBuilder() {
       gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf); gl.enableVertexAttribArray(aSize); gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.POINTS, 0, total);
+      if (behind) { gl.disable(gl.DEPTH_TEST); gl.depthMask(true); }
       gl.disableVertexAttribArray(aCol); gl.disableVertexAttribArray(aSize);
     }
     drawOver(over, dpr);
@@ -441,7 +445,9 @@ export function createBuilder() {
       return { name: o.model, world: at.world, turn: at.turn, body: o.id === B.selected ? 2.6 : 2.1,
         shade: (section) => (o.live && 3 * section + 2 < o.live.length ? [o.live[3 * section] / 255, o.live[3 * section + 1] / 255, o.live[3 * section + 2] / 255] : idle) };
     });
-    if (solids.draw(B.mvp, items)) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
+    const drew = solids.draw(B.mvp, items);
+    if (drew) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
+    return drew;
   }
 
   function wantModel(name) {
