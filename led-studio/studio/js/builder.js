@@ -137,10 +137,29 @@ function nearSegment(px, py, a, b) {
   return Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t);
 }
 
+// How tall a scene's lights are drawn for their width, when LED Studio already knows: the Height chosen for that
+// scene on this device, or 1 for a map that is flat (lights on a wall or a mantelpiece are not stretched upwards
+// as a tree is). Nothing when it does not know.
+export function sceneTall(id, coords) {
+  let own;
+  try { own = (JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {})[id]; } catch (err) { own = undefined; }
+  if (typeof own === 'number' && own > 0) { return own; }
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 2; i < coords.length; i += 3) { if (coords[i] < lo) { lo = coords[i]; } if (coords[i] > hi) { hi = coords[i]; } }
+  return hi - lo > 1e-4 ? undefined : 1;
+}
+// A place for a scene as it is used: the saved one, except that a scene now known to be flat or to have a Height
+// of its own does not keep the tree's stretch it was first given.
+export function placeFor(saved, o, index, count) {
+  const place = saved ? Object.assign({}, saved) : startPlace(o, index, count);
+  if (saved && o.tall !== undefined && saved.tall === 2.6) { place.tall = Math.max(0.2, Math.min(6, o.tall)); }
+  return place;
+}
+
 // Where an object stands before anyone has moved it: in a row, left to right, on the floor.
 export function startPlace(o, index, count) {
   const strings = o.strings, known = o.model && MODELS[o.model];
-  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: known ? known.size : strings ? 1.5 : 1, tall: strings && o.mapped ? 2.6 : 1 };
+  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: known ? known.size : strings ? 1.5 : 1, tall: o.tall !== undefined ? Math.max(0.2, Math.min(6, o.tall)) : strings && o.mapped ? 2.6 : 1 };
 }
 
 export function createBuilder() {
@@ -914,6 +933,7 @@ export function createBuilder() {
       } catch (err) { /* shown as a row instead */ }
       const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
         strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds)), coords: coords || rowOf(s.leds) };
+      o.tall = sceneTall(s.id, o.coords);
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }
@@ -922,7 +942,7 @@ export function createBuilder() {
     objects.forEach((o, i) => {
       const was = B.objects.find((x) => x.id === o.id);
       const unsaved = B.loaded && was && JSON.stringify(was.place) !== was.kept;
-      o.place = (unsaved && was.place) || saved.objects[o.id] || startPlace(o, i, objects.length);
+      o.place = (unsaved && was.place) || placeFor(saved.objects[o.id], o, i, objects.length);
       o.kept = unsaved ? was.kept : JSON.stringify(saved.objects[o.id] || null);
     });
     B.objects = objects;

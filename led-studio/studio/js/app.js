@@ -913,73 +913,6 @@ function renderTools() {
     card.addEventListener('click', () => selectEffect(t));
     grid.append(card);
   }
-  // Flatten 3D map: not a tool with a picture of its own. It opens a list of every scene's map to choose from.
-  const ico = el('span', { className: 'ico' });
-  ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="12" rx="1.5"/><path d="M8 20h8M12 17v3"/></svg>';
-  const card = el('button', { type: 'button', className: 'tool-card' }, ico,
-    el('strong', { textContent: 'Flatten 3D map' }),
-    el('p', { textContent: 'For lights on a wall, a window, a fence or a mantelpiece. Their map often comes with depth they do not have, which makes them look layered or squashed. Choose which maps to flatten; the original is kept and can be brought back.' }),
-    el('span', { className: 'go', textContent: 'Open' }));
-  card.addEventListener('click', openFlatten);
-  grid.append(card);
-}
-
-// The list behind "Flatten 3D map": every scene's map, whether it is flat, and a button each way. Flattening puts
-// every light of that scene at the same depth. The server keeps the map as it was first read (and a dated copy of
-// each one it replaces), which is what Revert brings back.
-async function openFlatten() {
-  const list = el('div', { className: 'flat-list' }), note = el('p', { className: 'dialog-note' });
-  const close = el('button', { type: 'button', textContent: 'Close' });
-  const dialogCard = el('div', { className: 'dialog-card flat-card' }, el('h2', { textContent: 'Flatten 3D map', tabIndex: -1 }),
-    el('p', { textContent: 'Flatten puts every light of a set at the same depth, so it is shown face on. Revert brings back the map as it was first read from the lights (any stray-light corrections made since go with it).' }),
-    list, note, el('div', { className: 'dialog-buttons' }, close));
-  const root = el('div', { className: 'dialog' }, dialogCard);
-  root.setAttribute('role', 'dialog');
-  root.setAttribute('aria-modal', 'true');
-  const shut = () => { root.remove(); document.removeEventListener('keydown', onKey); };
-  const onKey = (e) => { if (e.key === 'Escape') { shut(); } };
-  close.addEventListener('click', shut);
-  root.addEventListener('click', (e) => { if (e.target === root) { shut(); } });
-  document.addEventListener('keydown', onKey);
-  document.body.append(root);
-  dialogCard.querySelector('h2').focus();
-
-  const draw = async () => {
-    list.replaceChildren(el('p', { className: 'empty-note', textContent: 'Reading your maps…' }));
-    await fetchScenes();
-    const rows = [];
-    for (const s of scenes.list.filter((x) => x.setup)) {
-      const to = { 'X-Scene': s.id };
-      let layout = null, kept = false;
-      try { layout = await (await fetch('data/layout.json?t=' + Date.now(), { headers: to })).json(); } catch (err) { layout = null; }
-      try { kept = !!(await (await fetch('api/layout/backup', { headers: to })).json()).original; } catch (err) { kept = false; }
-      const ok = layout && Array.isArray(layout.coords) && layout.coords.length === layout.ledCount * 3, flat = ok && isFlat(layout.coords);
-      const flatten = el('button', { type: 'button', className: 'primary', textContent: 'Flatten', disabled: !ok || flat });
-      const revert = el('button', { type: 'button', textContent: 'Revert', disabled: !kept, title: kept ? 'Bring back the map as it was first read.' : 'This map has not been changed, so there is nothing to bring back.' });
-      const change = async (path, body) => {
-        flatten.disabled = revert.disabled = true;
-        note.textContent = '';
-        try {
-          if (s.id === scenes.current) { await saveLayout(path, body); }          // the scene on screen: its picture changes too
-          else {
-            const res = await fetch(path, { method: 'POST', headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, to), body });
-            if (!res.ok) { throw new Error((await res.json().catch(() => ({}))).error || 'The map could not be saved.'); }
-            thumbs.clear();
-            publishAll();                                                         // its effects are drawn again for the new map
-          }
-        } catch (err) { note.textContent = `${s.name}: ${err.message}`; }
-        await draw();
-      };
-      flatten.addEventListener('click', () => change('api/layout/save', JSON.stringify(Object.assign({}, layout, { coords: layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }))));
-      revert.addEventListener('click', () => change('api/layout/restore'));
-      rows.push(el('div', { className: 'flat-row' },
-        el('div', { className: 'flat-what' }, el('strong', { textContent: s.name }),
-          el('span', { textContent: !ok ? 'No map to read' : `${layout.ledCount.toLocaleString()} lights · ${flat ? 'flat' : 'has depth'}${kept ? ' · original kept' : ''}` })),
-        flatten, revert));
-    }
-    list.replaceChildren(...(rows.length ? rows : [el('p', { className: 'empty-note', textContent: 'No lights have been set up yet.' })]));
-  };
-  draw();
 }
 
 async function loadMine() {
@@ -995,8 +928,8 @@ const TOOLS = [
   { id: 'tool:ends', name: 'Find strand ends', kind: 'tool',
     about: 'Lights the far end of every strand in its own colour, so you can see where each string stops. Handy when the lights come down.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-9 6 3 9-6s4-5 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>' },
-  { id: 'tool:strays', name: 'Fix stray lights', kind: 'tool',
-    about: 'Finds lights that the 3D mapping put far away from their neighbours and puts them back in line. The original mapping is kept, so it can be undone.',
+  { id: 'tool:strays', name: '3D map editor', kind: 'tool',
+    about: 'See your lights\' map in 3D and put it right: flatten lights that are on a wall or a window, bring stray lights back into line, or drag any light to where it really is. The original map is kept, so it can always be brought back.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="17" cy="8" r="1.5"/><circle cx="18.5" cy="18" r="1.5"/><path d="M17.4 16.9 13.2 13"/></svg>' },
   { id: 'tool:map', name: 'Read 3D map from the lights', kind: 'tool',
     about: 'Fetches the 3D map again from the lights. Use it after you re-map them in the lights\' own app.',
@@ -1192,42 +1125,110 @@ async function saveLayout(path, body) {
   return reply;
 }
 
-async function fixStrays() {
-  const fix = (state.strays || []).filter((s) => s.to);
-  if (!fix.length) { return; }
-  const coords = state.layout.coords.slice();
-  for (const s of fix) { for (let k = 0; k < 3; k++) { coords[3 * s.led + k] = +s.to[k].toFixed(5); } }
+// ---------- 3D map editor ----------
+// One screen for putting a map right, on the 3D picture of the scene on screen. Three things can be switched on
+// and off, each showing at once what it would do:
+//   Flatten            every light at the same depth (lights on a wall, a window, a mantelpiece)
+//   Fix stray lights   lights the mapping threw far from their neighbours go back into line (findStrays, above)
+//   Move lights        drag any light to where it really is
+// Nothing is saved until "Save map". Saving goes through the server, which keeps the map as it was first read
+// and a dated copy of each one it replaces; "Go back to the original map" brings the first one back.
+const editor = { flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null, original: false };
+
+function editedCoords() {
+  const c = state.layout.coords.slice();
+  if (editor.strays) { for (const s of editor.found) { if (s.to) { for (let k = 0; k < 3; k++) { c[3 * s.led + k] = +s.to[k].toFixed(5); } } } }
+  for (const [led, p] of editor.moved) { c[3 * led] = p[0]; c[3 * led + 1] = p[1]; c[3 * led + 2] = p[2]; }
+  if (editor.flatten) { for (let i = 2; i < c.length; i += 3) { c[i] = 0; } }
+  return c;
+}
+const editorChanged = () => editor.moved.size > 0 || (editor.flatten && !isFlat(state.layout.coords)) || (editor.strays && editor.found.some((s) => s.to));
+
+// Shows the map as it would be saved: stray lights red (blinking while they are still out of place, green once
+// "Fix stray lights" has moved them), lights moved by hand amber, the rest dim.
+function paintEditor() {
+  const n = state.layout.ledCount, data = new Uint8Array(n * 4 * 2);
+  for (let i = 0; i < n; i++) { for (const f of [0, 1]) { data.fill(48, (f * n + i) * 4, (f * n + i) * 4 + 3); } }
+  for (const s of editor.found) {
+    if (editor.strays && s.to) { for (const f of [0, 1]) { data.set([40, 210, 90, 0], (f * n + s.led) * 4); } }
+    else { data.set([255, 30, 20, 0], s.led * 4); data.set([90, 0, 0, 0], (n + s.led) * 4); }
+  }
+  for (const led of editor.moved.keys()) { for (const f of [0, 1]) { data.set([255, 170, 40, 0], (f * n + led) * 4); } }
+  state.anim = { fps: 2, frameCount: 2, ledCount: n, data };
+  viewer.coords = Float64Array.from(editedCoords());
+  viewer.rebuild();
+  const changed = editorChanged(), fixable = editor.found.filter((s) => s.to).length;
+  for (const b of document.querySelectorAll('#tool-actions .needs-change')) { b.disabled = !changed; }
+  $('#tool-warn').hidden = !editor.strays;
+  const parts = [];
+  if (editor.found.length) { parts.push(`${editor.found.length} stray light${editor.found.length === 1 ? '' : 's'}${editor.strays ? (fixable ? ' put back in line (green)' : '') : ' (blinking red)'}`); }
+  if (editor.moved.size) { parts.push(`${editor.moved.size} moved by hand (amber)`); }
+  if (editor.flatten) { parts.push('shown flat'); }
+  setStatus((parts.join(' · ') || 'This is the map as it is saved.') + (changed ? ' · not saved yet' : ''));
+}
+
+// Leaves the editor's picture: whatever was not saved is dropped and the scene's own map is shown again.
+function closeEditor() {
+  if (editor.turning !== null) { viewer.setOption('autoRotate', editor.turning); editor.turning = null; }
+  const dirty = editor.moved.size || editor.flatten || editor.strays || editor.hand;
+  editor.flatten = editor.strays = editor.hand = false; editor.moved.clear(); editor.found = []; editor.drag = null;
+  if (dirty && state.coords) { viewer.coords = state.coords; viewer.rebuild(); }
+}
+
+function setHand(on) {
+  editor.hand = on;
+  if (on && editor.turning === null) { editor.turning = viewer.opts.autoRotate; viewer.setOption('autoRotate', false); }       // a turning picture cannot be dragged on
+  if (!on && editor.turning !== null) { viewer.setOption('autoRotate', editor.turning); editor.turning = null; }
+  const box = document.querySelector('[data-opt="autoRotate"]');
+  if (box) { box.checked = viewer.opts.autoRotate; }
+  $('#view').style.cursor = on ? 'crosshair' : '';
+}
+
+async function saveEdited() {
+  if (!editorChanged()) { return; }
+  const coords = editedCoords().map((v) => +v.toFixed(5));
   try {
     const reply = await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords })));
+    editor.moved.clear(); editor.flatten = editor.strays = false;
     run(true);
-    setStatus(`Moved ${fix.length} light${fix.length === 1 ? '' : 's'} back into line. The mapping it replaced is kept in ${reply.backup}.`);
+    setStatus(`Saved. The map it replaced is kept in ${reply.backup}.`);
   } catch (err) { setStatus(err.message, 'error'); }
 }
 
 async function restoreLayout() {
+  if (!confirm('Bring back the map as it was first read from the lights? Everything changed since then is undone.')) { return; }
   try {
     await saveLayout('api/layout/restore');
+    editor.moved.clear(); editor.flatten = editor.strays = false;
     run(true);
-    setStatus('The original mapping is back.');
+    setStatus('The original map is back.');
   } catch (err) { setStatus(err.message, 'error'); }
 }
 
 function runStrays() {
   ++runId;
   state.errorLine = null;
-  const L = state.layout, n = L.ledCount, cm = state.settings[0].defaultValue;
-  const strays = state.strays = findStrays(L, state.coords, cm), fixable = strays.filter((s) => s.to).length;
-  // the whole tree dim, the stray lights blinking red so they can be spotted out in space
-  const data = new Uint8Array(n * 4 * 2);
-  for (let i = 0; i < n; i++) { for (const f of [0, 1]) { data.fill(34, (f * n + i) * 4, (f * n + i) * 4 + 3); } }
-  for (const s of strays) { data.set([255, 30, 20, 0], s.led * 4); data.set([90, 0, 0, 0], (n + s.led) * 4); }
-  state.anim = { fps: 2, frameCount: 2, ledCount: n, data };
+  const L = state.layout, cm = state.settings[0].defaultValue;
+  // Strays are looked for in the map as saved, with the lights moved by hand where they have been put.
+  const base = state.layout.coords.slice();
+  for (const [led, p] of editor.moved) { base[3 * led] = p[0]; base[3 * led + 1] = p[1]; base[3 * led + 2] = p[2]; }
+  editor.found = findStrays(L, base, cm);
+  const fixable = editor.found.filter((s) => s.to).length, already = isFlat(L.coords);
+  if (already) { editor.flatten = false; }
   renderSettings(false);
   $('#scrub').max = 1;
-  $('#tool-title').textContent = strays.length ? 'Lights out of place' : 'No stray lights';
+  $('#tool-title').textContent = 'Put the map right';
   const box = $('#tool-legend');
   box.textContent = '';
-  for (const s of strays) {
+  const toggle = (label, hint, on, change, off) => {
+    const input = el('input', { type: 'checkbox', checked: on, disabled: !!off });
+    input.addEventListener('change', () => change(input.checked));
+    box.append(el('label', { className: 'ed-toggle' + (off ? ' off' : '') }, input, el('span', {}, el('b', { textContent: label }), el('small', { textContent: hint }))));
+  };
+  toggle('Flatten', already ? 'This map is already flat.' : 'Every light at the same depth: for lights on a wall, a window, a fence or a mantelpiece.', editor.flatten, (v) => { editor.flatten = v; paintEditor(); }, already);
+  toggle('Fix stray lights', editor.found.length ? `${fixable} of ${editor.found.length} light${editor.found.length === 1 ? '' : 's'} out of place can be put back in line with ${fixable === 1 ? 'its' : 'their'} neighbours.` : `No light is more than ${cm} cm from where its neighbours put it.`, editor.strays, (v) => { editor.strays = v; paintEditor(); }, !fixable);
+  toggle('Move lights by hand', 'Drag any light to where it really is. Drag the empty space to turn the picture; the wheel zooms.', editor.hand, (v) => { setHand(v); paintEditor(); });
+  for (const s of editor.found) {
     const dev = L.devices.find((d) => s.led >= d.offset && s.led < d.offset + d.leds);
     const sw = el('i'); sw.style.background = s.to ? 'rgb(255,30,20)' : 'rgb(120,120,120)';
     const where = `${dev ? dev.name : 'LED'} light ${s.led - (dev ? dev.offset : 0) + 1}: about ${Math.round(s.out)} cm from the lights next to it`;
@@ -1235,19 +1236,64 @@ function runStrays() {
   }
   const actions = $('#tool-actions');
   actions.textContent = '';
-  if (fixable) {
-    const go = el('button', { type: 'button', textContent: `Fix ${fixable} stray light${fixable === 1 ? '' : 's'}` });
-    go.addEventListener('click', fixStrays);
-    actions.append(go);
-  }
+  const save = el('button', { type: 'button', className: 'needs-change', textContent: 'Save map' });
+  save.addEventListener('click', saveEdited);
+  const undo = el('button', { type: 'button', className: 'restore needs-change', textContent: 'Undo my changes' });
+  undo.addEventListener('click', () => { editor.moved.clear(); editor.flatten = editor.strays = false; run(true); });
+  actions.append(save, undo);
   fetch('api/layout/backup').then((r) => r.json()).then((b) => {
-    if (!b.original || state.current.id !== 'tool:strays' || actions.querySelector('.restore')) { return; }
-    const back = el('button', { type: 'button', className: 'restore', textContent: 'Go back to the original mapping' });
+    if (!b.original || state.current.id !== 'tool:strays' || actions.querySelector('.original')) { return; }
+    const back = el('button', { type: 'button', className: 'restore original', textContent: 'Go back to the original map' });
     back.addEventListener('click', restoreLayout);
     actions.append(back);
   }).catch(() => {});
-  $('#tool-note').textContent = '';
-  setStatus(strays.length ? `${strays.length} light${strays.length === 1 ? ' is' : 's are'} more than ${cm} cm out of place. They blink red in the view; zoom out to find them.` : `Every light is within ${cm} cm of where its neighbours say it should be.`);
+  $('#tool-note').textContent = 'Nothing changes until you press Save map. The map as it was first read is kept, and so is a copy of every map you replace.';
+  paintEditor();
+}
+
+// Dragging a light, while "Move lights by hand" is on: the light follows the mouse across the picture, staying at
+// the depth it was at as seen from where the camera is.
+function bindEditorDrag() {
+  const canvas = $('#view');
+  const inEditor = () => ui.page === 'work' && state.current && state.current.id === 'tool:strays' && editor.hand;
+  const moveTo = (led, dx, dy) => {
+    const v = viewer, cp = Math.cos(v.pitch), z = [Math.sin(v.yaw) * cp, Math.sin(v.pitch), Math.cos(v.yaw) * cp];
+    const xl = Math.hypot(z[2], z[0]) || 1, x = [z[2] / xl, 0, -z[0] / xl], y = [z[1] * x[2], z[2] * x[0] - z[0] * x[2], -z[1] * x[0]];
+    const at = [v.pan[0], v.opts.yScale * 0.5 + v.pan[1], v.pan[2]], eye = at.map((a, k) => a + z[k] * v.dist);
+    const p = [v.pos[3 * led], v.pos[3 * led + 1], v.pos[3 * led + 2]];
+    const away = (eye[0] - p[0]) * z[0] + (eye[1] - p[1]) * z[1] + (eye[2] - p[2]) * z[2];
+    const k = Math.max(0.05, away) * Math.tan(0.35) * 2 / (canvas.clientHeight || 1);
+    const q = p.map((a, i) => a + x[i] * dx * k - y[i] * dy * k), keep = (n) => Math.max(-3, Math.min(3, +n.toFixed(5)));
+    return [keep(q[0]), keep(q[1] / v.opts.yScale), keep(v.opts.mirror ? q[2] : -q[2])];
+  };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!inEditor() || e.button !== 0) { return; }
+    const r = canvas.getBoundingClientRect(), led = viewer.pick(e.clientX - r.left, e.clientY - r.top);
+    if (led < 0) { return; }                              // not on a light: the picture turns as usual
+    e.stopImmediatePropagation();
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    editor.drag = { led, x: e.clientX, y: e.clientY };
+  }, true);
+  canvas.addEventListener('pointermove', (e) => {
+    const d = editor.drag;
+    if (!d) { return; }
+    e.stopImmediatePropagation();
+    const to = moveTo(d.led, e.clientX - d.x, e.clientY - d.y);
+    d.x = e.clientX; d.y = e.clientY;
+    editor.moved.set(d.led, to);
+    const c = editedCoords();
+    viewer.coords[3 * d.led] = c[3 * d.led]; viewer.coords[3 * d.led + 1] = c[3 * d.led + 1]; viewer.coords[3 * d.led + 2] = c[3 * d.led + 2];
+    viewer.rebuild();
+  }, true);
+  const end = (e) => {
+    if (!editor.drag) { return; }
+    e.stopImmediatePropagation();
+    editor.drag = null;
+    run(true);                                            // strays are judged again with the light where it now is
+  };
+  canvas.addEventListener('pointerup', end, true);
+  canvas.addEventListener('pointercancel', end, true);
 }
 
 // "Read 3D map from tree": when the tree is mapped in the Twinkly app, the app stores the result on the controllers.
@@ -1328,7 +1374,7 @@ function runMap() {
 
 function runTool() {
   $('#tool-section').hidden = false;
-  $('#tool-warn').hidden = state.current.id !== 'tool:strays';
+  $('#tool-warn').hidden = state.current.id !== 'tool:strays' || !editor.strays;
   if (state.current.id === 'tool:map') { runMap(); return; }
   if (state.current.id === 'tool:strays') { runStrays(); return; }
   if (state.current.id === 'tool:transitions') { runTransitions(); return; }
@@ -1373,6 +1419,8 @@ function runTool() {
 
 async function selectEffect(entry) {
   if (state.code !== state.original && !confirm('Discard your unsaved edits to "' + state.current.name + '"?')) { return; }
+  if (state.current && state.current.id === 'tool:strays' && editorChanged() && !confirm('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
+  closeEditor();
   const isTool = entry.kind === 'tool';
   let code = '';
   if (!isTool) {
@@ -1836,7 +1884,16 @@ function bindUi() {
       else { showPage(b.dataset.nav); }
     });
   }
-  $('#work-back').addEventListener('click', () => showPage(state.current && state.current.kind === 'tool' ? 'tools' : 'effects'));
+  $('#work-back').addEventListener('click', () => {
+    const tool = state.current && state.current.kind === 'tool';
+    if (state.current && state.current.id === 'tool:strays') {
+      if (editorChanged() && !confirm('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
+      closeEditor();
+      state.current = null;
+    }
+    showPage(tool ? 'tools' : 'effects');
+  });
+  bindEditorDrag();
   const step = (by) => {
     const at = state.mine.findIndex((e) => state.current && e.id === state.current.id);
     if (state.mine.length) { selectEffect(state.mine[(Math.max(0, at) + by + state.mine.length) % state.mine.length]); }

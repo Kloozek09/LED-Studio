@@ -2,7 +2,7 @@
 // The Effect Wizard draws a whole-scene effect over this list in one go, and each scene is then given its own
 // part of the result.
 
-import { shapeOf, rowOf, turnOf, startPlace } from './builder.js';
+import { shapeOf, rowOf, turnOf, placeFor, sceneTall } from './builder.js';
 
 // What kind of shape a set of lights makes, so that a layer given "its own copy on each set" is laid out to suit:
 // one long run, something flat (a wall, a curtain, a window), or something upright with lights all round it.
@@ -34,7 +34,7 @@ export async function loadRoom() {
     const own = layout ? layout.coords : rowOf(s.leds);
     const count = own.length / 3, shape = shapeOf(own);
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
-    const p = saved.objects[s.id] || startPlace({ strings, mapped: !!layout }, i, ready.length), m = turnOf(p);
+    const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own) }, i, ready.length), m = turnOf(p);
     let cx = 0;
     for (let k = 0; k < count; k++) {
       const lx = shape.unit[3 * k] * p.size, ly = shape.unit[3 * k + 1] * p.size * p.tall, lz = shape.unit[3 * k + 2] * p.size;

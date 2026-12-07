@@ -554,3 +554,11 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .flat-what span { color: var(--muted); font-size: 12px; }
 .flat-row button { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; }
 .flat-row button:disabled { opacity: .4; cursor: default; }
+
+/* 3D map editor: the three things that can be switched on and off */
+.ed-toggle { display: flex; align-items: flex-start; gap: 10px; margin-top: 10px; padding: 10px 12px; background: var(--panel-2); border-radius: 12px; cursor: pointer; }
+.ed-toggle.off { opacity: .55; cursor: default; }
+.ed-toggle input { margin-top: 3px; accent-color: var(--accent); }
+.ed-toggle b { display: block; font-size: 13.5px; font-weight: 600; }
+.ed-toggle small { display: block; margin-top: 2px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+#tool-actions button:disabled { opacity: .4; cursor: default; }
