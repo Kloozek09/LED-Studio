@@ -1217,14 +1217,14 @@ function runStrays() {
   if (already) { editor.flatten = false; }
   renderSettings(false);
   $('#scrub').max = 1;
-  $('#tool-title').textContent = 'Put the map right';
+  $('#tool-title').textContent = scenes.list.filter((s) => s.setup).length > 1 ? 'Select Map' : 'Edit Map';
   const box = $('#tool-legend');
   box.textContent = '';
   // Which map to work on: every scene has its own. Choosing another opens LED Studio on that scene, back in here.
   const maps = scenes.list.filter((s) => s.setup);
   if (maps.length > 1) {
     const pick = el('select', { id: 'ed-map' });
-    pick.setAttribute('aria-label', 'Map to work on');
+    pick.setAttribute('aria-label', 'Select Map');
     for (const s of maps) { pick.add(new Option(`${s.name} (${s.leds.toLocaleString()} lights)`, s.id, false, s.id === scenes.current)); }
     pick.addEventListener('change', () => {
       if (editorChanged() && !confirm('Open another map? The changes you have not saved to this one will be dropped.')) { pick.value = scenes.current; return; }
@@ -1232,7 +1232,7 @@ function runStrays() {
       useScene(pick.value);
       location.reload();
     });
-    box.append(el('label', { className: 'ed-map' }, el('span', { textContent: 'Map to work on' }), pick));
+    box.append(el('div', { className: 'ed-map' }, pick));
   } else if (!scenes.list.length) {
     fetchScenes().then(() => { if (state.current && state.current.id === 'tool:strays' && scenes.list.filter((s) => s.setup).length > 1 && !document.querySelector('#ed-map')) { run(true); } }).catch(() => {});
   }
