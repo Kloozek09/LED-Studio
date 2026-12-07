@@ -290,7 +290,7 @@ async function fillThumbs() {
     try {
       t = await wholeCard(e);                     // an effect made for the whole scene is pictured on the whole scene
       if (!t) {
-        const a = await drawDesign(e);
+        const a = (await drawDesign(e))[0];
         const p = previewOf(Object.assign({ ledCount: state.layout.ledCount }, a));
         t = { fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, bytes: p.bytes, seconds: a.frameCount / a.fps };
       }
