@@ -913,26 +913,73 @@ function renderTools() {
     card.addEventListener('click', () => selectEffect(t));
     grid.append(card);
   }
-  // Flat lights: not a tool with a picture of its own, just one change to the map and its way back.
+  // Flatten 3D map: not a tool with a picture of its own. It opens a list of every scene's map to choose from.
   const ico = el('span', { className: 'ico' });
   ico.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="12" rx="1.5"/><path d="M8 20h8M12 17v3"/></svg>';
-  const flat = !!state.flat;
   const card = el('button', { type: 'button', className: 'tool-card' }, ico,
-    el('strong', { textContent: flat ? 'These lights are flat' : 'Make these lights flat' }),
-    el('p', { textContent: flat
-      ? 'This scene is shown face on, with every light at the same depth. If the lights are really wound round something, put the depth back.'
-      : 'For lights on a wall, a window, a fence or a mantelpiece. Their map often comes with depth they do not have, which makes them look layered or squashed. This puts every light at the same depth. The map as it was is kept.' }),
-    el('span', { className: 'go', textContent: flat ? 'Put the depth back' : 'Make flat' }));
-  card.addEventListener('click', async () => {
-    if (!confirm(flat ? 'Put back the map as it was first read? Any stray-light corrections made since are undone too.' : 'Make this scene flat? Every effect is then drawn again for it.')) { return; }
-    card.disabled = true;
-    try {
-      if (flat) { await saveLayout('api/layout/restore'); }
-      else { await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords: state.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }))); }
-    } catch (err) { alert(err.message); }
-    renderTools();
-  });
+    el('strong', { textContent: 'Flatten 3D map' }),
+    el('p', { textContent: 'For lights on a wall, a window, a fence or a mantelpiece. Their map often comes with depth they do not have, which makes them look layered or squashed. Choose which maps to flatten; the original is kept and can be brought back.' }),
+    el('span', { className: 'go', textContent: 'Open' }));
+  card.addEventListener('click', openFlatten);
   grid.append(card);
+}
+
+// The list behind "Flatten 3D map": every scene's map, whether it is flat, and a button each way. Flattening puts
+// every light of that scene at the same depth. The server keeps the map as it was first read (and a dated copy of
+// each one it replaces), which is what Revert brings back.
+async function openFlatten() {
+  const list = el('div', { className: 'flat-list' }), note = el('p', { className: 'dialog-note' });
+  const close = el('button', { type: 'button', textContent: 'Close' });
+  const dialogCard = el('div', { className: 'dialog-card flat-card' }, el('h2', { textContent: 'Flatten 3D map', tabIndex: -1 }),
+    el('p', { textContent: 'Flatten puts every light of a set at the same depth, so it is shown face on. Revert brings back the map as it was first read from the lights (any stray-light corrections made since go with it).' }),
+    list, note, el('div', { className: 'dialog-buttons' }, close));
+  const root = el('div', { className: 'dialog' }, dialogCard);
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  const shut = () => { root.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = (e) => { if (e.key === 'Escape') { shut(); } };
+  close.addEventListener('click', shut);
+  root.addEventListener('click', (e) => { if (e.target === root) { shut(); } });
+  document.addEventListener('keydown', onKey);
+  document.body.append(root);
+  dialogCard.querySelector('h2').focus();
+
+  const draw = async () => {
+    list.replaceChildren(el('p', { className: 'empty-note', textContent: 'Reading your maps…' }));
+    await fetchScenes();
+    const rows = [];
+    for (const s of scenes.list.filter((x) => x.setup)) {
+      const to = { 'X-Scene': s.id };
+      let layout = null, kept = false;
+      try { layout = await (await fetch('data/layout.json?t=' + Date.now(), { headers: to })).json(); } catch (err) { layout = null; }
+      try { kept = !!(await (await fetch('api/layout/backup', { headers: to })).json()).original; } catch (err) { kept = false; }
+      const ok = layout && Array.isArray(layout.coords) && layout.coords.length === layout.ledCount * 3, flat = ok && isFlat(layout.coords);
+      const flatten = el('button', { type: 'button', className: 'primary', textContent: 'Flatten', disabled: !ok || flat });
+      const revert = el('button', { type: 'button', textContent: 'Revert', disabled: !kept, title: kept ? 'Bring back the map as it was first read.' : 'This map has not been changed, so there is nothing to bring back.' });
+      const change = async (path, body) => {
+        flatten.disabled = revert.disabled = true;
+        note.textContent = '';
+        try {
+          if (s.id === scenes.current) { await saveLayout(path, body); }          // the scene on screen: its picture changes too
+          else {
+            const res = await fetch(path, { method: 'POST', headers: Object.assign(body ? { 'Content-Type': 'application/json' } : {}, to), body });
+            if (!res.ok) { throw new Error((await res.json().catch(() => ({}))).error || 'The map could not be saved.'); }
+            thumbs.clear();
+            publishAll();                                                         // its effects are drawn again for the new map
+          }
+        } catch (err) { note.textContent = `${s.name}: ${err.message}`; }
+        await draw();
+      };
+      flatten.addEventListener('click', () => change('api/layout/save', JSON.stringify(Object.assign({}, layout, { coords: layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }))));
+      revert.addEventListener('click', () => change('api/layout/restore'));
+      rows.push(el('div', { className: 'flat-row' },
+        el('div', { className: 'flat-what' }, el('strong', { textContent: s.name }),
+          el('span', { textContent: !ok ? 'No map to read' : `${layout.ledCount.toLocaleString()} lights · ${flat ? 'flat' : 'has depth'}${kept ? ' · original kept' : ''}` })),
+        flatten, revert));
+    }
+    list.replaceChildren(...(rows.length ? rows : [el('p', { className: 'empty-note', textContent: 'No lights have been set up yet.' })]));
+  };
+  draw();
 }
 
 async function loadMine() {

@@ -544,3 +544,13 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 
 .setup-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.4; cursor: pointer; }
 .setup-check input { margin-top: 2px; accent-color: var(--accent); }
+
+/* Flatten 3D map: the list of every scene's map */
+.dialog-card.flat-card { width: min(560px, 100%); max-height: 100%; overflow: auto; }
+.flat-list { display: grid; gap: 8px; margin-top: 16px; }
+.flat-row { display: flex; align-items: center; gap: 8px; padding: 10px 12px; background: var(--panel-2); border-radius: 12px; }
+.flat-what { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.flat-what strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flat-what span { color: var(--muted); font-size: 12px; }
+.flat-row button { flex: none; height: 34px; padding: 0 14px; border-radius: 10px; }
+.flat-row button:disabled { opacity: .4; cursor: default; }
