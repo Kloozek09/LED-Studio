@@ -72,11 +72,6 @@ const FOV = 0.7, DEG = Math.PI / 180;
 const AXIS_COLOR = ['#ff6b6b', '#5fd38d', '#6aa8ff'], AXIS_NAME = ['X', 'Y', 'Z'];
 const MOVE_KEYS = ['x', 'y', 'z'], TURN_KEYS = ['rx', 'ry', 'rz'];
 const LIMITS = { x: [-50, 50], y: [-50, 50], z: [-50, 50], size: [0.05, 20], tall: [0.2, 6] };
-const HINTS = {
-  move: 'Drag an arrow to move along one direction, or drag the lights themselves to slide them across the floor.',
-  rotate: 'Drag a ring to turn the lights about that direction.',
-  place: 'Click a set of lights, then click a point on the grid to stand it there.'
-};
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const wrap = (deg) => { const d = ((deg + 180) % 360 + 360) % 360 - 180; return d === -180 ? 180 : d; };
@@ -695,7 +690,7 @@ export function createBuilder() {
   function setMode(mode) {
     B.mode = mode; B.hot = null; B.marker = null;
     for (const b of document.querySelectorAll('#sb-modes button')) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); }
-    $('#sb-hint').textContent = B.objects.length ? HINTS[mode] : '';
+    $('#sb-hint').textContent = '';
     glCanvas().style.cursor = mode === 'place' ? 'crosshair' : '';
     redraw();
   }
@@ -841,7 +836,7 @@ export function createBuilder() {
         if (!floor) { return; }
         remember();
         o.place.x = Math.round(floor[0] / B.grid) * B.grid; o.place.y = 0; o.place.z = Math.round(floor[2] / B.grid) * B.grid;
-        $('#sb-hint').textContent = HINTS.place;
+        $('#sb-hint').textContent = '';
         changed();
       } else if (d.kind === 'orbit' && o) {
         select(null);
