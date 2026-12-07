@@ -612,6 +612,11 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 @media (min-width: 1200px) {
   .page-head { position: relative; }
   .page-head > #scene-bar { position: absolute; left: 50%; top: 28px; width: 400px; margin: 0; transform: translateX(-50%); }
+  /* The work screens (an effect, a tool, Transitions) too; their title and status keep to the left of it. */
+  #work-bar { position: relative; }
+  #work-bar > #scene-bar { position: absolute; left: 50%; top: 50%; width: 360px; margin: 0; transform: translate(-50%, -50%); }
+  #work-bar > .work-title { max-width: calc(50% - 330px); }
+  #work-bar > .work-actions { margin-left: auto; }
 }
 #wz-bar > #scene-bar { flex: 0 1 220px; min-width: 130px; margin: 0; }
 #wz-bar > #scene-bar #tree-summary { display: none; }
