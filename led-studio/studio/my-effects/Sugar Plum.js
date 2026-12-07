@@ -1,12 +1,12 @@
 // Sugar Plum
 // Dreamy and slow: soft clouds of pink, violet, teal and gold drift round and up and down inside the tree,
-// blending where they meet, like a lava lamp in sweet-shop colours. Loops seamlessly.
+// blending where they meet, like a lava lamp in sweet-shop colors. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 24, minValue: 12, maxValue: 60 },
   { paramName: "clouds", title: "Clouds", type: "slider", defaultValue: 6, minValue: 3, maxValue: 10 },
   { paramName: "size", title: "Cloud size", type: "slider", defaultValue: 5, minValue: 2, maxValue: 9 },
-  { paramName: "colors", title: "Cloud colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Cloud colors", type: "color-well", defaultValue: 0,
     options: [["0xFF4FA8", "0x9A48FF", "0x30D8D0", "0xFFC050", "0xFF7AD0"],
               ["0xFF2020", "0x20C040", "0xFFC030", "0xFF2020", "0x20C040"],
               ["0x3080FF", "0x30E0E0", "0xF0F8FF", "0x8050FF", "0x30E0A0"]] }
@@ -65,7 +65,7 @@ var createAnimation = function (settings) {
   var cols = p.colors.map(hex), CLOUDS = p.clouds, SIZE = 0.2 + p.size * 0.04;
   var clouds = [];
   for (k = 0; k < CLOUDS; k++) {
-    clouds.push({ colour: cols[k % cols.length], angle: rnd(), turns: (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * 2)), mid: 0.25 + rnd() * 0.5, swing: 0.15 + rnd() * 0.25, bob: 1 + Math.floor(rnd() * 2), phase: rnd(), depth: 0.45 + rnd() * 0.4 });
+    clouds.push({ color: cols[k % cols.length], angle: rnd(), turns: (rnd() < 0.5 ? -1 : 1) * (1 + Math.floor(rnd() * 2)), mid: 0.25 + rnd() * 0.5, swing: 0.15 + rnd() * 0.25, bob: 1 + Math.floor(rnd() * 2), phase: rnd(), depth: 0.45 + rnd() * 0.4 });
   }
   var px = new Array(CLOUDS), py = new Array(CLOUDS), pz = new Array(CLOUDS);
 
@@ -86,12 +86,12 @@ var createAnimation = function (settings) {
         put(frame, i, sc.r, sc.g, sc.b);
         continue;
       }
-      // every cloud adds its colour, weighted by how close it is
+      // every cloud adds its color, weighted by how close it is
       var r = 0, g = 0, b = 0, total = 0;
       for (k = 0; k < CLOUDS; k++) {
         var dx = X[i] - px[k], dy = Y[i] - py[k], dz = Z[i] - pz[k];
         var w = Math.exp(-(dx * dx + dy * dy + dz * dz) / (SIZE * SIZE));
-        var col = clouds[k].colour;
+        var col = clouds[k].color;
         r += col[0] * w; g += col[1] * w; b += col[2] * w; total += w;
       }
       var norm = Math.min(1, total * 1.3) / Math.max(total, 0.0001);      // full brightness inside a cloud, fading away from them

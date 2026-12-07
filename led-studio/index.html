@@ -49,7 +49,7 @@
     --track: #e4e7eb; --dot: #b3b8bf; --scrim: rgba(20, 22, 26, .45); --pic: #0f1114;
     color-scheme: light;
   }
-  /* a design's card is all picture, with its name and buttons laid over it: it keeps the dark colours */
+  /* a design's card is all picture, with its name and buttons laid over it: it keeps the dark colors */
   :root[data-theme="light"] .card { --panel: #0f1114; --line: #0f1114; --text: #f4f5f6; --muted: #9499a1; --faint: #9499a1; --soft: #c5c8ce; --mint: #6fe3a5; color: var(--text); }
   :root[data-theme="light"] #hero-pic, :root[data-theme="light"] .ed-pic { --faint: #9499a1; }
   * { box-sizing: border-box; }
@@ -812,7 +812,7 @@
     busy = false;
   }
 
-  // ---- editing a design: its sliders and colours, with the phone itself redrawing the design ----
+  // ---- editing a design: its sliders and colors, with the phone itself redrawing the design ----
   const ed = { design: null, layout: null, settings: null, sig: '', anim: null, worker: null, run: 0, player: null, timer: 0, saving: false };
   const edStatus = (text, bad) => { $('ed-status').textContent = text; $('ed-status').className = bad ? 'bad' : ''; };
 
@@ -888,7 +888,7 @@
     ed.timer = setTimeout(() => generate(ed.settings), 250);
   }
 
-  function cssColour(h) {
+  function cssColor(h) {
     const m = /^(0x|#)?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(h).trim());
     return m ? '#' + m[2] : '#000000';
   }
@@ -927,8 +927,8 @@
           const b = document.createElement('button');
           b.type = 'button'; b.className = 'swatch';
           b.setAttribute('aria-pressed', String(pi === s.defaultValue));
-          b.setAttribute('aria-label', 'Colour set ' + (pi + 1));
-          (Array.isArray(pal) ? pal : [pal]).forEach((c) => { const dot = document.createElement('i'); dot.style.background = cssColour(c); b.append(dot); });
+          b.setAttribute('aria-label', 'Color set ' + (pi + 1));
+          (Array.isArray(pal) ? pal : [pal]).forEach((c) => { const dot = document.createElement('i'); dot.style.background = cssColor(c); b.append(dot); });
           b.addEventListener('click', () => { s.defaultValue = pi; ed.sig = ''; drawControls(); regenerateSoon(); });
           sw.append(b);
         });
@@ -937,13 +937,13 @@
         if (Array.isArray(chosen)) {
           const own = document.createElement('div');
           own.className = 'own';
-          own.append('Change a colour:');
+          own.append('Change a color:');
           chosen.forEach((c, ci) => {
             const m = /^(0x|#)?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(c).trim());
             if (!m) { return; }
             const input = document.createElement('input');
             input.type = 'color'; input.value = '#' + m[2].toLowerCase();
-            input.setAttribute('aria-label', (s.title || 'Colour') + ', colour ' + (ci + 1));
+            input.setAttribute('aria-label', (s.title || 'Color') + ', color ' + (ci + 1));
             input.addEventListener('input', () => {
               chosen[ci] = (m[1] || '') + input.value.slice(1).toUpperCase() + (m[3] || '');
               const dot = sw.children[s.defaultValue].children[ci];
@@ -990,7 +990,7 @@
   }
 
   // Turns the design into what each controller needs: its own LEDs, corrected for how LEDs respond (gamma 2.5),
-  // one controller after another. The four-colour string takes white first.
+  // one controller after another. The four-color string takes white first.
   function controllerBytes(a) {
     const lut = new Uint8Array(256);
     for (let v = 0; v < 256; v++) { lut[v] = Math.floor(Math.pow(v / 255, 2.5) * 255); }
@@ -1208,14 +1208,14 @@
     for (const d of devices) {
       const row = node('div', 'device');
       const top = node('div', 'dtop');
-      if (s.finding && d.colour) { const dot = node('i', 'chip'); dot.style.background = d.colour.css; top.append(dot); }
+      if (s.finding && d.color) { const dot = node('i', 'chip'); dot.style.background = d.color.css; top.append(dot); }
       top.append(node('span', 'dname', d.name), node('span', d.online ? 'status ok' : 'status', d.online ? 'Connected' : 'Not answering'));
-      const about = [d.leds.toLocaleString('en-US') + ' lights', d.strands > 1 ? d.strands + ' strands' : '', d.kind === 'RGBW' ? 'colour + white' : 'colour', d.product];
-      if (s.finding && d.colour) { about.unshift('ends lit ' + d.colour.name); }
+      const about = [d.leds.toLocaleString('en-US') + ' lights', d.strands > 1 ? d.strands + ' strands' : '', d.kind === 'RGBW' ? 'color + white' : 'color', d.product];
+      if (s.finding && d.color) { about.unshift('ends lit ' + d.color.name); }
       row.append(top, node('div', 'hint', about.filter(Boolean).join(' · ')));
       panel.append(row);
     }
-    if (devices.some((d) => d.colour)) {
+    if (devices.some((d) => d.color)) {
       const n = s.end_leds || 3;
       const go = node('button', 'primary' + (s.finding ? ' stop' : ''), s.finding ? 'Stop and go back' : 'Find strand ends');
       go.type = 'button';
@@ -1230,8 +1230,8 @@
           if (state && id === state.scene) { refresh(); }
         } catch (err) { go.classList.remove('busy'); }
       });
-      panel.append(go, node('p', 'hint', s.finding ? 'The last ' + n + ' lights of every strand are lit, one colour per string. They stay lit until you stop, pick a design or turn the lights off.'
-        : 'Lights the last ' + n + ' lights of every strand, one colour per string, so both ends of a string can be found.'));
+      panel.append(go, node('p', 'hint', s.finding ? 'The last ' + n + ' lights of every strand are lit, one color per string. They stay lit until you stop, pick a design or turn the lights off.'
+        : 'Lights the last ' + n + ' lights of every strand, one color per string, so both ends of a string can be found.'));
     }
     if (state && id !== state.scene) {
       const choose = node('button', 'primary choose', 'Control this scene');

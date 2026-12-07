@@ -1,12 +1,12 @@
 // Merry-Go-Round
 // The tree is sliced into rings, and round each ring runs a pair of bright lights with glowing tails. Every
-// ring turns the opposite way to the ones above and below it, each in its own colour. Loops seamlessly.
+// ring turns the opposite way to the ones above and below it, each in its own color. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 12, minValue: 6, maxValue: 24 },
   { paramName: "rings", title: "Rings", type: "slider", defaultValue: 7, minValue: 3, maxValue: 12 },
   { paramName: "tail", title: "Tail length", type: "slider", defaultValue: 6, minValue: 1, maxValue: 9 },
-  { paramName: "colors", title: "Ring colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Ring colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1420", "0x10C838", "0xFFB820", "0xF0F6FF"], ["0x2868FF", "0x30E0E0", "0xF0F6FF", "0x9050FF"], ["0xFFB820", "0xFF6A10", "0xFFE0A0", "0xFF2A10"]] }
 ];
 

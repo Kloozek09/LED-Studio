@@ -520,6 +520,9 @@ def report():
 # ---------- categories: sorting effects into groups such as "Christmas" or "Halloween" ----------
 # One list for the whole server: the same effects are in every scene.
 
+RETIRED_CATEGORIES = ("Any time",)      # came with earlier versions; "All" and the rest cover it
+
+
 def tidy_categories(value):
     """Makes what was read or sent into {"categories": [names], "effects": {effect name: [names]}}, or None."""
     try:
@@ -549,7 +552,13 @@ def categories():
     later = offered(suggested)
     seen = offered(raw, "seeded")
     fresh = [name for name in later if name not in seen]
-    if fresh:
+    # A category LED Studio used to start with and no longer has is taken away once (its effects stay, under All).
+    # Once only: someone who makes a category of that name afterwards keeps it.
+    gone = offered(raw, "retired")
+    leaving = [c for c in RETIRED_CATEGORIES if c not in gone and c in saved["categories"]]
+    if leaving:
+        saved = tidy_categories({"categories": [c for c in saved["categories"] if c not in leaving], "effects": saved["effects"]})
+    if fresh or leaving or any(c not in gone for c in RETIRED_CATEGORIES):
         for name in fresh:
             wanted = suggested.get("effects", {}).get(name)
             if name not in saved["effects"] and isinstance(wanted, list):
@@ -557,7 +566,7 @@ def categories():
                 if kept:
                     saved["effects"][name] = kept
         with LOCK:
-            write_json(CATEGORIES, dict(saved, seeded=sorted(set(seen) | set(later))))
+            write_json(CATEGORIES, dict(saved, seeded=sorted(set(seen) | set(later)), retired=sorted(set(gone) | set(RETIRED_CATEGORIES))))
     return saved
 
 
@@ -573,7 +582,8 @@ def save_categories(wanted):
     categories()                                        # so that anything new is offered before it is marked as seen
     with LOCK:
         seen = set(offered(read_json(CATEGORIES), "seeded")) | set(offered(read_json(CATEGORY_DEFAULTS)))
-        write_json(CATEGORIES, dict(wanted, seeded=sorted(seen)))
+        gone = set(offered(read_json(CATEGORIES), "retired")) | set(RETIRED_CATEGORIES)
+        write_json(CATEGORIES, dict(wanted, seeded=sorted(seen), retired=sorted(gone)))
 
 
 # ---------- the optional PIN ----------

@@ -1,5 +1,5 @@
 // Polar Express
-// A little train of lights climbs a spiral track round the tree: a bright headlamp in front, coloured
+// A little train of lights climbs a spiral track round the tree: a bright headlamp in front, colored
 // carriages behind, over a faint glowing rail on a snowy night. When it reaches the top the star lights up.
 // Loops seamlessly.
 
@@ -7,7 +7,7 @@ var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 16, minValue: 8, maxValue: 30 },
   { paramName: "cars", title: "Carriages", type: "slider", defaultValue: 7, minValue: 2, maxValue: 10 },
   { paramName: "turns", title: "Turns of track", type: "slider", defaultValue: 3, minValue: 1, maxValue: 5 },
-  { paramName: "colors", title: "Carriage colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Carriage colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1420", "0x10C838", "0xFFB820", "0x2868FF"], ["0xFF1420", "0xFFFFFF", "0xFF1420", "0xFFFFFF"], ["0xFFB820", "0xFF6A10", "0xFFB820", "0xFF6A10"]] }
 ];
 

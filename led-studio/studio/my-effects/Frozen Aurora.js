@@ -1,12 +1,12 @@
 // Frozen Aurora
-// A winter night: curtains of northern lights ripple round the tree and drift upward through icy colours,
+// A winter night: curtains of northern lights ripple round the tree and drift upward through icy colors,
 // with glints of frost and a cold white star. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 20, minValue: 10, maxValue: 40 },
   { paramName: "flow", title: "Flow", type: "slider", defaultValue: 2, minValue: 1, maxValue: 4 },
   { paramName: "frost", title: "Frost glints", type: "slider", defaultValue: 5, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Aurora colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Aurora colors", type: "color-well", defaultValue: 0,
     options: [["0x00FFB0", "0x1E6BFF", "0x9A3CFF"], ["0x3CFF5A", "0x00D8C8", "0xFF4FB0"], ["0xBFE9FF", "0x4B8DFF", "0x0A2A8A"]] }
 ];
 
@@ -61,7 +61,7 @@ var createAnimation = function (settings) {
   for (i = starStart; i < n; i++) { starD[i] = sMax ? starD[i] / sMax : 0; }
 
   var pal = [hex(p.colors[0]), hex(p.colors[1]), hex(p.colors[2])];
-  function palette(v, out) {                      // a smooth ring through the three colours
+  function palette(v, out) {                      // a smooth ring through the three colors
     var x = frac(v) * 3, a = Math.floor(x) % 3, bIdx = (a + 1) % 3, m = x - Math.floor(x);
     m = m * m * (3 - 2 * m);
     out[0] = pal[a][0] + (pal[bIdx][0] - pal[a][0]) * m; out[1] = pal[a][1] + (pal[bIdx][1] - pal[a][1]) * m; out[2] = pal[a][2] + (pal[bIdx][2] - pal[a][2]) * m;

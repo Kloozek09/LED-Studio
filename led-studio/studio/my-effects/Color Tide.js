@@ -1,11 +1,11 @@
-// Colour Tide
+// Color Tide
 // The whole tree is repainted again and again, each time from a new direction: a glowing edge sweeps straight
 // through the branches, bursts out from a point, pours down from the star or winds round like a ribbon,
-// leaving a new colour behind it. Loops seamlessly.
+// leaving a new color behind it. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 24, minValue: 10, maxValue: 60 },
-  { paramName: "sweeps", title: "Colours in the loop", type: "slider", defaultValue: 6, minValue: 3, maxValue: 9 },
+  { paramName: "sweeps", title: "Colors in the loop", type: "slider", defaultValue: 6, minValue: 3, maxValue: 9 },
   { paramName: "glow", title: "Edge glow", type: "slider", defaultValue: 6, minValue: 0, maxValue: 9 },
   { paramName: "palette", title: "Palette (1 jewel, 2 Christmas, 3 ice, 4 sunset)", type: "slider", defaultValue: 1, minValue: 1, maxValue: 4 }
 ];
@@ -71,7 +71,7 @@ var createAnimation = function (settings) {
   for (i = 0; i < n; i++) { RA[i] = rnd(); RB[i] = rnd(); }
 
   var animation = Animation.animationWithFrameInterval(1 / fps);
-  animation.title = "Colour Tide";
+  animation.title = "Color Tide";
   var PALETTES = [
     ["0xFF1744", "0xFF8A00", "0xFFD400", "0x00E070", "0x00B0FF", "0x6A2BFF", "0xF500A0", "0x00E5D0", "0xFF5A30"],
     ["0xE8001C", "0x00A838", "0xFFC21A", "0xFFF1DC", "0xB00020", "0x00C87A", "0xFF7A00", "0xD8F0FF", "0x7A0C2E"],
@@ -97,7 +97,7 @@ var createAnimation = function (settings) {
   }
   for (f = 0; f < frames; f++) {
     var t = f / frames, slot = Math.min(N - 1, Math.floor(t * N)), sp = t * N - slot;
-    var front = sp * 1.55 - 0.12;                             // the repaint finishes early, so each colour is held for a moment
+    var front = sp * 1.55 - 0.12;                             // the repaint finishes early, so each color is held for a moment
     var now = C[slot], was = C[(slot + N - 1) % N], qs = Q[slot];
     var frame = Frame.frameWithLedCount(n);
     for (i = 0; i < n; i++) {

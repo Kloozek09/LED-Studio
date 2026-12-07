@@ -1,12 +1,12 @@
 // Baubles
-// A dark green tree hung with big round ornaments in five colours. Each one glows and dims at its own
+// A dark green tree hung with big round ornaments in five colors. Each one glows and dims at its own
 // unhurried pace, and now and then a glint of light crosses it. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 16, minValue: 8, maxValue: 30 },
   { paramName: "count", title: "Ornaments", type: "slider", defaultValue: 34, minValue: 12, maxValue: 50 },
   { paramName: "size", title: "Ornament size", type: "slider", defaultValue: 5, minValue: 2, maxValue: 7 },
-  { paramName: "colors", title: "Ornament colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Ornament colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1420", "0xFFB820", "0x2060FF", "0xE830C0", "0xFFFFFF"],
               ["0xFF1420", "0xFFB820", "0xFF1420", "0xFFB820", "0xFFFFFF"],
               ["0x60C8FF", "0xFFFFFF", "0x2060FF", "0xC0A0FF", "0x60FFE0"]] }
@@ -67,7 +67,7 @@ var createAnimation = function (settings) {
   for (k = 0; k < COUNT; k++) {
     var oh = 0.04 + 0.86 * (k + 0.5) / COUNT + (rnd() - 0.5) * 0.02;
     var oa = (k * 0.61803 + rnd() * 0.05) * TAU, orad = widthAt(oh) * 0.95;      // golden-angle spacing spreads them evenly
-    orn.push({ x: cx + Math.cos(oa) * orad, y: yLo + oh * (yHi - yLo), z: cz + Math.sin(oa) * orad, colour: cols[k % cols.length], phase: rnd(), rate: 1 + Math.floor(rnd() * 3), glintAt: rnd() });
+    orn.push({ x: cx + Math.cos(oa) * orad, y: yLo + oh * (yHi - yLo), z: cz + Math.sin(oa) * orad, color: cols[k % cols.length], phase: rnd(), rate: 1 + Math.floor(rnd() * 3), glintAt: rnd() });
   }
   var ornOf = new Array(n), amt = new Array(n), across = new Array(n);
   for (i = 0; i < n; i++) {
@@ -101,9 +101,9 @@ var createAnimation = function (settings) {
           // once per loop a glint slides down across each ornament
           var gl = frac(t - ball.glintAt), sweep = (gl / 0.08) * 2 - 1;
           var glint = gl < 0.08 ? Math.exp(-Math.pow((across[i] + sweep) / 0.5, 2)) * 0.9 : 0;
-          r = r * (1 - w) + (ball.colour[0] * glow + glint) * w;
-          g = g * (1 - w) + (ball.colour[1] * glow + glint) * w;
-          b = b * (1 - w) + (ball.colour[2] * glow + glint) * w;
+          r = r * (1 - w) + (ball.color[0] * glow + glint) * w;
+          g = g * (1 - w) + (ball.color[1] * glow + glint) * w;
+          b = b * (1 - w) + (ball.color[2] * glow + glint) * w;
         }
       }
       put(frame, i, r, g, b);

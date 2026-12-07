@@ -1,5 +1,5 @@
 // Color Wash
-// Colour after colour washes up the tree from the bottom, each new one arriving behind a wavy, glittering
+// Color after color washes up the tree from the bottom, each new one arriving behind a wavy, glittering
 // edge and covering the last. Loops seamlessly.
 
 var settings = [
@@ -73,8 +73,8 @@ var createAnimation = function (settings) {
     for (i = 0; i < n; i++) {
       // how far this LED is "up the tree" for the purposes of the wash; the star is the very top
       var q = i >= starStart ? 1.06 : H[i] + wavy * Math.sin(TAU * (TH[i] * 2 + t * 2)) + wavy * 0.6 * Math.sin(TAU * (TH[i] * 5 - t * 3));
-      var v = t * K - q * SPREAD + K;                              // goes up by one each time a new colour arrives here
-      var idx = Math.floor(v) % K, since = v - Math.floor(v);     // which colour, and how long since it arrived
+      var v = t * K - q * SPREAD + K;                              // goes up by one each time a new color arrives here
+      var idx = Math.floor(v) % K, since = v - Math.floor(v);     // which color, and how long since it arrived
       var now = cols[idx], before = cols[(idx + K - 1) % K];
       var m = smooth(0, 0.07, since);
       var edge = Math.exp(-(since * since) / 0.004);              // the bright leading edge

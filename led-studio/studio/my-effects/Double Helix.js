@@ -80,7 +80,7 @@ var createAnimation = function (settings) {
     for (i = 0; i < n; i++) {
       var r, g, b, e;
       if (i >= starStart) {
-        e = 0.5 + 0.5 * Math.sin(TAU * (starD[i] * 0.9 - t * 4));               // the two colours chasing out through the star
+        e = 0.5 + 0.5 * Math.sin(TAU * (starD[i] * 0.9 - t * 4));               // the two colors chasing out through the star
         var core = Math.pow(1 - starD[i], 3) * 0.5;
         r = A[0] + (B[0] - A[0]) * e + core; g = A[1] + (B[1] - A[1]) * e + core; b = A[2] + (B[2] - A[2]) * e + core;
       } else {

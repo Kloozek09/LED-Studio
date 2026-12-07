@@ -430,6 +430,13 @@ function drawDevices() {
     const devices = s.devices || [];
     const open = el('button', { type: 'button', textContent: s.id === scenes.current ? 'Open now' : 'Open in LED Studio', disabled: s.id === scenes.current });
     const remove = el('button', { type: 'button', textContent: 'Remove', disabled: scenes.list.length < 2 });
+    const map = el('button', { type: 'button', textContent: shownMaps.has(s.id) ? 'Hide map' : 'Show map', disabled: !s.setup });
+    const mapBox = el('div', { className: 'dev-map', hidden: true });
+    map.addEventListener('click', () => {
+      if (shownMaps.has(s.id)) { shownMaps.delete(s.id); } else { shownMaps.add(s.id); }
+      map.textContent = shownMaps.has(s.id) ? 'Hide map' : 'Show map';
+      showMap(s, mapBox);
+    });
     open.addEventListener('click', () => { useScene(s.id); location.reload(); });
     remove.addEventListener('click', async () => {
       const sure = await confirmDelete(`the scene "${s.name}"`, 'Its lights are not touched, but it disappears from LED Studio and the Remote, with its playlist, timers and favorites.');
@@ -440,7 +447,7 @@ function drawDevices() {
     const card = el('div', { className: 'dev-card' },
       el('div', { className: 'dev-head' },
         nameField(s.name, 'Name of this scene', (name) => changeScenes('api/scenes', { rename: s.id, name }, `The scene is now called "${name}". The Remote shows the new name within a few seconds.`, null, '#device-note')),
-        el('div', { className: 'scene-acts' }, open, remove)),
+        el('div', { className: 'scene-acts' }, map, open, remove)),
       el('p', { className: 'dev-meta' }, s.setup
         ? `Scene · ${s.leds.toLocaleString()} lights on ${devices.length} device${devices.length === 1 ? '' : 's'}${s.synced ? ' · sync group ' + s.group : ''}`
         : 'Scene · no lights yet. Open it and run the Setup Wizard.',
@@ -451,8 +458,57 @@ function drawDevices() {
         el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.type === 'hue' ? 'Hue area' : d.type === 'govee' ? 'Govee light' : d.kind} · ${String(d.ip).split('#')[0]}` }),
         d.online === false ? el('span', { className: 'dev-away', title: 'It is not answering. Check it is plugged in and on the Wi-Fi; it is picked up again by itself when it comes back.', textContent: 'Not connected' }) : ''));
     }
+    card.append(mapBox);
     box.append(card);
+    if (s.setup && shownMaps.has(s.id)) { showMap(s, mapBox); }
   }
+}
+
+// "Show map" on the Devices page: a scene's own map, opened in its card. Each device gets a color of its own,
+// so it is plain which lights belong to which. The picture stops drawing as soon as it is hidden or redrawn.
+const shownMaps = new Set();
+async function showMap(scene, box) {
+  box.textContent = '';
+  box.hidden = !shownMaps.has(scene.id);
+  if (box.hidden) { return; }
+  let L = null;
+  try {
+    const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': scene.id } });
+    if (res.ok) { L = await res.json(); }
+  } catch (err) { L = null; }
+  if (!box.isConnected || box.hidden) { return; }
+  if (!L || !L.coords || !L.ledCount) { box.append(el('p', { className: 'dev-meta', textContent: 'This scene has no map yet.' })); return; }
+  const canvas = el('canvas', { className: 'setup-view' });
+  box.append(canvas);
+  const coords = Float64Array.from(L.coords), flat = isFlat(coords);
+  const strings = L.devices && L.devices.length ? L.devices.map((d) => [d.offset, d.leds]) : [[0, L.ledCount]];
+  const rgb = new Uint8Array(L.ledCount * 3);
+  strings.forEach((st, k) => {
+    const c = strings.length > 1 ? STRING_COLORS[k % STRING_COLORS.length].rgb : [255, 214, 150];
+    for (let i = st[0]; i < st[0] + st[1] && i < L.ledCount; i++) { rgb.set(c, 3 * i); }
+  });
+  const view = new TreeViewer(canvas);
+  view.setLayout(coords, L.strings);
+  view.setOption('yScale', heightFor(scene.id, coords));
+  view.setOption('hideFar', false);
+  view.setOption('autoRotate', !flat);
+  view.resetCamera();
+  if (flat) { view.yaw = 0; view.pitch = 0.03; }
+  view.setColors(rgb);
+  if (strings.length > 1) {
+    const devices = L.devices;
+    box.append(el('p', { className: 'dev-key' }, ...strings.map((st, k) => el('span', {},
+      el('i', { style: `background: rgb(${STRING_COLORS[k % STRING_COLORS.length].rgb.join(',')})` }),
+      (devices[k] && devices[k].name) || `Device ${k + 1}`))));
+  }
+  let last = performance.now();
+  const turn = (now) => {
+    if (!canvas.isConnected) { return; }
+    if (canvas.offsetParent) { view.render(Math.min(0.1, (now - last) / 1000)); }
+    last = now;
+    requestAnimationFrame(turn);
+  };
+  requestAnimationFrame(turn);
 }
 
 async function renameDevice(scene, device, name) {
@@ -909,7 +965,8 @@ function renderTools() {
   for (const t of TOOLS.filter((x) => x.about)) {
     const ico = el('span', { className: 'ico' });
     ico.innerHTML = t.icon;
-    const card = el('button', { type: 'button', className: 'tool-card' }, ico, el('strong', { textContent: t.name }), el('p', { textContent: t.about }), el('span', { className: 'go', textContent: 'Open' }));
+    const about = Array.isArray(t.about) ? el('ul', {}, ...t.about.map((line) => el('li', { textContent: line }))) : el('p', { textContent: t.about });
+    const card = el('button', { type: 'button', className: 'tool-card' }, ico, el('strong', { textContent: t.name }), about, el('span', { className: 'go', textContent: 'Open' }));
     card.addEventListener('click', () => selectEffect(t));
     grid.append(card);
   }
@@ -922,21 +979,21 @@ async function loadMine() {
 
 // ---------- tools ----------
 // "Find strand ends": for taking the lights down. Each controller feeds two strands from the middle; this lights
-// the far end of every strand, one colour per controller, so both ends of the same string can be spotted.
+// the far end of every strand, one color per controller, so both ends of the same string can be spotted.
 
 const TOOLS = [
   { id: 'tool:ends', name: 'Find strand ends', kind: 'tool',
-    about: 'Lights the far end of every strand in its own colour, so you can see where each string stops. Handy when the lights come down.',
+    about: 'Lights the far end of every strand in its own color, so you can see where each string stops. Handy when the lights come down.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-9 6 3 9-6s4-5 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>' },
   { id: 'tool:strays', name: '3D map editor', kind: 'tool',
-    about: 'See your lights\' map in 3D and put it right: flatten lights that are on a wall or a window, bring stray lights back into line, or drag any light to where it really is. The original map is kept, so it can always be brought back.',
+    about: ['Flatten map', 'Fix stray lights', 'Adjust LEDs individually'],
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="17" cy="8" r="1.5"/><circle cx="18.5" cy="18" r="1.5"/><path d="M17.4 16.9 13.2 13"/></svg>' },
   { id: 'tool:map', name: 'Update 3D Map', kind: 'tool',
     about: 'Fetches the 3D map again if you have updated it since the initial mapping.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>' },
   { id: 'tool:transitions', name: 'Transitions', kind: 'tool' }
 ];
-const STRING_COLOURS = [
+const STRING_COLORS = [
   { name: 'red', rgb: [255, 0, 0] }, { name: 'green', rgb: [0, 255, 0] }, { name: 'blue', rgb: [0, 90, 255] },
   { name: 'yellow', rgb: [255, 190, 0] }, { name: 'pink', rgb: [255, 0, 170] }, { name: 'cyan', rgb: [0, 220, 220] }
 ];
@@ -1039,7 +1096,10 @@ async function runTransitions() {
   }
   state.anim = { fps, frameCount: frames, ledCount: n, data };
   $('#scrub').max = frames - 1;
-  setStatus(`${kind.name}: ${A.name} to ${B.name}. The change takes ${kind.seconds} seconds.`);
+  setStatus('');
+  $('#tool-section').hidden = false;
+  $('#tool-title').textContent = 'Transition time';
+  $('#tool-note').textContent = `${kind.seconds} seconds`;
 }
 
 function toolSettings() {
@@ -1394,9 +1454,9 @@ function runTool() {
   if (state.current.id === 'tool:map') { runMap(); return; }
   if (state.current.id === 'tool:strays') { runStrays(); return; }
   if (state.current.id === 'tool:transitions') { runTransitions(); return; }
-  $('#tool-title').textContent = 'Which colour is which string';
+  $('#tool-title').textContent = 'Which color is which string';
   $('#tool-actions').textContent = '';
-  $('#tool-note').textContent = 'Each controller sits in the middle of its string with one strand running each way. The coloured ends are the far tips, furthest from the controller.';
+  $('#tool-note').textContent = 'Each controller sits in the middle of its string with one strand running each way. The colored ends are the far tips, furthest from the controller.';
   ++runId;
   state.errorLine = null;
   const L = state.layout, n = L.ledCount;
@@ -1404,17 +1464,17 @@ function runTool() {
   const on = new Uint8Array(n * 4), legend = [];
   const paint = (i, rgb, scale) => { on[i * 4] = rgb[0] * scale; on[i * 4 + 1] = rgb[1] * scale; on[i * 4 + 2] = rgb[2] * scale; };
   L.devices.forEach((d, di) => {
-    const colour = STRING_COLOURS[di % STRING_COLOURS.length];
+    const color = STRING_COLORS[di % STRING_COLORS.length];
     const strands = L.strings.filter(([first]) => first >= d.offset && first < d.offset + d.leds);
     if (strands.length < 2) { return; }   // a single-strand piece such as the star topper has no pair of ends to find
     const ends = [];
     for (const [first, len] of strands) {
-      if (show === 2) { for (let i = first; i < first + len; i++) { paint(i, colour.rgb, 0.45); } }
+      if (show === 2) { for (let i = first; i < first + len; i++) { paint(i, color.rgb, 0.45); } }
       if (show === 1) { for (let k = 0; k < Math.min(count, len); k++) { paint(first + k, [255, 255, 255], 1); } }
-      for (let k = 0; k < Math.min(count, len); k++) { paint(first + len - 1 - k, colour.rgb, 1); }
+      for (let k = 0; k < Math.min(count, len); k++) { paint(first + len - 1 - k, color.rgb, 1); }
       ends.push(first + len - 1 - d.offset + 1);   // counted from 1 on that controller, as people count
     }
-    legend.push({ colour, name: d.name, strands: strands.length, ends, leds: d.leds });
+    legend.push({ color, name: d.name, strands: strands.length, ends, leds: d.leds });
   });
   // Two frames a second: either the same picture twice, or on then off.
   const data = new Uint8Array(n * 4 * 2);
@@ -1426,11 +1486,11 @@ function runTool() {
   const box = $('#tool-legend');
   box.textContent = '';
   for (const row of legend) {
-    const sw = el('i'); sw.style.background = `rgb(${row.colour.rgb.join(',')})`;
+    const sw = el('i'); sw.style.background = `rgb(${row.color.rgb.join(',')})`;
     const where = row.strands === 1 ? `one strand, end at LED ${row.ends[0]}` : `${row.strands} strands, ends at LEDs ${row.ends.join(' and ')}`;
-    box.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: `${row.name}: ${row.colour.name} · ${where}` })));
+    box.append(el('div', { className: 'legend-row' }, sw, el('span', { textContent: `${row.name}: ${row.color.name} · ${where}` })));
   }
-  setStatus(`Lights the last ${count} LED${count === 1 ? '' : 's'} of every strand, one colour per controller.\nPress "Preview on lights" to see it there.`);
+  setStatus(`Lights the last ${count} LED${count === 1 ? '' : 's'} of every strand, one color per controller.\nPress "Preview on lights" to see it there.`);
 }
 
 async function selectEffect(entry) {
@@ -1607,7 +1667,7 @@ function renderSettings(force) {
           const p = parseHex(c);
           if (!p) { return; }
           const input = el('input', { type: 'color', value: '#' + p.rgb.toLowerCase() });
-          input.setAttribute('aria-label', title + ' colour ' + (ci + 1));
+          input.setAttribute('aria-label', title + ' color ' + (ci + 1));
           input.addEventListener('input', () => {
             chosen[ci] = p.prefix + input.value.slice(1).toUpperCase() + p.ww;
             const sw = row.children[s.defaultValue].children[ci];

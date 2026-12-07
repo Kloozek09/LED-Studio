@@ -1,12 +1,12 @@
 // Stained Glass
-// The tree as a church window: panes of jewel colours with dark leading between them, each pane shimmering
+// The tree as a church window: panes of jewel colors with dark leading between them, each pane shimmering
 // a little, while a shaft of sunlight moves slowly round and sets the glass it touches ablaze. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 20, minValue: 10, maxValue: 40 },
   { paramName: "panes", title: "Panes", type: "slider", defaultValue: 38, minValue: 14, maxValue: 70 },
   { paramName: "lead", title: "Leading between panes", type: "slider", defaultValue: 5, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Glass colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Glass colors", type: "color-well", defaultValue: 0,
     options: [["0xD01020", "0x1040D0", "0x10A040", "0xF0A010", "0x8020C0", "0x10A0B0"],
               ["0xD01020", "0x10A040", "0xF0A010", "0xD01020", "0x10A040", "0xF4F0E0"],
               ["0x1040D0", "0x10A0B0", "0x8020C0", "0xE0F0FF", "0x2070E0", "0x40D0C0"]] }
@@ -66,7 +66,7 @@ var createAnimation = function (settings) {
   var panes = [];
   for (k = 0; k < PANES; k++) {
     var ph = 0.02 + 0.94 * (k + 0.5) / PANES + (rnd() - 0.5) * 0.03, pa = (k * 0.61803 + rnd() * 0.06) * TAU, pr = widthAt(ph) * 0.9;
-    panes.push({ x: cx + Math.cos(pa) * pr, y: yLo + ph * (yHi - yLo), z: cz + Math.sin(pa) * pr, colour: cols[Math.floor(rnd() * cols.length)], phase: rnd(), rate: 1 + Math.floor(rnd() * 3) });
+    panes.push({ x: cx + Math.cos(pa) * pr, y: yLo + ph * (yHi - yLo), z: cz + Math.sin(pa) * pr, color: cols[Math.floor(rnd() * cols.length)], phase: rnd(), rate: 1 + Math.floor(rnd() * 3) });
   }
   // each LED belongs to its nearest pane; where two panes are almost equally near, that is the leading
   var paneOf = new Array(n), glass = new Array(n), leadWidth = 0.008 + p.lead * 0.007;
@@ -94,7 +94,7 @@ var createAnimation = function (settings) {
       var side = frac(TH[i] - t + 0.5) - 0.5;
       var sun = Math.exp(-(side * side) / 0.03);                          // the shaft of sunlight
       var level = (0.46 + 0.12 * Math.sin(TAU * (t * pane.rate + pane.phase)) + 0.65 * sun) * (0.04 + 0.96 * glass[i]);
-      put(frame, i, pane.colour[0] * level + sun * 0.08 * glass[i], pane.colour[1] * level + sun * 0.08 * glass[i], pane.colour[2] * level + sun * 0.06 * glass[i]);
+      put(frame, i, pane.color[0] * level + sun * 0.08 * glass[i], pane.color[1] * level + sun * 0.08 * glass[i], pane.color[2] * level + sun * 0.06 * glass[i]);
     }
     animation.addFrame(frame);
   }

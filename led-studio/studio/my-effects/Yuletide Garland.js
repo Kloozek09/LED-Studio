@@ -103,7 +103,7 @@ var createAnimation = function (settings) {
   var A_STRANDS = 2, A_TURNS = 1.75, A_WIDTH = 0.125;  // two strands, each climbing one and three-quarter turns
   var gAmount = p.garland / 7;
 
-  // ---- ornaments: soft balls of colour hung at fixed spots on the outside of the tree ----
+  // ---- ornaments: soft balls of color hung at fixed spots on the outside of the tree ----
   var ORNAMENTS = 18, BALL = 0.12, orn = [];
   for (i = 0; i < ORNAMENTS; i++) {
     var oh = 0.06 + 0.8 * (i + 0.5) / ORNAMENTS + (rnd() - 0.5) * 0.03;

@@ -94,7 +94,7 @@ var createAnimation = function (settings) {
           if (d2 < 6) { var w = Math.exp(-d2) * pb[k]; if (w > best) { best = w; age2 = pa[k]; } }
         }
         if (best > 0) {
-          // colour by how long the spark has been falling
+          // color by how long the spark has been falling
           var m1 = smooth(0, 0.3, age2), m2 = smooth(0.4, 0.95, age2);
           var cr = hot[0] + (mid[0] - hot[0]) * m1, cg = hot[1] + (mid[1] - hot[1]) * m1, cb = hot[2] + (mid[2] - hot[2]) * m1;
           cr += (cold[0] - cr) * m2; cg += (cold[1] - cg) * m2; cb += (cold[2] - cb) * m2;

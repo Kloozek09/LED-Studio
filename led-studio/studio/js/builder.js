@@ -391,7 +391,7 @@ export function createBuilder() {
     }
   }
 
-  // Lays the colours of what is playing over the plain ones, for this moment.
+  // Lays the colors of what is playing over the plain ones, for this moment.
   function paintPlaying() {
     if (!B.col || !gl) { return; }
     let any = false;
@@ -406,7 +406,7 @@ export function createBuilder() {
         const s = from + 4 * i, w = a.data[s + 3], at = 3 * (o.first + i);
         col[at] = Math.max(16, Math.min(255, a.data[s] + w)); col[at + 1] = Math.max(16, Math.min(255, a.data[s + 1] + w)); col[at + 2] = Math.max(16, Math.min(255, a.data[s + 2] + w));
       }
-      const first = 3 * o.first;                           // a model's large lights take the colour of its first section
+      const first = 3 * o.first;                           // a model's large lights take the color of its first section
       o.glow = [0.1 + col[first] / 255 * 0.9, 0.1 + col[first + 1] / 255 * 0.9, 0.1 + col[first + 2] / 255 * 0.9];
     }
     if (any || B.wasPlaying) {
@@ -718,7 +718,6 @@ export function createBuilder() {
   function showFields() {
     const o = chosen();
     $('#sb-fields').hidden = !o;
-    $('#sb-none').hidden = !!o || !B.objects.length;
     if (!o) { return; }
     $('#sb-name').textContent = o.name;
     for (const input of document.querySelectorAll('#sb-fields [data-field]')) {

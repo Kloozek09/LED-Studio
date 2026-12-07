@@ -1,5 +1,5 @@
 // Gift Wrap
-// The tree as a wrapped present: one rich colour all over, shimmering ribbons running from top to bottom and
+// The tree as a wrapped present: one rich color all over, shimmering ribbons running from top to bottom and
 // one tied round the middle, turning slowly, with the star as the bow. Loops seamlessly.
 
 var settings = [
@@ -77,7 +77,7 @@ var createAnimation = function (settings) {
         r = ribbon[0] * bow; g = ribbon[1] * bow; b = ribbon[2] * bow;
       } else {
         var h = H[i];
-        // the paper: one colour with a soft sheen sliding across it
+        // the paper: one color with a soft sheen sliding across it
         var sheen = 0.62 + 0.2 * Math.sin(TAU * (TH[i] + h * 0.8 - t));
         r = paper[0] * sheen; g = paper[1] * sheen; b = paper[2] * sheen;
         // ribbons from top to bottom, turning slowly, and one round the middle

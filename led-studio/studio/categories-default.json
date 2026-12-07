@@ -1,7 +1,6 @@
 {
  "categories": [
-  "Christmas",
-  "Any time"
+  "Christmas"
  ],
  "effects": {
   "Advent Candles": [
@@ -10,26 +9,14 @@
   "Angel Wings": [
    "Christmas"
   ],
-  "Autumn Leaves": [
-   "Any time"
-  ],
   "Baubles": [
    "Christmas"
-  ],
-  "Birthday Party": [
-   "Any time"
-  ],
-  "Bonfire Night": [
-   "Any time"
   ],
   "Candlelit Tree": [
    "Christmas"
   ],
   "Candy Cane": [
    "Christmas"
-  ],
-  "Carnival": [
-   "Any time"
   ],
   "Carol of the Bells": [
    "Christmas"
@@ -43,65 +30,26 @@
   "Christmas Jumper": [
    "Christmas"
   ],
-  "Color Wash": [
-   "Any time"
-  ],
-  "Colour Tide": [
-   "Any time"
-  ],
-  "Comet Chase": [
-   "Any time"
-  ],
   "Confetti": [
-   "Christmas",
-   "Any time"
+   "Christmas"
   ],
   "Crystal Snowflakes": [
    "Christmas"
   ],
-  "Daybreak": [
-   "Any time"
-  ],
-  "Deep Sea": [
-   "Any time"
-  ],
-  "Disco Floor": [
-   "Any time"
-  ],
-  "Double Helix": [
-   "Any time"
-  ],
-  "Easter Pastels": [
-   "Any time"
-  ],
-  "Electric Storm": [
-   "Any time"
-  ],
   "Elf Stripes": [
    "Christmas"
   ],
-  "Emerald Isle": [
-   "Any time"
-  ],
   "Fairy Lights": [
-   "Christmas",
-   "Any time"
-  ],
-  "Fire and Ice": [
-   "Any time"
+   "Christmas"
   ],
   "Fireworks": [
-   "Christmas",
-   "Any time"
+   "Christmas"
   ],
   "Frost Creep": [
    "Christmas"
   ],
   "Frozen Aurora": [
    "Christmas"
-  ],
-  "Gene Splice": [
-   "Any time"
   ],
   "Gift Wrap": [
    "Christmas"
@@ -130,9 +78,6 @@
   "Holly Rise": [
    "Christmas"
   ],
-  "Honeycomb": [
-   "Any time"
-  ],
   "Ice Palace": [
    "Christmas"
   ],
@@ -142,18 +87,8 @@
   "Jingle Bars": [
    "Christmas"
   ],
-  "Kaleidoscope": [
-   "Any time"
-  ],
   "Lanterns": [
-   "Christmas",
-   "Any time"
-  ],
-  "Lava Lamp": [
-   "Any time"
-  ],
-  "Lighthouse": [
-   "Any time"
+   "Christmas"
   ],
   "Merry-Go-Round": [
    "Christmas"
@@ -161,17 +96,8 @@
   "Midnight Mass": [
    "Christmas"
   ],
-  "Mirror Ball": [
-   "Any time"
-  ],
   "Mistletoe": [
    "Christmas"
-  ],
-  "Molten": [
-   "Any time"
-  ],
-  "Neon Arcade": [
-   "Any time"
   ],
   "New Year Countdown": [
    "Christmas"
@@ -182,9 +108,6 @@
   "Nutcracker": [
    "Christmas"
   ],
-  "Ocean Tide": [
-   "Any time"
-  ],
   "Peppermint Twist": [
    "Christmas"
   ],
@@ -193,27 +116,6 @@
   ],
   "Polar Express": [
    "Christmas"
-  ],
-  "Polar Lights": [
-   "Any time"
-  ],
-  "Pumpkin Patch": [
-   "Any time"
-  ],
-  "Radar Sweep": [
-   "Any time"
-  ],
-  "Rainbow Carousel": [
-   "Any time"
-  ],
-  "Rainbow Rings": [
-   "Any time"
-  ],
-  "Raindrops": [
-   "Any time"
-  ],
-  "Red White and Blue": [
-   "Any time"
   ],
   "Reindeer Games": [
    "Christmas"
@@ -243,45 +145,19 @@
    "Christmas"
   ],
   "Stained Glass": [
-   "Christmas",
-   "Any time"
-  ],
-  "Star Power": [
-   "Any time"
+   "Christmas"
   ],
   "Starfall": [
    "Christmas"
   ],
-  "Starfield": [
-   "Any time"
-  ],
   "Starry Night": [
-   "Christmas",
-   "Any time"
-  ],
-  "Steady Heart": [
-   "Any time"
+   "Christmas"
   ],
   "Sugar Plum": [
    "Christmas"
   ],
-  "Summer Rain": [
-   "Any time"
-  ],
-  "Sunset Boulevard": [
-   "Any time"
-  ],
-  "Sweetheart": [
-   "Any time"
-  ],
   "Tartan": [
    "Christmas"
-  ],
-  "Thunderhead": [
-   "Any time"
-  ],
-  "Thunderstorm": [
-   "Any time"
   ],
   "Tinsel": [
    "Christmas"
@@ -289,20 +165,8 @@
   "Trimming the Tree": [
    "Christmas"
   ],
-  "Tropical Punch": [
-   "Any time"
-  ],
-  "Wildflower Meadow": [
-   "Any time"
-  ],
   "Winter Sunrise": [
    "Christmas"
-  ],
-  "Wire Chase": [
-   "Any time"
-  ],
-  "Witching Hour": [
-   "Any time"
   ],
   "Wrapping Paper": [
    "Christmas"

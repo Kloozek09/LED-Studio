@@ -1,7 +1,7 @@
 // Compose: the engine behind LED Studio's Effect Wizard.
 //
-// An effect made in the wizard is a "composition": a loop length, a base colour, a shape, and a stack of layers.
-// Each layer is one kind of movement (stripes, sparkle, comets, snow...) with its own colours and settings, a
+// An effect made in the wizard is a "composition": a loop length, a base color, a shape, and a stack of layers.
+// Each layer is one kind of movement (stripes, sparkle, comets, snow...) with its own colors and settings, a
 // place on the timeline (when in the loop it is showing, and how it fades in and out) and a way of mixing with
 // what is underneath. This file turns a composition into frames for whatever lights it is given, and describes
 // the kinds of layer and shape so the wizard can offer them.
@@ -175,7 +175,7 @@ var Compose = (function () {
   }
 
   // ---------- the kinds of layer ----------
-  // Each has: what to call it, its colours and settings (with their starting values), and how it is drawn:
+  // Each has: what to call it, its colors and settings (with their starting values), and how it is drawn:
   //   prep(c, x)        once, to work out anything that stays the same (x.st keeps it)
   //   frame(c, x, t)    once a frame, for things that move as a whole
   //   led(c, x, t, i, o)  for light i at time t (0..1 through the loop): sets o to red, green, blue, cover
@@ -189,17 +189,17 @@ var Compose = (function () {
   var WAYS = ['Bottom to top', 'Across or round', 'Centre outwards', 'Along the string'];
 
   var TYPES = [
-    { id: 'solid', name: 'Solid colour', about: 'One colour over everything.', group: 'Colour',
-      colors: [C('a', 'Colour', '#ff2a1a')], params: [],
+    { id: 'solid', name: 'Solid color', about: 'One color over everything.', group: 'Color',
+      colors: [C('a', 'Color', '#ff2a1a')], params: [],
       led: function (c, x, t, i, o) { o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1; } },
 
-    { id: 'gradient', name: 'Gradient', about: 'One colour melting into another, still or drifting.', group: 'Colour',
+    { id: 'gradient', name: 'Gradient', about: 'One color melting into another, still or drifting.', group: 'Color',
       colors: [C('a', 'From', '#0a2cff'), C('b', 'To', '#ff2aa0')],
       params: [O('way', 'Direction', WAYS, 0), S('repeat', 'Repeats', 1, 6, 1), S('speed', 'Drift', 0, 10, 0)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), half: x.p.way === 1 && (c.shape === 'cone' || c.shape === 'ring') ? 1 : 0.5 }; },
       led: function (c, x, t, i, o) { var m = tri(coord(c, x.p.way, i) * x.p.repeat * x.st.half - t * x.st.cyc); mix(o, x.c.a, x.c.b, m * m * (3 - 2 * m), 1); } },
 
-    { id: 'rainbow', name: 'Rainbow', about: 'Every colour, sliding round and up.', group: 'Colour',
+    { id: 'rainbow', name: 'Rainbow', about: 'Every color, sliding round and up.', group: 'Color',
       colors: [], params: [S('spread', 'Rainbows round', 0, 4, 1), S('tilt', 'Slant', 0, 4, 1, 0.5), S('speed', 'Speed', 0, 10, 4), S('rich', 'Richness', 0, 10, 10)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 8) }; },
       led: function (c, x, t, i, o) { hsv(c.U[i] * x.p.spread + c.V[i] * x.p.tilt - t * x.st.cyc, x.p.rich / 10, 1, o); o[3] = 1; } },
@@ -214,7 +214,7 @@ var Compose = (function () {
         mix(o, x.c.b, x.c.a, e, x.p.clear ? e : 1);
       } },
 
-    { id: 'bands', name: 'Bands', about: 'Level bands of colour moving up, down or outwards.', group: 'Pattern',
+    { id: 'bands', name: 'Bands', about: 'Level bands of color moving up, down or outwards.', group: 'Pattern',
       colors: [C('a', 'Band', '#ffc21a'), C('b', 'Between', '#7a0c2e')],
       params: [S('count', 'Bands', 1, 12, 3), O('way', 'Run', WAYS, 0), S('soft', 'Soft edges', 0, 10, 4), S('speed', 'Speed', 0, 10, 4),
         O('dir', 'Moves', ['Forwards', 'Backwards'], 0), T('clear', 'Only draw the bands (see through between)', false)],
@@ -321,7 +321,7 @@ var Compose = (function () {
         o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = Math.exp(-(d * d) / (x.st.w * x.st.w));
       } },
 
-    { id: 'pulse', name: 'Pulse', about: 'A colour breathing in and out, all together or as a wave.', group: 'Movement',
+    { id: 'pulse', name: 'Pulse', about: 'A color breathing in and out, all together or as a wave.', group: 'Movement',
       colors: [C('a', 'Bright', '#ff2a6a'), C('b', 'Dim', '#40001c')],
       params: [S('speed', 'Speed', 1, 10, 4), S('wave', 'Travels up', 0, 4, 0, 0.5), S('low', 'How dim it gets', 0, 10, 3)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 3) }; },
@@ -399,7 +399,7 @@ var Compose = (function () {
 
     // ---------- twenty more kinds (added 5 Dec 2026) ----------
 
-    { id: 'plasma', name: 'Plasma', about: 'Two colours flowing into each other in soft, shifting shapes.', group: 'Colour',
+    { id: 'plasma', name: 'Plasma', about: 'Two colors flowing into each other in soft, shifting shapes.', group: 'Color',
       colors: [C('a', 'First', '#ff2aa0'), C('b', 'Second', '#2a5cff')],
       params: [S('scale', 'Detail', 1, 8, 3), S('speed', 'Speed', 0, 10, 4), S('contrast', 'Contrast', 0, 10, 5)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 8), k: Math.max(1, Math.round(x.p.scale)), edge: 0.45 - x.p.contrast * 0.04 }; },
@@ -408,7 +408,7 @@ var Compose = (function () {
         mix(o, x.c.a, x.c.b, smooth(s.edge, 1 - s.edge, 0.5 + v / 6), 1);
       } },
 
-    { id: 'tricolor', name: 'Three colours', about: 'Three bands of colour, like a flag, still or moving.', group: 'Colour',
+    { id: 'tricolor', name: 'Three colors', about: 'Three bands of color, like a flag, still or moving.', group: 'Color',
       colors: [C('a', 'First', '#0a3cff'), C('b', 'Second', '#ffffff'), C('c', 'Third', '#ff0014')],
       params: [O('way', 'Direction', WAYS, 0), S('repeat', 'Repeats', 1, 4, 1), S('soft', 'Soft edges', 0, 10, 2), S('speed', 'Speed', 0, 10, 0)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6), w: 0.02 + x.p.soft * 0.04, list: [x.c.a, x.c.b, x.c.c] }; },
@@ -418,16 +418,16 @@ var Compose = (function () {
         mix(o, x.st.list[k], x.st.list[(k + 1) % 3], still ? 0 : smooth(1 - x.st.w, 1, f), 1);
       } },
 
-    { id: 'colorcycle', name: 'Colour cycle', about: 'Everything changes colour together, slowly or quickly.', group: 'Colour',
+    { id: 'colorcycle', name: 'Color cycle', about: 'Everything changes color together, slowly or quickly.', group: 'Color',
       colors: [C('a', 'From', '#ff0014'), C('b', 'To', '#00c040')],
-      params: [O('mode', 'Goes', ['Between the two colours', 'Through the whole rainbow'], 0), S('speed', 'Speed', 1, 10, 4), S('spread', 'Differs up the lights', 0, 4, 0, 0.5)],
+      params: [O('mode', 'Goes', ['Between the two colors', 'Through the whole rainbow'], 0), S('speed', 'Speed', 1, 10, 4), S('spread', 'Differs up the lights', 0, 4, 0, 0.5)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 6) }; },
       led: function (c, x, t, i, o) {
         var ph = t * x.st.cyc + c.V[i] * x.p.spread * 0.25;
         if (x.p.mode === 1) { hsv(ph, 1, 1, o); o[3] = 1; } else { mix(o, x.c.a, x.c.b, 0.5 - 0.5 * Math.cos(TAU * ph), 1); }
       } },
 
-    { id: 'checker', name: 'Checkerboard', about: 'Squares of two colours, drifting round.', group: 'Pattern',
+    { id: 'checker', name: 'Checkerboard', about: 'Squares of two colors, drifting round.', group: 'Pattern',
       colors: [C('a', 'Squares', '#ffffff'), C('b', 'Between', '#101010')],
       params: [S('count', 'Squares round', 2, 16, 8), S('rows', 'Rows', 2, 14, 6), S('speed', 'Speed', 0, 10, 2), T('clear', 'Only draw the squares (see through between)', false)],
       prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 10), n: 2 * Math.max(1, Math.round(x.p.count / 2)) }; },
@@ -483,9 +483,9 @@ var Compose = (function () {
         o[0] = clamp(x.c.a[0] * eu + x.c.b[0] * ev); o[1] = clamp(x.c.a[1] * eu + x.c.b[1] * ev); o[2] = clamp(x.c.a[2] * eu + x.c.b[2] * ev); o[3] = Math.max(eu, ev);
       } },
 
-    { id: 'bulbs', name: 'Coloured bulbs', about: 'Old-fashioned bulbs in four colours along the string.', group: 'Pattern',
+    { id: 'bulbs', name: 'Colored bulbs', about: 'Old-fashioned bulbs in four colors along the string.', group: 'Pattern',
       colors: [C('a', 'First', '#ff1a1a'), C('b', 'Second', '#12c43a'), C('c', 'Third', '#ffc21a'), C('d', 'Fourth', '#1a5cff')],
-      params: [S('every', 'A bulb every', 1, 8, 1), S('twinkle', 'Twinkle', 0, 10, 3), S('speed', 'Speed', 1, 10, 4), T('march', 'The colours march along', false)],
+      params: [S('every', 'A bulb every', 1, 8, 1), S('twinkle', 'Twinkle', 0, 10, 3), S('speed', 'Speed', 1, 10, 4), T('march', 'The colors march along', false)],
       prep: function (c, x) {
         var r = lcg(1200 + x.k * 13), ph = new Float32Array(c.n), rate = new Float32Array(c.n);
         for (var i = 0; i < c.n; i++) { ph[i] = r(); rate[i] = Math.max(1, Math.round(c.seconds * x.p.speed / (5 * (1 + 2 * r())))); }
@@ -500,7 +500,7 @@ var Compose = (function () {
       } },
 
     { id: 'shimmer', name: 'Shimmer', about: 'Every light wavering a little on its own, like candle flames.', group: 'Movement',
-      colors: [C('a', 'Colour', '#ffb060')],
+      colors: [C('a', 'Color', '#ffb060')],
       params: [S('depth', 'How much', 1, 10, 5), S('speed', 'Speed', 1, 10, 5)],
       prep: function (c, x) {
         var r = lcg(1300 + x.k * 29), ph = new Float32Array(c.n), q = new Float32Array(c.n), rate = new Float32Array(c.n);
@@ -512,7 +512,7 @@ var Compose = (function () {
         o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = 1 - x.p.depth * 0.09 * v;
       } },
 
-    { id: 'confetti', name: 'Confetti', about: 'Lights popping on in four colours, here and there.', group: 'Movement',
+    { id: 'confetti', name: 'Confetti', about: 'Lights popping on in four colors, here and there.', group: 'Movement',
       colors: [C('a', 'First', '#ff2aa0'), C('b', 'Second', '#ffd21a'), C('c', 'Third', '#1ad0ff'), C('d', 'Fourth', '#5cff3a')],
       params: [S('amount', 'How many', 1, 10, 5), S('speed', 'Speed', 1, 10, 5), S('sharp', 'How briefly', 1, 10, 4)],
       prep: function (c, x) {
@@ -547,7 +547,7 @@ var Compose = (function () {
       } },
 
     { id: 'heartbeat', name: 'Heartbeat', about: 'Two quick beats and a rest, over and over.', group: 'Movement',
-      colors: [C('a', 'Colour', '#ff1a3c')],
+      colors: [C('a', 'Color', '#ff1a3c')],
       params: [S('rate', 'How fast', 1, 10, 5), S('low', 'Glow between beats', 0, 10, 2), S('spread', 'Spreads from the middle', 0, 10, 3)],
       prep: function (c, x) { return { beats: Math.max(1, Math.round(c.seconds * (0.5 + x.p.rate * 0.12))) }; },
       led: function (c, x, t, i, o) {
@@ -556,8 +556,8 @@ var Compose = (function () {
         o[3] = x.p.low * 0.1 + (1 - x.p.low * 0.1) * clamp(Math.exp(-a * a) + 0.7 * Math.exp(-b * b));
       } },
 
-    { id: 'fill', name: 'Fill and drain', about: 'Colour rising to fill the lights, holding, then draining away.', group: 'Movement',
-      colors: [C('a', 'Colour', '#ffb000')],
+    { id: 'fill', name: 'Fill and drain', about: 'Color rising to fill the lights, holding, then draining away.', group: 'Movement',
+      colors: [C('a', 'Color', '#ffb000')],
       params: [O('way', 'Fills', ['From the bottom', 'From the top', 'From the middle', 'Along the string'], 0), S('times', 'Times per loop', 1, 6, 1), S('soft', 'Soft edge', 0, 10, 4)],
       prep: function (c, x) { return { w: 0.01 + x.p.soft * 0.02, n: Math.round(x.p.times) }; },
       led: function (c, x, t, i, o) {
@@ -623,7 +623,7 @@ var Compose = (function () {
         o[0] = x.c.a[0]; o[1] = x.c.a[1]; o[2] = x.c.a[2]; o[3] = clamp(x.st.power * (0.25 + 0.75 * Math.exp(-d * d)));
       } },
 
-    { id: 'fireworks', name: 'Fireworks', about: 'Bursts opening out and fading, in two colours.', group: 'Nature',
+    { id: 'fireworks', name: 'Fireworks', about: 'Bursts opening out and fading, in two colors.', group: 'Nature',
       colors: [C('a', 'Some bursts', '#ffd21a'), C('b', 'The others', '#ff2aa0')],
       params: [S('bursts', 'Bursts per loop', 1, 12, 6), S('size', 'Size', 1, 10, 5), S('glitter', 'Glitter', 0, 10, 5)],
       prep: function (c, x) {
@@ -718,7 +718,7 @@ var Compose = (function () {
     return Math.min(smooth(0, 1, (t - s0) / f), smooth(0, 1, (s1 - t) / f));
   }
 
-  // A new layer of a kind, with that kind's starting colours and settings.
+  // A new layer of a kind, with that kind's starting colors and settings.
   function newLayer(id) {
     var ty = BY_ID[id] || TYPES[0], L = { type: ty.id, start: 0, end: 1, fade: 0.04, opacity: 1, blend: 'normal', colors: {}, p: {} };
     ty.colors.forEach(function (k) { L.colors[k.key] = k.def; });

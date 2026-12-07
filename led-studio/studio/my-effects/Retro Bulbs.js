@@ -1,13 +1,13 @@
 // Retro Bulbs
-// Old-fashioned big coloured bulbs. Neighbouring LEDs are grouped into "bulbs" of one colour, and the set runs
-// through four classic routines in turn: all on, colour chase, a wave up the tree, and random twinkling,
+// Old-fashioned big colored bulbs. Neighbouring LEDs are grouped into "bulbs" of one color, and the set runs
+// through four classic routines in turn: all on, color chase, a wave up the tree, and random twinkling,
 // melting from one into the next. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 16, minValue: 8, maxValue: 40 },
   { paramName: "size", title: "Bulb size", type: "slider", defaultValue: 4, minValue: 2, maxValue: 7 },
   { paramName: "gaps", title: "Dark gaps between bulbs", type: "slider", defaultValue: 3, minValue: 0, maxValue: 6 },
-  { paramName: "colors", title: "Bulb colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Bulb colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1206", "0x00D828", "0x1038FF", "0xFF8A00", "0xFF18B4"],
               ["0xFF1206", "0x00D828", "0xFFD000", "0xFF1206", "0x00D828"],
               ["0xFF8FB0", "0x8FE8FF", "0xFFE48F", "0xA8FF9A", "0xC9A0FF"]] }
@@ -63,12 +63,12 @@ var createAnimation = function (settings) {
   }
   for (i = starStart; i < n; i++) { starD[i] = sMax ? starD[i] / sMax : 0; }
 
-  var cols = p.colors.map(hex), COLOURS = cols.length;
+  var cols = p.colors.map(hex), COLORS = cols.length;
   // Cut space into small boxes; every LED in a box belongs to the same bulb.
   var cell = 0.05 + p.size * 0.028, bulbs = {}, bulbOf = new Array(n);
   for (i = 0; i < starStart; i++) {
     var key = Math.floor(X[i] / cell) + "," + Math.floor(Y[i] / (cell * 0.55)) + "," + Math.floor(Z[i] / cell);
-    if (!bulbs[key]) { bulbs[key] = { colour: Math.floor(rnd() * COLOURS), lit: rnd() >= p.gaps * 0.07, phase: rnd(), rate: 3 + Math.floor(rnd() * 5) }; }
+    if (!bulbs[key]) { bulbs[key] = { color: Math.floor(rnd() * COLORS), lit: rnd() >= p.gaps * 0.07, phase: rnd(), rate: 3 + Math.floor(rnd() * 5) }; }
     bulbOf[i] = bulbs[key];
   }
 
@@ -91,8 +91,8 @@ var createAnimation = function (settings) {
         var bulb = bulbOf[i];
         if (!bulb.lit) { r = 0; g = 0.05; b = 0.012; }               // unlit gaps: a hint of green so the tree shape stays
         else {
-          var c = cols[bulb.colour];
-          var chase = 0.12 + 0.88 * Math.pow(0.5 + 0.5 * Math.cos(TAU * (bulb.colour / COLOURS - t * 12)), 3);
+          var c = cols[bulb.color];
+          var chase = 0.12 + 0.88 * Math.pow(0.5 + 0.5 * Math.cos(TAU * (bulb.color / COLORS - t * 12)), 3);
           var wave = 0.15 + 0.85 * (0.5 + 0.5 * Math.sin(TAU * (H[i] * 1.5 - t * 8)));
           var twinkle = 0.12 + 0.88 * Math.pow(0.5 + 0.5 * Math.sin(TAU * (t * bulb.rate + bulb.phase)), 2);
           var level = (wOn * 0.95 + wChase * chase + wWave * wave + wTwinkle * twinkle) / wSum;

@@ -1,13 +1,13 @@
 // Kaleidoscope
 // Mirrored jewel patterns bloom and fold round the tree like the view down a kaleidoscope, with fine bright
-// lines where the colours meet. Loops seamlessly.
+// lines where the colors meet. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 18, minValue: 8, maxValue: 40 },
   { paramName: "mirrors", title: "Mirrors", type: "slider", defaultValue: 5, minValue: 3, maxValue: 10 },
   { paramName: "detail", title: "Detail", type: "slider", defaultValue: 2, minValue: 1, maxValue: 7 },
   { paramName: "lines", title: "Bright lines", type: "slider", defaultValue: 3, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Jewel colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Jewel colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1E6E", "0x18D6FF"], ["0xFFB400", "0x7A1BFF"], ["0x16E06A", "0xFF2A1A"], ["0xFFFFFF", "0x2040FF"]] }
 ];
 
@@ -76,7 +76,7 @@ var createAnimation = function (settings) {
   var A = hex(p.colors[0]), B = hex(p.colors[1]);
   var P = [A, B, [A[0] * 0.10 + B[0] * 0.06, A[1] * 0.06 + B[1] * 0.10, A[2] * 0.10 + B[2] * 0.10], [B[0] * 0.7 + A[2] * 0.3, B[1] * 0.5 + A[0] * 0.4, B[2] * 0.6 + A[1] * 0.4]];
   var sym = Math.round(p.mirrors), det = p.detail, out = [0, 0, 0];
-  function pal(v) {                                          // a loop of colour: first, second, deep shadow, a blend, and round again
+  function pal(v) {                                          // a loop of color: first, second, deep shadow, a blend, and round again
     v = frac(v) * 4;
     var q = Math.floor(v), m = v - q, c0 = P[q % 4], c1 = P[(q + 1) % 4];
     m = m * m * (3 - 2 * m);

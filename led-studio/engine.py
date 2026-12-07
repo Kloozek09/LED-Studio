@@ -293,7 +293,7 @@ class Controller:
 
 # ---------- Hue: an entertainment area on a bridge, as one device ----------
 # Its address is "<the bridge's address>#<the area's id>", so two areas on one bridge are two devices. Each channel
-# of the area (a bulb, or one stretch of a strip that shows several colours) is one light. The keys the bridge
+# of the area (a bulb, or one stretch of a strip that shows several colors) is one light. The keys the bridge
 # gave are kept by server.py for the whole server (SCENE["hue_keys"]), never in a scene's own files.
 
 def is_hue(address):
@@ -404,7 +404,7 @@ class HueArea:
                 note("%s: the stream did not close cleanly (%s: %s)" % (self.name, e.__class__.__name__, e))
 
     def put_back_after_a_crash(self):
-        """If the server stopped while streaming, the lights are still showing the last colours: put them back."""
+        """If the server stopped while streaming, the lights are still showing the last colors: put them back."""
         try:
             with open(self._kept(), encoding="utf-8") as f:
                 before = json.load(f)
@@ -461,7 +461,7 @@ class HueArea:
 
 
 # ---------- Govee: one light on the home network, as one device ----------
-# A light takes a colour for each of a number of sections along its length and shades between them. It does not
+# A light takes a color for each of a number of sections along its length and shades between them. It does not
 # say how many sections it has, so that number is chosen when it is set up, and so is the shape it hangs in.
 # When the feed stops the light goes back by itself to whatever it was showing in its own app.
 
@@ -737,14 +737,14 @@ ENDS_ID = "ENDS"            # not a design id, so it can never be mistaken for o
 PREVIEW_ID = "PREVIEW"      # what LED Studio is trying out on the tree; held in memory, never in the library
 PREVIEW = {"design": None, "beat": 0.0, "since": 0.0}
 END_LEDS = 3                # how many lights to light at the far end of each strand
-# name, the colour as the page shows it, and the values sent to the lights for it
-END_COLOURS = [("red", "#ff3b30", (255, 0, 0)), ("green", "#30d158", (0, 255, 0)), ("blue", "#3b82ff", (0, 19, 255)),
+# name, the color as the page shows it, and the values sent to the lights for it
+END_COLORS = [("red", "#ff3b30", (255, 0, 0)), ("green", "#30d158", (0, 255, 0)), ("blue", "#3b82ff", (0, 19, 255)),
                ("yellow", "#ffc400", (255, 122, 0)), ("pink", "#ff4fb0", (255, 0, 93)), ("cyan", "#32d7d7", (0, 176, 176))]
 
 
 def tree_devices():
     """Each controller: what it is and how its string is split into strands (from the tree's layout).
-    A controller with two or more strands gets a colour for finding its ends; a single piece such as the
+    A controller with two or more strands gets a color for finding its ends; a single piece such as the
     star does not need one."""
     try:
         with open(LAYOUT, encoding="utf-8") as f:
@@ -761,9 +761,9 @@ def tree_devices():
         except (KeyError, ValueError, TypeError):
             d, strands = None, []
         item = {"name": c.name, "product": str((d or {}).get("product") or ""), "leds": c.leds,
-                "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "strands": strands, "colour": None}
+                "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "strands": strands, "color": None}
         if len(strands) >= 2:
-            item["colour"] = END_COLOURS[used % len(END_COLOURS)]
+            item["color"] = END_COLORS[used % len(END_COLORS)]
             used += 1
         out.append(item)
         offset += c.leds
@@ -774,15 +774,15 @@ TREE = tree_devices()
 
 
 def ends_design():
-    """A still picture: everything dark except the last few lights of each strand, one colour per string."""
+    """A still picture: everything dark except the last few lights of each strand, one color per string."""
     data, starts = bytearray(), []
     for c, d in zip(CONTROLLERS, TREE):
         block = bytearray(c.leds * c.bytes_per_led)
-        if d["colour"]:
+        if d["color"]:
             for first, count in d["strands"]:
                 for j in range(max(first, first + count - END_LEDS), first + count):
-                    o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)     # four-colour strings take white first
-                    block[o:o + 3] = bytes(d["colour"][2])
+                    o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)     # four-color strings take white first
+                    block[o:o + 3] = bytes(d["color"][2])
         starts.append(len(data))
         data += block
     return {"id": ENDS_ID, "frames": 1, "fps": 4.0, "data": bytes(data), "starts": starts}
@@ -1147,7 +1147,7 @@ def get_state():
     if finding or previewing:
         current = None
     devices = [{"name": d["name"], "product": d["product"], "leds": d["leds"], "kind": d["kind"], "strands": len(d["strands"]),
-                "colour": {"name": d["colour"][0], "css": d["colour"][1]} if d["colour"] else None, "online": d["name"] in results}
+                "color": {"name": d["color"][0], "css": d["color"][1]} if d["color"] else None, "online": d["name"] in results}
                for d in TREE]
     if STREAMER.error:
         errors.append(STREAMER.error)
@@ -1210,7 +1210,7 @@ def find_ends(on):
         if on:
             if finding:
                 return []
-            if not any(d["colour"] for d in TREE):
+            if not any(d["color"] for d in TREE):
                 return ["The server does not know how these lights' strings are split, so it cannot find their ends."]
             borrow_tree()
             return STREAMER.play(ENDS_ID)
@@ -1492,9 +1492,9 @@ def split_frames(raw):
             led = bytes(view[start:start + c.leds * 4])
             r, g, b, w = led[0::4], led[1::4], led[2::4], led[3::4]
             o = f * per
-            if c.bytes_per_led == 4:                 # four-colour strings take white first
+            if c.bytes_per_led == 4:                 # four-color strings take white first
                 block[o:o + per:4], block[o + 1:o + per:4], block[o + 2:o + per:4], block[o + 3:o + per:4] = w, r, g, b
-            else:                                    # three-colour strings show white by adding it to each colour
+            else:                                    # three-color strings show white by adding it to each color
                 if any(w):
                     r, g, b = (bytes(min(255, x + y) for x, y in zip(ch, w)) for ch in (r, g, b))
                 block[o:o + per:3], block[o + 1:o + per:3], block[o + 2:o + per:3] = r, g, b
@@ -1995,12 +1995,12 @@ def _h7076():
     """Where the sections of the up-down wall light sit, as a map: the model in studio/models/govee-h7076.glb
     divided by its height (0.26), depth turned round. Found on a real one in December 2026, by lighting one
     section at a time and from the drawing in the maker's own app:
-      0        the large top and bottom lights, which cannot be told apart this way and always share a colour
+      0        the large top and bottom lights, which cannot be told apart this way and always share a color
                (drawn here on the top light)
       1 - 17   up the left strip, as you face the light
       18 - 34  up the right strip
-    The light takes a frame of 35 or 36 colours; it ignores a frame of 37 or more. Given fewer, it stretches them
-    over its sections (which is how 8 colours came to show four to a strip, with one spilling across)."""
+    The light takes a frame of 35 or 36 colors; it ignores a frame of 37 or more. Given fewer, it stretches them
+    over its sections (which is how 8 colors came to show four to a strip, with one spilling across)."""
     tall, side, deep, low, run = 0.26, 0.0658, 0.0147, 0.028, 0.206
     strip = [(low + run * (k + 0.5) / 17) / tall for k in range(17)]
     places = [(0.0, 0.99, 0.0)] + [(-side / tall, y, deep / tall) for y in strip] + [(side / tall, y, deep / tall) for y in strip]
@@ -2013,7 +2013,7 @@ GOVEE_KNOWN = {
     # gap: fed much faster than twelve frames a second, this light is too busy to answer anything else. Measured on a
     # real one: at 12 a second it answered 11 questions of 12, at 15 ten, at 18 eight, at 20 four.
     "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(), "gap": 0.083,
-              "note": "Seventeen sections run up each side strip. Its large top and bottom lights are one section more: they always share a colour."},
+              "note": "Seventeen sections run up each side strip. Its large top and bottom lights are one section more: they always share a color."},
 }
 
 
@@ -2629,8 +2629,31 @@ def resume():
         pass
 
 
+# Effects that came with LED Studio under another name. An install from before the change still has the old
+# file and the old design; left alone, both names would show. The old file goes only if it is the stock one.
+RENAMED_EFFECTS = {"Colo" + "ur Tide": "Color Tide"}
+
+
+def tidy_renamed():
+    for was, now in RENAMED_EFFECTS.items():
+        old, new = os.path.join(MY_EFFECTS, was + ".js"), os.path.join(MY_EFFECTS, now + ".js")
+        if not os.path.isfile(new):
+            continue
+        try:
+            if os.path.isfile(old):
+                with open(old, encoding="utf-8") as a, open(new, encoding="utf-8") as b:
+                    same = a.read().replace("olour", "olor").split() == b.read().split()
+                if not same:
+                    continue                        # edited by its owner: it stays, under its old name
+                os.remove(old)
+            studio_remove_design(was)
+        except (OSError, ValueError):
+            pass
+
+
 def start():
     """Called by server.py once this scene's engine is loaded."""
+    tidy_renamed()
     threading.Thread(target=resume, daemon=True).start()
     threading.Thread(target=clockwork, daemon=True).start()
     threading.Thread(target=health, daemon=True).start()

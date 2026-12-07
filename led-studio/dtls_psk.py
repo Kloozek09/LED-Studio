@@ -8,7 +8,7 @@ the DTLS handshake for this single cipher suite. It is a client only.
     link.close()
 
 It is checked against OpenSSL (see the tests): the two must agree on every byte, or nothing gets through.
-This protects a stream of colours on a home network. It has not been reviewed for anything more than that.
+This protects a stream of colors on a home network. It has not been reviewed for anything more than that.
 """
 import hashlib
 import hmac

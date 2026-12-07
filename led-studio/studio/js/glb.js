@@ -1,4 +1,4 @@
-// Reads a small 3D model in the .glb form: its triangles, their facing, and the colour of each part.
+// Reads a small 3D model in the .glb form: its triangles, their facing, and the color of each part.
 // Only what such a model of a light needs: one file, plain triangles, no textures, no moving parts.
 
 export async function loadGlb(url) {

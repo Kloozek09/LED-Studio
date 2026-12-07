@@ -1,14 +1,14 @@
-"""Talking to a Hue bridge: finding one, being let in, what is on it, and streaming colours to an entertainment area.
+"""Talking to a Hue bridge: finding one, being let in, what is on it, and streaming colors to an entertainment area.
 
 A bridge lets a program in after its button has been pressed, and gives it two keys: one for ordinary requests
-(the "application key") and one for streaming (the "client key"). Colours are streamed to an *entertainment
+(the "application key") and one for streaming (the "client key"). Colors are streamed to an *entertainment
 area*, which the owner makes in the Hue app. An area is a list of channels, each with a position; a bulb is one
-channel and a strip that can show several colours is several, so everything here works in channels and never
+channel and a strip that can show several colors is several, so everything here works in channels and never
 needs to know what kind of light is behind one.
 
 Only what the Hue app and Hue Sync themselves do is done here: reading, and starting and stopping a stream.
 Nothing on the bridge is renamed, regrouped or deleted. While a stream runs, the bridge keeps the lights in it
-away from switches and the app. When it stops the bridge leaves them showing the last colours that were sent, so
+away from switches and the app. When it stops the bridge leaves them showing the last colors that were sent, so
 a Stream notes how every light was set before it starts and puts that back when it closes (found on a real
 bridge, 5 Dec 2026: without this, two kitchen bulbs stayed amber).
 """
@@ -206,13 +206,13 @@ class Bridge:
 
 
 def state_of(light):
-    """The part of a light's settings that streaming changes: on or off, brightness and colour."""
+    """The part of a light's settings that streaming changes: on or off, brightness and color."""
     state = {"on": {"on": bool(light.get("on", {}).get("on"))}}
     if "dimming" in light:
         state["dimming"] = {"brightness": light["dimming"].get("brightness", 100)}
     points = light.get("gradient", {}).get("points") or []
     mirek = light.get("color_temperature", {}).get("mirek")
-    if points:                                      # a strip showing several colours at once
+    if points:                                      # a strip showing several colors at once
         state["gradient"] = {"points": [{"color": {"xy": p.get("color", {}).get("xy", {})}} for p in points]}
     elif mirek:                                     # a shade of white
         state["color_temperature"] = {"mirek": mirek}
@@ -221,10 +221,10 @@ def state_of(light):
     return state
 
 
-def message(area_id, colours, sequence=0):
-    """One frame for an area: colours is [(channel id, red, green, blue)] with each colour 0 to 255."""
+def message(area_id, colors, sequence=0):
+    """One frame for an area: colors is [(channel id, red, green, blue)] with each color 0 to 255."""
     head = b"HueStream" + bytes([2, 0, sequence & 255, 0, 0, 0, 0]) + area_id.encode("ascii")
-    return head + b"".join(struct.pack(">BHHH", ch, r * 257, g * 257, b * 257) for ch, r, g, b in colours)
+    return head + b"".join(struct.pack(">BHHH", ch, r * 257, g * 257, b * 257) for ch, r, g, b in colors)
 
 
 class Stream:
@@ -248,8 +248,8 @@ class Stream:
                 pass
             raise HueError("The stream could not be opened: %s" % e)
 
-    def send(self, colours):
-        self.link.send(message(self.area_id, colours, self.sequence))
+    def send(self, colors):
+        self.link.send(message(self.area_id, colors, self.sequence))
         self.sequence = (self.sequence + 1) & 255
 
     def ours(self):

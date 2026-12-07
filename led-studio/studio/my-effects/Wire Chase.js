@@ -1,5 +1,5 @@
 // Wire Chase
-// This one follows the actual wiring rather than the tree's shape: coloured lights race along every strand
+// This one follows the actual wiring rather than the tree's shape: colored lights race along every strand
 // from its controller out to its tip, one after another with glowing tails, so you can watch the strings
 // themselves. Loops seamlessly.
 
@@ -7,7 +7,7 @@ var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 12, minValue: 6, maxValue: 30 },
   { paramName: "runners", title: "Lights per strand", type: "slider", defaultValue: 5, minValue: 1, maxValue: 12 },
   { paramName: "tail", title: "Tail length", type: "slider", defaultValue: 6, minValue: 1, maxValue: 9 },
-  { paramName: "colors", title: "Light colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Light colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1420", "0x10D038", "0xFFB820", "0x2868FF"], ["0xFFFFFF", "0xFFD070", "0xFFFFFF", "0xFFD070"], ["0x30E0E0", "0xFF30B0", "0x8050FF", "0xF0F6FF"]] }
 ];
 
@@ -80,7 +80,7 @@ var createAnimation = function (settings) {
         var sg = 0.55 + 0.35 * Math.pow(0.5 + 0.5 * Math.sin(TAU * (t * P * 2 - (starD[i] || 0))), 2);
         r = 1.0 * sg; g = 0.82 * sg; b = 0.4 * sg;
       } else {
-        // a whole number of lights passes every point each loop, and that number is a multiple of the colours,
+        // a whole number of lights passes every point each loop, and that number is a multiple of the colors,
         // so the pattern joins up perfectly at the loop point
         var v = along[i] * RUNNERS - t * P;
         var which = Math.floor(v), back = 1 - (v - which);

@@ -1,12 +1,12 @@
 // Fairy Lights
-// The simple classic: every bulb has its own colour and fades gently in and out at its own pace, so the
+// The simple classic: every bulb has its own color and fades gently in and out at its own pace, so the
 // whole tree twinkles without any pattern to it. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 20, minValue: 10, maxValue: 40 },
   { paramName: "twinkle", title: "Twinkle depth", type: "slider", defaultValue: 7, minValue: 0, maxValue: 9 },
   { paramName: "pace", title: "Pace", type: "slider", defaultValue: 3, minValue: 1, maxValue: 6 },
-  { paramName: "colors", title: "Bulb colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Bulb colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1A10", "0x10D030", "0x2050FF", "0xFFA000", "0xFF20B0"],
               ["0xFFB060", "0xFFD9A0", "0xFF9030", "0xFFE8C8", "0xFFB060"],
               ["0xE8F4FF", "0x60B0FF", "0xFFFFFF", "0x2060FF", "0xA0E0FF"]] }

@@ -92,11 +92,11 @@ var createAnimation = function (settings) {
         a = 0.22 + 0.9 * Math.pow(Math.max(0, Math.sin(TAU * (RA[i] + t * (3 + Math.floor(RB[i] * 5))))), 5);   // glittering facets
         r = spot[0] * a + wash[0] * 0.15; g = spot[1] * a + wash[1] * 0.15; b = spot[2] * a + wash[2] * 0.15;
       } else {
-        var w = 0.11 + 0.07 * Math.sin(TAU * (H[i] * 1.5 + t)) + 0.04 * Math.sin(TAU * (TH[i] + t * 2));          // the coloured room light
+        var w = 0.11 + 0.07 * Math.sin(TAU * (H[i] * 1.5 + t)) + 0.04 * Math.sin(TAU * (TH[i] + t * 2));          // the colored room light
         r = wash[0] * w; g = wash[1] * w; b = wash[2] * w;
         layer(TH[i], H[i], cols, rows, t * turns, 0.36);
         a = cell[0] * (0.8 + 0.2 * Math.sin(TAU * (cell[1] + t * 3)));
-        var tint = cell[1] > 0.72 ? 0.55 : 0;                                    // some spots pick up the room colour
+        var tint = cell[1] > 0.72 ? 0.55 : 0;                                    // some spots pick up the room color
         r += (spot[0] + (wash[0] * 1.6 - spot[0]) * tint) * a; g += (spot[1] + (wash[1] * 1.6 - spot[1]) * tint) * a; b += (spot[2] + (wash[2] * 1.6 - spot[2]) * tint) * a;
         layer(TH[i], H[i] + 0.37, cols * 2, rows * 2, -t * turns, 0.24);
         a = cell[0] * 0.3;

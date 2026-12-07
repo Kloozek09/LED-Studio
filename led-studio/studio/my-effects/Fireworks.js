@@ -1,12 +1,12 @@
 // Fireworks
 // A dark tree lit by bursts: each one flashes at a point on the tree and blooms outward through it as a
-// crackling shell of colour that sags and fades. The star flashes with every burst. Loops seamlessly.
+// crackling shell of color that sags and fades. The star flashes with every burst. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 20, minValue: 10, maxValue: 40 },
   { paramName: "bursts", title: "Bursts", type: "slider", defaultValue: 12, minValue: 3, maxValue: 16 },
   { paramName: "size", title: "Burst size", type: "slider", defaultValue: 5, minValue: 2, maxValue: 9 },
-  { paramName: "colors", title: "Burst colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Burst colors", type: "color-well", defaultValue: 0,
     options: [["0xFF2020", "0x30FF50", "0xFFC020", "0x40A0FF", "0xFF40D0"],
               ["0xFFD060", "0xFFFFFF", "0xFF7A20", "0xFFD060", "0xFFFFFF"],
               ["0xFF1830", "0xFFFFFF", "0x20C040", "0xFF1830", "0xFFFFFF"]] }
@@ -68,7 +68,7 @@ var createAnimation = function (settings) {
   var bursts = [];
   for (k = 0; k < BURSTS; k++) {
     var bh = 0.3 + rnd() * 0.6, ba = rnd() * TAU, br = widthAt(bh) * 0.85;
-    bursts.push({ at: (k + rnd() * 0.6) / BURSTS, x: cx + Math.cos(ba) * br, y: yLo + bh * (yHi - yLo), z: cz + Math.sin(ba) * br, colour: cols[k % cols.length] });
+    bursts.push({ at: (k + rnd() * 0.6) / BURSTS, x: cx + Math.cos(ba) * br, y: yLo + bh * (yHi - yLo), z: cz + Math.sin(ba) * br, color: cols[k % cols.length] });
   }
   var crackle = new Array(n), cRate = new Array(n);
   for (i = 0; i < n; i++) { crackle[i] = rnd(); cRate[i] = 9 + Math.floor(rnd() * 12); }
@@ -103,7 +103,7 @@ var createAnimation = function (settings) {
           var off = (dist - radius[k]) / SHELL;
           var glow = (Math.exp(-off * off) * 1.6 + (dist < radius[k] ? 0.28 : 0)) * Math.pow(1 - a2, 1.2) * spark;   // a bright shell with fading glitter inside it
           if (a2 < 0.12 && dist < 0.16) { glow += (1 - a2 / 0.12) * Math.exp(-(dist * dist) / 0.008); }   // the bang itself
-          if (glow > 0.004) { var c = bursts[k].colour; r += c[0] * glow; g += c[1] * glow; b += c[2] * glow; }
+          if (glow > 0.004) { var c = bursts[k].color; r += c[0] * glow; g += c[1] * glow; b += c[2] * glow; }
         }
       }
       put(frame, i, r, g, b);

@@ -1,13 +1,13 @@
 // Candy Cane
 // Bold peppermint stripes wound round the tree like a barber's pole, turning slowly, with sugar-crystal
-// sparkles and a star that pulses in the same two colours. Loops seamlessly.
+// sparkles and a star that pulses in the same two colors. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 12, minValue: 6, maxValue: 30 },
   { paramName: "stripes", title: "Stripes", type: "slider", defaultValue: 4, minValue: 2, maxValue: 6 },
   { paramName: "twist", title: "Twist", type: "slider", defaultValue: 1, minValue: 1, maxValue: 4 },
   { paramName: "sparkle", title: "Sparkle", type: "slider", defaultValue: 5, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Stripe colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Stripe colors", type: "color-well", defaultValue: 0,
     options: [["0xFF0014", "0xFFF4EC"], ["0x00B43C", "0xFFF4EC"], ["0xFF0014", "0x00B43C"]] }
 ];
 
@@ -73,7 +73,7 @@ var createAnimation = function (settings) {
     for (i = 0; i < n; i++) {
       var r, g, b, e;
       if (i >= starStart) {
-        // the star: rings of the two colours travelling out from its middle
+        // the star: rings of the two colors travelling out from its middle
         e = smooth(0.3, 0.7, 0.5 + 0.5 * Math.sin(TAU * (starD[i] * 1.2 - t * 4)));
         r = colA[0] + (colB[0] - colA[0]) * e; g = colA[1] + (colB[1] - colA[1]) * e; b = colA[2] + (colB[2] - colA[2]) * e;
       } else {

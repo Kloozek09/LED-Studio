@@ -79,7 +79,7 @@ var createAnimation = function (settings) {
     for (i = 0; i < n; i++) {
       var r, gr, b;
       if (i >= starStart) {
-        // the star warms from green to the heart's colour as the heart grows
+        // the star warms from green to the heart's color as the heart grows
         var sg = 0.6 + 0.3 * thump;
         r = (fur[0] + (heart[0] - fur[0]) * g) * sg; gr = (fur[1] + (heart[1] - fur[1]) * g) * sg; b = (fur[2] + (heart[2] - fur[2]) * g) * sg;
       } else {

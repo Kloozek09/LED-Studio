@@ -6,7 +6,7 @@ var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 18, minValue: 10, maxValue: 36 },
   { paramName: "drips", title: "Icing drips", type: "slider", defaultValue: 8, minValue: 4, maxValue: 14 },
   { paramName: "gumdrops", title: "Gumdrops", type: "slider", defaultValue: 16, minValue: 0, maxValue: 30 },
-  { paramName: "colors", title: "Gumdrop colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Gumdrop colors", type: "color-well", defaultValue: 0,
     options: [["0xFF1830", "0x20D040", "0xFFD020", "0x3070FF", "0xFF40C0"], ["0xFF1830", "0x20D040", "0xFF1830", "0x20D040", "0xF4F8FF"], ["0xFF80B0", "0x80E0FF", "0xFFE080", "0xA0FF90", "0xD0A0FF"]] }
 ];
 
@@ -66,7 +66,7 @@ var createAnimation = function (settings) {
   var drops = [];
   for (k = 0; k < DROPS; k++) {
     var dh = 0.05 + 0.5 * (k + 0.5) / DROPS + (rnd() - 0.5) * 0.03, da = (k * 0.61803 + rnd() * 0.08) * TAU, dr = widthAt(dh) * 0.95;
-    drops.push({ x: cx + Math.cos(da) * dr, y: yLo + dh * (yHi - yLo), z: cz + Math.sin(da) * dr, colour: cols[k % cols.length], phase: rnd() });
+    drops.push({ x: cx + Math.cos(da) * dr, y: yLo + dh * (yHi - yLo), z: cz + Math.sin(da) * dr, color: cols[k % cols.length], phase: rnd() });
   }
   var dropOf = new Array(n), dropAmt = new Array(n);
   for (i = 0; i < n; i++) {
@@ -108,7 +108,7 @@ var createAnimation = function (settings) {
         }
         if (dropOf[i] >= 0) {
           var drop = drops[dropOf[i]], w = dropAmt[i], shine = 0.8 + 0.2 * Math.sin(TAU * (t * 2 + drop.phase));
-          r = r * (1 - w) + drop.colour[0] * shine * w; g = g * (1 - w) + drop.colour[1] * shine * w; b = b * (1 - w) + drop.colour[2] * shine * w;
+          r = r * (1 - w) + drop.color[0] * shine * w; g = g * (1 - w) + drop.color[1] * shine * w; b = b * (1 - w) + drop.color[2] * shine * w;
         }
       }
       put(frame, i, r, g, b);

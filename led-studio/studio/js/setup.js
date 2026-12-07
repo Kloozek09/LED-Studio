@@ -3,7 +3,7 @@
 // is used and can be opened again from "Setup Wizard". It only reads from the lights; nothing on them changes.
 import { TreeViewer } from './viewer.js';
 
-const SET_COLOURS = [[255, 70, 60], [70, 220, 110], [70, 140, 255], [255, 200, 40], [255, 90, 190], [60, 220, 220], [190, 130, 255], [255, 150, 60]];
+const SET_COLORS = [[255, 70, 60], [70, 220, 110], [70, 140, 255], [255, 200, 40], [255, 90, 190], [60, 220, 220], [190, 130, 255], [255, 150, 60]];
 
 function el(tag, props, ...kids) {
   const node = document.createElement(tag);
@@ -90,11 +90,10 @@ function welcome(w) {
     ...scenes.map((s) => el('div', { className: 'setup-scene' }, el('strong', { textContent: s.name }),
       ...s.devices.map((c) => el('span', { className: 'setup-device' }, el('b', { textContent: c.name }), ` · ${lights(c.leds)} · ${where(c.ip)}`))))) : null;
   const todo = el('ol', { className: 'setup-list' },
-    el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi.' }), ' Each set should show up in that app and change when you pick a colour there.'),
+    el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi.' }), ' Each set should show up in that app and change when you pick a color there.'),
     el('li', {}, el('b', { textContent: 'Group them, if you have more than one set.' }), ' Sets that make up one display should be joined into one group in that app.'),
     el('li', {}, el('b', { textContent: 'Map them in 3D.' }), ' Use the app\'s 3D mapping on the group. The effects here are drawn in 3D, so the better the map, the better they look.'));
   show(w, 1, 'Set up your lights', [
-    el('p', { textContent: 'LED Studio plays effects on smart lights you already own. Three things need doing first, in the app that came with your lights:' }),
     todo,
     el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
     el('p', { className: 'setup-hint', textContent: 'Philips Hue lights (on a Hue bridge) and Govee lights are added a different way: choose "Add Hue lights" or "Add Govee lights".' }),
@@ -311,7 +310,7 @@ function goveeShape(w, problem) {
     el('p', { textContent: 'A Govee light does not say how it is made or how it is hung, so tell LED Studio here. Both can be changed later by running this setup again.' }),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Sections' }), sections),
-    el('p', { className: 'setup-hint', textContent: 'How many stretches of the light can each show their own colour. The Govee app shows them when you colour the light by section. If you are not sure, 20 is a good start: the light shades smoothly from one to the next.' }),
+    el('p', { className: 'setup-hint', textContent: 'How many stretches of the light can each show their own color. The Govee app shows them when you color the light by section. If you are not sure, 20 is a good start: the light shades smoothly from one to the next.' }),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-shape', textContent: 'How it is hung' }), shape),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
@@ -542,9 +541,9 @@ function check(w, problem) {
   const legend = el('div', { className: 'setup-legend' });
   const rgb = new Uint8Array(n * 3);
   L.devices.forEach((d, i) => {
-    const colour = SET_COLOURS[i % SET_COLOURS.length], info = r.report[i];
-    for (let k = d.offset; k < d.offset + d.leds; k++) { rgb.set(colour, k * 3); }
-    const sw = el('i'); sw.style.background = `rgb(${colour.join(',')})`;
+    const color = SET_COLORS[i % SET_COLORS.length], info = r.report[i];
+    for (let k = d.offset; k < d.offset + d.leds; k++) { rgb.set(color, k * 3); }
+    const sw = el('i'); sw.style.background = `rgb(${color.join(',')})`;
     legend.append(el('div', { className: 'legend-row' }, sw,
       el('span', { textContent: info.source === 'hue' ? `${d.name}: ${lights(d.leds)}, placed as in the Hue app`
         : info.source === 'govee' ? `${d.name}: ${lights(d.leds)}, placed as you described`
@@ -583,7 +582,7 @@ function check(w, problem) {
   const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
-    el('p', { textContent: `${lights(n)} ${holders(r.controllers, L.devices.length)}. Each set is shown in its own colour. Drag to turn it.` }),
+    el('p', { textContent: `${lights(n)} ${holders(r.controllers, L.devices.length)}. Each set is shown in its own color. Drag to turn it.` }),
     canvas, legend, flatRow, whereRow, nameRow,
     adding ? whereHint : null,
     flat.length ? el('p', { className: 'setup-warn', textContent: `${flat.join(' and ')} ${flat.length === 1 ? 'has' : 'have'} not been mapped in 3D in the lights' own app, so effects will not look right there. Map ${flat.length === 1 ? 'it' : 'them'} in the app, then press "Read again".` }) : null,

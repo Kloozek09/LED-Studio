@@ -7,8 +7,8 @@ app (in the light's settings; not every model has the switch). After that it is 
   4002  where the lights answer: only one program on a computer can listen there at a time
   4003  commands to a light
 
-Two things are spoken. The first is the part Govee publishes: search, on/off, brightness, one colour for the whole
-light, and "how are you set". The second is how programs that sync lights to a screen send a colour for every
+Two things are spoken. The first is the part Govee publishes: search, on/off, brightness, one color for the whole
+light, and "how are you set". The second is how programs that sync lights to a screen send a color for every
 section of a light many times a second (the "razer" command). Govee does not document that one; it is used here
 the way the OpenRGB project works it out: switch the mode on, send frames, and the light goes back to what it
 was doing when the mode is switched off, or by itself about a minute after the frames stop.
@@ -24,7 +24,7 @@ import time
 
 GROUP = "239.255.255.250"
 SEARCH_PORT, ANSWER_PORT, COMMAND_PORT = 4001, 4002, 4003
-MOST = 255                                          # colours in one frame
+MOST = 255                                          # colors in one frame
 
 _lock = threading.Lock()
 _listener = None                                    # the one socket on the answer port, once it is needed
@@ -142,7 +142,7 @@ def search(seconds=3.0, also=()):
 
 
 def how_set(ip, seconds=1.5):
-    """How a light is set right now: {"on", "brightness", "colour": (r, g, b)}, or None if it does not answer."""
+    """How a light is set right now: {"on", "brightness", "color": (r, g, b)}, or None if it does not answer."""
     answers = _collect(ip, "devStatus", lambda: command(ip, "devStatus"), seconds)
     if not answers:
         return None
@@ -150,12 +150,12 @@ def how_set(ip, seconds=1.5):
     c = d.get("color") if isinstance(d.get("color"), dict) else {}
     try:
         return {"on": bool(int(d.get("onOff", 0))), "brightness": int(d.get("brightness", 100)),
-                "colour": (int(c.get("r", 0)), int(c.get("g", 0)), int(c.get("b", 0)))}
+                "color": (int(c.get("r", 0)), int(c.get("g", 0)), int(c.get("b", 0)))}
     except (TypeError, ValueError):
         return None
 
 
-# ---------- a colour for every section, many times a second ----------
+# ---------- a color for every section, many times a second ----------
 
 def _packet(kind, payload):
     body = bytes([0xBB]) + struct.pack(">H", len(payload)) + bytes([kind]) + payload
@@ -168,11 +168,11 @@ def _packet(kind, payload):
 LIVE_ON, LIVE_OFF = _packet(0xB1, b"\x01"), _packet(0xB1, b"\x00")
 
 
-def frame(colours, blend=True):
-    """One frame: colours is the bytes red, green, blue for each section, in order (at most 255 sections).
-    blend: let the light shade smoothly from each colour to the next along its length."""
-    count = min(len(colours) // 3, MOST)
-    return _packet(0xB0, bytes([1 if blend else 0, count]) + bytes(colours[:count * 3]))
+def frame(colors, blend=True):
+    """One frame: colors is the bytes red, green, blue for each section, in order (at most 255 sections).
+    blend: let the light shade smoothly from each color to the next along its length."""
+    count = min(len(colors) // 3, MOST)
+    return _packet(0xB0, bytes([1 if blend else 0, count]) + bytes(colors[:count * 3]))
 
 
 def live_text(packet):

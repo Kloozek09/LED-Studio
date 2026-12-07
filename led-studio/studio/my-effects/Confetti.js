@@ -1,12 +1,12 @@
 // Confetti
-// A party on a dark tree: scraps of bright colour tumble down through it, flickering as they turn, with
+// A party on a dark tree: scraps of bright color tumble down through it, flickering as they turn, with
 // little pops of gold going off among them. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 14, minValue: 8, maxValue: 30 },
   { paramName: "amount", title: "How much confetti", type: "slider", defaultValue: 7, minValue: 1, maxValue: 9 },
   { paramName: "pops", title: "Gold pops", type: "slider", defaultValue: 5, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Confetti colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Confetti colors", type: "color-well", defaultValue: 0,
     options: [["0xFF2040", "0x20D0FF", "0xFFD020", "0x40FF60", "0xFF40E0"], ["0xFF1420", "0x10C838", "0xFFC030", "0xF4F8FF", "0xFF1420"], ["0xFFD070", "0xF4F8FF", "0xC0C8D8", "0xFFD070", "0xF4F8FF"]] }
 ];
 
@@ -63,7 +63,7 @@ var createAnimation = function (settings) {
   var cols = p.colors.map(hex);
   var bits = [], count = p.amount * 18;
   for (k = 0; k < count; k++) {
-    bits.push({ angle: rnd(), phase: rnd(), falls: 2 + Math.floor(rnd() * 3), sway: 0.02 + rnd() * 0.05, swayRate: 2 + Math.floor(rnd() * 4), depth: 0.65 + rnd() * 0.4, colour: cols[Math.floor(rnd() * cols.length)], turn: 6 + Math.floor(rnd() * 10) });
+    bits.push({ angle: rnd(), phase: rnd(), falls: 2 + Math.floor(rnd() * 3), sway: 0.02 + rnd() * 0.05, swayRate: 2 + Math.floor(rnd() * 4), depth: 0.65 + rnd() * 0.4, color: cols[Math.floor(rnd() * cols.length)], turn: 6 + Math.floor(rnd() * 10) });
   }
   var BIT = 0.085, bx = new Array(count), by = new Array(count), bz = new Array(count), bb = new Array(count);
   var popOn = new Array(n), popPhase = new Array(n), popRate = new Array(n);
@@ -93,7 +93,7 @@ var createAnimation = function (settings) {
           var dx = X[i] - bx[k], dz = Z[i] - bz[k], d2 = (dx * dx + dy * dy + dz * dz) / (BIT * BIT);
           if (d2 < 5) { var w = Math.exp(-d2 * d2) * bb[k]; if (w > best) { best = w; bestK = k; } }
         }
-        if (bestK >= 0) { var col = bits[bestK].colour; r += col[0] * best; g += col[1] * best; b += col[2] * best; }
+        if (bestK >= 0) { var col = bits[bestK].color; r += col[0] * best; g += col[1] * best; b += col[2] * best; }
         if (popOn[i]) { var pop = Math.pow(Math.max(0, Math.sin(TAU * (t * popRate[i] + popPhase[i]))), 20); r += pop; g += pop * 0.82; b += pop * 0.35; }
       }
       put(frame, i, r, g, b);

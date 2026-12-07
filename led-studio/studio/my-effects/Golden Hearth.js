@@ -6,7 +6,7 @@ var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 15, minValue: 8, maxValue: 30 },
   { paramName: "flicker", title: "Candle flicker", type: "slider", defaultValue: 5, minValue: 0, maxValue: 9 },
   { paramName: "embers", title: "Embers", type: "slider", defaultValue: 4, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Candle colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Candle colors", type: "color-well", defaultValue: 0,
     options: [["0xFFB24A", "0xFF6A10"], ["0xFFD9A0", "0xFFA030"], ["0xFFB24A", "0xFF3A2A"]] }
 ];
 
@@ -61,7 +61,7 @@ var createAnimation = function (settings) {
   for (i = starStart; i < n; i++) { starD[i] = sMax ? starD[i] / sMax : 0; }
 
   var warm = hex(p.colors[0]), deep = hex(p.colors[1]);
-  // each LED is its own candle: a tint between the two colours and two flicker rhythms
+  // each LED is its own candle: a tint between the two colors and two flicker rhythms
   var tint = new Array(n), r1 = new Array(n), r2 = new Array(n), p1 = new Array(n), p2 = new Array(n);
   for (i = 0; i < n; i++) { tint[i] = rnd(); r1[i] = 3 + Math.floor(rnd() * 6); r2[i] = 9 + Math.floor(rnd() * 9); p1[i] = rnd(); p2[i] = rnd(); }
   var depth = p.flicker * 0.035;

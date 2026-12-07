@@ -134,13 +134,13 @@
       </div>
     </section>
 
-    <!-- Effect Wizard: building an effect from layers of colour and movement, without writing a script -->
+    <!-- Effect Wizard: building an effect from layers of color and movement, without writing a script -->
     <section class="page" id="page-wizard" hidden>
       <div id="wz-start">
         <header class="page-head">
           <div class="page-title">
             <h1>Effect Wizard</h1>
-            <p>Build your own effect from layers of colour and movement. Choose where to start.</p>
+            <p>Build your own effect from layers of color and movement. Choose where to start.</p>
           </div>
           <div class="page-actions">
             <button type="button" id="wz-room" class="primary" title="Make one effect for every set of lights at once, standing where the Scene Builder has them.">Scene Builder: build on my whole scene</button>
@@ -161,7 +161,7 @@
             <span>Start again</span>
           </button>
           <input id="wz-name" type="text" maxlength="60" placeholder="Name your effect" aria-label="Effect name" autocomplete="off">
-          <label title="What your lights are on. Patterns are laid out to suit it.">Shape <select id="wz-shape"></select></label>
+          <button type="button" id="wz-shape">Preset Shape or Scene</button>
           <p id="wz-status" aria-live="polite"></p>
           <div class="work-actions">
             <button type="button" id="wz-tree" title="Shows this on the real lights as a live feed. Nothing is stored on them.">Preview on lights</button>
@@ -174,10 +174,6 @@
         <div id="wz-body">
           <div class="wz-stage">
             <canvas id="wz-view"></canvas>
-            <div id="wz-show" role="group" aria-label="Show the effect on">
-              <button type="button" data-show="mine">My lights</button>
-              <button type="button" data-show="shape" id="wz-show-shape">Template</button>
-            </div>
             <p id="wz-tree-status" aria-live="polite"></p>
           </div>
 
@@ -206,7 +202,6 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Tools</h1>
-          <p>Check and correct how your lights are mapped.</p>
         </div>
       </header>
       <div class="page-body">
@@ -219,7 +214,6 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Scene Builder</h1>
-          <p>Stand your lights where they are in the room, so the picture matches what you see in person.</p>
         </div>
         <div class="page-actions">
           <span class="sb-note" id="sb-note" aria-live="polite"></span>
@@ -258,7 +252,6 @@
         <aside class="sb-panel" aria-label="The lights in the room">
           <h2>Lights</h2>
           <div class="sb-list" id="sb-list"></div>
-          <p class="sb-help" id="sb-none">Click a set of lights, here or in the picture, to move or turn it.</p>
           <div id="sb-fields" hidden>
             <h2 id="sb-name"></h2>
             <h3>Position</h3>
@@ -283,7 +276,6 @@
               <button type="button" id="sb-reset" title="Back to where it stood before anyone moved it.">Reset</button>
             </div>
           </div>
-          <p class="sb-help">X is left and right, Y is up, Z is towards you. One grid unit is whatever you measure in: a metre, a yard, a pace.<br><br>Drag the empty floor to look around, scroll to zoom, and drag with the right button (or hold Shift) to slide the view. The arrow keys nudge the chosen lights.</p>
         </aside>
       </div>
     </section>
@@ -293,7 +285,6 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Devices</h1>
-          <p>Your scenes and the devices in each. Give them names of your own: the Remote shows these names.</p>
         </div>
         <div class="page-actions">
           <button type="button" id="device-add" title="Find more lights and add them as a new scene.">Add lights</button>
@@ -310,7 +301,6 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Sync</h1>
-          <p>Give scenes the same group number and they play the same thing, in step. Different numbers are separate groups.</p>
         </div>
       </header>
       <div class="page-body">
@@ -324,7 +314,7 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Preset Protection</h1>
-          <p>Deleting an effect, a category or a scene is always asked twice. Set a PIN here and it will be needed as well.</p>
+          <p>Require a PIN to delete effects, categories, scenes</p>
         </div>
       </header>
       <div class="page-body">
@@ -349,14 +339,12 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Advanced</h1>
-          <p>Settings most people never need to change.</p>
         </div>
       </header>
       <div class="page-body">
         <div class="settings-grid">
           <div class="set-card">
             <h2>Ports</h2>
-            <p>A port is the number at the end of each page's address. Change it if another program on the server needs this one, or give LED Studio a port of its own to keep it apart from the Remote.</p>
             <div class="port-rows">
               <label for="port-remote">Remote</label>
               <input id="port-remote" type="number" min="1024" max="65535" step="1" inputmode="numeric">
@@ -401,7 +389,6 @@
       <header class="page-head">
         <div class="page-title">
           <h1>Mobile view</h1>
-          <p>The page people open on their phones to choose what the lights play.</p>
         </div>
       </header>
       <div class="page-body">
@@ -512,7 +499,7 @@
           </section>
 
           <section id="tool-section">
-            <h3 id="tool-title">Which colour is which string</h3>
+            <h3 id="tool-title">Which color is which string</h3>
             <div id="tool-legend"></div>
             <div id="tool-actions"></div>
             <p id="tool-note"></p>

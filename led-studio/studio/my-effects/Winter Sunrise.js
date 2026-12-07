@@ -1,12 +1,12 @@
 // Winter Sunrise
-// A slow, soft gradient: the colours of a winter dawn drift up through the tree, deep indigo giving way to
+// A slow, soft gradient: the colors of a winter dawn drift up through the tree, deep indigo giving way to
 // violet, rose, orange and gold and round again, with a faint ripple across it. Loops seamlessly.
 
 var settings = [
   { paramName: "seconds", title: "Loop length (seconds)", type: "slider", defaultValue: 24, minValue: 12, maxValue: 60 },
-  { paramName: "spread", title: "Colours on the tree at once", type: "slider", defaultValue: 4, minValue: 1, maxValue: 9 },
+  { paramName: "spread", title: "Colors on the tree at once", type: "slider", defaultValue: 4, minValue: 1, maxValue: 9 },
   { paramName: "ripple", title: "Ripple", type: "slider", defaultValue: 4, minValue: 0, maxValue: 9 },
-  { paramName: "colors", title: "Dawn colours", type: "color-well", defaultValue: 0,
+  { paramName: "colors", title: "Dawn colors", type: "color-well", defaultValue: 0,
     options: [["0x10106A", "0x7A20C8", "0xFF2A78", "0xFF8A18", "0xFFD860"],
               ["0x041848", "0x0A6AC8", "0x20D8C8", "0xA8FFE0", "0xF0FFFF"],
               ["0x3A0A00", "0xC81800", "0xFF7A00", "0xFFC840", "0xFFF2C0"]] }
@@ -63,7 +63,7 @@ var createAnimation = function (settings) {
   for (i = starStart; i < n; i++) { starD[i] = sMax ? starD[i] / sMax : 0; }
 
   var pal = p.colors.map(hex), N = pal.length;
-  function palette(v, out) {                       // a smooth ring through all the colours
+  function palette(v, out) {                       // a smooth ring through all the colors
     var x = frac(v) * N, a = Math.floor(x) % N, c = (a + 1) % N, m = x - Math.floor(x);
     m = m * m * (3 - 2 * m);
     out[0] = pal[a][0] + (pal[c][0] - pal[a][0]) * m; out[1] = pal[a][1] + (pal[c][1] - pal[a][1]) * m; out[2] = pal[a][2] + (pal[c][2] - pal[a][2]) * m;

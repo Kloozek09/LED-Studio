@@ -1,4 +1,4 @@
-// Colours for effect scripts.
+// Colors for effect scripts.
 //
 // An effect script builds its pictures out of these, for example Color.colorWithRedGreenBlue(1, 0.5, 0). Every
 // channel runs from 0 (off) to 1 (full). "white" is the separate white LED that RGBW lights have; lights without
@@ -35,7 +35,7 @@ function hsv2Rgb(h, s, v) {
   return [v, low, low];
 }
 
-// The hue of a colour in whole degrees, 0 to 359. Greys have none and give 0.
+// The hue of a color in whole degrees, 0 to 359. Greys have none and give 0.
 function rgb2h(r, g, b) {
   var top = Math.max(r, g, b), spread = top - Math.min(r, g, b), degrees;
   if (spread === 0) { return 0; }
@@ -60,7 +60,7 @@ function getRandomReal(min, max) {
   return min + Math.random() * (max - min);
 }
 
-// ---------- making a colour ----------
+// ---------- making a color ----------
 
 Color.colorWithRedGreenBlue = function (r, g, b) {
   return new Color(r, g, b, 0);
@@ -95,32 +95,32 @@ Color.blackColor = function () {
   return new Color(0, 0, 0, 0);
 };
 
-// As white as the lights go: their white LED if they have one, otherwise all three colours together.
+// As white as the lights go: their white LED if they have one, otherwise all three colors together.
 Color.whiteColor = function () {
   return lightsHaveWhite() ? new Color(0, 0, 0, 1) : new Color(1, 1, 1, 0);
 };
 
-// ---------- working with a colour ----------
+// ---------- working with a color ----------
 
-// This colour made darker: 0 leaves it as it is, 1 turns it off.
+// This color made darker: 0 leaves it as it is, 1 turns it off.
 Color.prototype.colorDimmedBy = function (ratio) {
   var kept = 1 - (ratio > 1 ? 1 : ratio < 0 ? 0 : ratio);
   return new Color(this.r * kept, this.g * kept, this.b * kept, lightsHaveWhite() ? this.white * kept : 0);
 };
 
-// The light of two colours together. (The white LED is left out.)
+// The light of two colors together. (The white LED is left out.)
 Color.prototype.colorByAdding = function (other) {
   return new Color(this.r + other.r, this.g + other.g, this.b + other.b, 0);
 };
 
-// Part way from this colour to another: 0 is this one, 1 is the other.
+// Part way from this color to another: 0 is this one, 1 is the other.
 Color.prototype.colorByMixingRatio = function (other, ratio) {
   var kept = 1 - (ratio > 1 ? 1 : ratio < 0 ? 0 : ratio);
   return new Color(this.r * kept + other.r * ratio, this.g * kept + other.g * ratio, this.b * kept + other.b * ratio,
     lightsHaveWhite() ? this.white * kept + other.white * ratio : 0);
 };
 
-// The hue of this colour, 0 to 1.
+// The hue of this color, 0 to 1.
 Color.prototype.hue = function () {
   return rgb2h(this.r, this.g, this.b) / 360;
 };
