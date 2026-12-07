@@ -31,3 +31,4 @@ dist/
 # Left over from building the Windows setup program
 windows/setup/payload.zip
 windows/setup/icon-preview.png
+led-studio/studio/my-effects/.deleted

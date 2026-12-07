@@ -1766,6 +1766,8 @@ def restore_backup(raw):
             os.makedirs(os.path.dirname(os.path.join(base, *name.split("/"))), exist_ok=True)
             with open(os.path.join(base, *name.split("/")), "wb") as f:
                 f.write(content)
+            if name.startswith("studio/my-effects/") and name.endswith(".js"):
+                note_deleted(name[len("studio/my-effects/"):-3], False)     # brought back on purpose, from a backup
         memory = recall()
         memory["sleep_at"] = 0
         remember(**memory)
@@ -3012,10 +3014,12 @@ class Handler(BaseHTTPRequestHandler):
                     os.makedirs(MY_EFFECTS, exist_ok=True)
                     with open(path, "wb") as f:
                         f.write(raw)
+                    note_deleted(name, False)               # there is an effect of this name again
                     self._text(200, "saved")
                 else:
                     if os.path.exists(path):
                         os.remove(path)
+                    note_deleted(name)                      # so that an update does not put it back
                     self._text(200, "deleted")
             elif self.command != "POST":
                 self._text(405, "Method not allowed")
@@ -3284,6 +3288,56 @@ def resume():
 RENAMED_EFFECTS = {"Colo" + "ur Tide": "Color Tide"}
 
 
+# ---------- effects that were deleted stay deleted ----------
+# Updating LED Studio adds the effects that come with it wherever they are missing, so that new ones arrive. An
+# effect its owner deleted is missing too, and would come back with every update. So each deletion made in LED
+# Studio is noted in a small file beside the effects (my-effects/.deleted, a name to a line). The Windows setup
+# program reads it and leaves those out; after an update done any other way (unpacking the download over the old
+# one), the ones that were put back are taken away again here, when the server starts. Saving an effect under such
+# a name, or restoring a backup that holds it, takes the name off the list.
+DELETED = os.path.join(MY_EFFECTS, ".deleted")
+DELETED_LOCK = threading.Lock()
+
+
+def deleted_effects():
+    try:
+        with open(DELETED, encoding="utf-8") as f:
+            return [line.strip() for line in f if EFFECT_NAME.match(line.strip())][-1000:]
+    except OSError:
+        return []
+
+
+def note_deleted(name, gone=True):
+    """Notes that an effect was deleted by its owner (gone), or that there is one of that name again."""
+    name = name.strip()
+    with DELETED_LOCK:
+        names = [n for n in deleted_effects() if n.lower() != name.lower()]
+        if gone:
+            names.append(name)
+        elif len(names) == len(deleted_effects()):
+            return
+        try:
+            os.makedirs(MY_EFFECTS, exist_ok=True)
+            with open(DELETED + ".tmp", "w", encoding="utf-8") as f:
+                f.write("".join(n + "\n" for n in names))
+            swap_in(DELETED + ".tmp", DELETED)
+        except OSError:
+            pass
+
+
+def tidy_deleted():
+    """Takes away again any effect its owner had deleted that an update has put back."""
+    for name in deleted_effects():
+        path = os.path.join(MY_EFFECTS, name + ".js")
+        try:
+            if os.path.isfile(path):
+                os.remove(path)
+                studio_remove_design(name)
+                note('The effect "%s" was deleted here before and came back with an update: it has been taken away again' % name)
+        except OSError:
+            pass
+
+
 def tidy_renamed():
     """Takes an effect that came under an old name over to its new one: the old file goes (if it is the stock
     one), and what the mobile view had for it (the design, its settings, its place among the favorites, in the
@@ -3349,6 +3403,7 @@ def move_design(was, now):
 def start():
     """Called by server.py once this scene's engine is loaded."""
     tidy_renamed()
+    tidy_deleted()
 
     def carry_on():
         going = bool(recall().get("playing"))           # a design was left playing: it carries on in a moment

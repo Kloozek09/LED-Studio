@@ -71,7 +71,7 @@ tar -xzf LED-Studio-Linux.tar.gz --skip-old-files
 sudo systemctl restart led-studio
 ```
 
-This assumes `led-studio` is in your home folder; if it is somewhere else, run it from the folder that holds it. The first `tar` line brings the program up to date. The second adds any new effects without touching the ones you already have. Your lights' setup, effects, scenes and settings are kept.
+This assumes `led-studio` is in your home folder; if it is somewhere else, run it from the folder that holds it. The first `tar` line brings the program up to date. The second adds any new effects without touching the ones you already have (one you deleted in LED Studio is taken away again when the server starts). Your lights' setup, effects, scenes and settings are kept.
 
 ## Remove
 

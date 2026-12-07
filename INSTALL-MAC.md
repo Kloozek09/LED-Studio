@@ -60,7 +60,7 @@ tar -xzkf LED-Studio-macOS.tar.gz
 launchctl kickstart -k gui/$(id -u)/com.led-studio.server
 ```
 
-The first `tar` line brings the program up to date. The second adds any new effects without touching the ones you already have. Your lights' setup, effects, scenes and settings are kept.
+The first `tar` line brings the program up to date. The second adds any new effects without touching the ones you already have (one you deleted in LED Studio is taken away again when the server starts). Your lights' setup, effects, scenes and settings are kept.
 
 ## Remove
 

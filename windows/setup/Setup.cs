@@ -369,10 +369,20 @@ static class Core
     // ---------- installing ----------
 
     // Copies the program into dir. The effects that come with it are only added where they are not there
-    // already, so effects that have been changed stay as they are. Returns how many effects were added.
+    // already, so effects that have been changed stay as they are; and one that its owner deleted in LED Studio
+    // (the server keeps their names in studio\my-effects\.deleted) is not put back. Returns how many were added.
     static int CopyProgram(string dir)
     {
         int added = 0;
+        HashSet<string> deleted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            foreach (string line in File.ReadAllLines(Path.Combine(dir, "studio", "my-effects", ".deleted")))
+            {
+                if (line.Trim().Length > 0) { deleted.Add("studio/my-effects/" + line.Trim() + ".js"); }
+            }
+        }
+        catch { }
         using (Stream packed = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
         {
             if (packed == null) { throw new Exception("This copy of the setup program has nothing to install. Please download it again."); }
@@ -384,7 +394,7 @@ static class Core
                     if (name.EndsWith("/")) { continue; }
                     string target = Path.Combine(dir, name.Replace('/', '\\'));
                     bool effect = name.StartsWith("studio/my-effects/");
-                    if (effect && File.Exists(target)) { continue; }
+                    if (effect && (File.Exists(target) || deleted.Contains(name))) { continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
                     entry.ExtractToFile(target, true);
                     if (effect) { added++; }
