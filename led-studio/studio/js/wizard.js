@@ -1116,6 +1116,17 @@ export function createWizard(host) {
     dirty,
     togglePlay() { if (wz.comp) { setPlaying(!wz.playing); } },
     liveAnim: () => (!wz.comp || !wz.anim ? null : wz.comp.room ? wz.live : wz.anim.real ? wz.anim : null),      // what to show on the real lights
-    current: () => wz.entry
+    current: () => wz.entry,
+    // Changing the scene to work on loads the page again. hold() is the effect being edited, to be handed back
+    // to resume() afterwards so the work carries on where it was.
+    hold: () => (wz.comp ? { comp: wz.comp, entry: wz.entry ? wz.entry.name : '', cats: wz.cats, dirty: dirty() } : null),
+    resume(held) {
+      bind();
+      const entry = held.entry ? host.mine().find((e) => e.name === held.entry) : null;
+      if (!held.dirty && entry) { return open(entry, held.comp); }
+      begin(held.comp, entry, held.cats || []);
+      if (held.dirty) { wz.clean = ''; saveDraft(); }          // still unsaved work
+      return null;
+    }
   };
 }

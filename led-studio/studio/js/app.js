@@ -89,6 +89,37 @@ let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
 const ui = { page: 'effects' };
 const builder = createBuilder();
 
+// Choosing another scene to work on loads the page again, for that scene's lights and map. Where the person
+// was is kept for the moment in between, so they come back to the same screen: the page, the effect or tool that
+// was open, or the effect being built in the Effect Wizard (as it stood, saved or not).
+const RETURN_KEY = 'led-return';
+function switchScene(id) {
+  if (ui.page === 'work' && state.current && state.current.id === 'tool:strays' && editorChanged()
+      && !confirm('Open another scene? The changes you have not saved to this map will be dropped.')) {
+    $('#scene-pick').value = scenes.current;
+    return;
+  }
+  const back = { page: ui.page };
+  if (ui.page === 'work' && state.current) { back[state.current.kind === 'tool' ? 'tool' : 'effect'] = state.current.kind === 'tool' ? state.current.id : state.current.name; }
+  if (ui.page === 'wizard') { back.wizard = wizard.hold(); }
+  try { sessionStorage.setItem(RETURN_KEY, JSON.stringify(back)); } catch (err) { /* it opens on the first page instead */ }
+  useScene(id);
+  location.reload();
+}
+async function returnToScreen() {
+  let back = null;
+  try { back = JSON.parse(sessionStorage.getItem(RETURN_KEY) || 'null'); sessionStorage.removeItem(RETURN_KEY); } catch (err) { back = null; }
+  if (!back || !back.page) { return; }
+  if (back.page === 'work') {
+    const entry = back.tool ? TOOLS.find((x) => x.id === back.tool) : state.mine.find((e) => e.name === back.effect);
+    if (entry) { if (back.tool) { await fetchScenes().catch(() => {}); } selectEffect(entry); }
+    return;
+  }
+  if (!document.querySelector(`.nav-item[data-nav="${back.page}"]`)) { return; }
+  showPage(back.page);
+  if (back.page === 'wizard' && back.wizard && back.wizard.comp) { await wizard.resume(back.wizard); }
+}
+
 // The scene being worked on sits on the title line of whichever page is showing, between the title and that
 // page's own buttons, so it takes no room of its own. The settings pages are about the whole server and do
 // without it. It is moved whenever a page or a part of one is shown or hidden.
@@ -2208,7 +2239,7 @@ async function init() {
   bindTheme();
   fetchScenes();
   loadPorts();
-  $('#scene-pick').addEventListener('change', () => { useScene($('#scene-pick').value); location.reload(); });
+  $('#scene-pick').addEventListener('change', () => switchScene($('#scene-pick').value));
   const mapped = await fetch('data/layout.json');
   if (!mapped.ok || (setup && !setup.configured)) {
     $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';
@@ -2241,6 +2272,7 @@ async function init() {
   let reopen = '';
   try { reopen = sessionStorage.getItem('led-open-tool') || ''; sessionStorage.removeItem('led-open-tool'); } catch (err) { reopen = ''; }
   if (reopen) { await fetchScenes().catch(() => {}); const tool = TOOLS.find((x) => x.id === reopen); if (tool) { selectEffect(tool); } }
+  else { await returnToScreen(); }
   requestAnimationFrame(tick);
 }
 
