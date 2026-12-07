@@ -96,12 +96,12 @@ function welcome(w) {
   show(w, 1, 'Set up your lights', [
     todo,
     el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
-    el('p', { className: 'setup-hint', textContent: 'Philips Hue lights (on a Hue bridge) and Govee lights are added a different way: choose "Add Hue lights" or "Add Govee lights".' }),
+    el('p', { className: 'setup-hint', textContent: 'Philips Hue lights (on a Hue bridge) and Govee lights are added a different way: choose "Add Hue Lights" or "Add Govee Lights".' }),
     now
   ], [
     w.firstRun ? null : ['Close', () => close(w), 'quiet'],
-    ['Add Govee lights', () => goveeFind(w)],
-    ['Add Hue lights', () => hueFind(w)],
+    ['Add Govee Lights', () => goveeFind(w)],
+    ['Add Hue Lights', () => hueFind(w)],
     ['Add Twinkly Lights', () => { w.back = w.again = null; find(w); }, 'primary']
   ].filter(Boolean));
 }
