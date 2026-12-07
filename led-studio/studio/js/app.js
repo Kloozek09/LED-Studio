@@ -5,6 +5,7 @@ import { createBuilder } from './builder.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
 import { ask, tell, askText } from './dialogs.js';
+import { createSolids } from './solid.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -97,7 +98,7 @@ const builder = createBuilder();
 // all of them at once) the scene that is loaded there.
 function showPillName() {
   const here = scenes.list.find((s) => s.id === scenes.current);
-  const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : here ? here.name : '';
+  const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : onRoom() ? state.roomName : here ? here.name : '';
   if (name) { $('#lights-count').textContent = name; }
 }
 
@@ -125,17 +126,19 @@ async function pillMenu(button) {
     for (const b of tabs.children) { b.classList.toggle('on', b.dataset.tab === which); b.setAttribute('aria-selected', String(b.dataset.tab === which)); }
     list.textContent = '';
     if (which === 'devices') {
-      for (const s of scenes.list) { row(s.name, s.id === scenes.current, awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } }); }
+      for (const s of scenes.list) { row(s.name, s.id === scenes.current && !onRoom(), awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } else if (onRoom()) { leaveRoom(); showPillName(); runTransitions(); } }); }
       return;
     }
     if (!built) { try { built = await (await fetch('api/builder')).json(); } catch (err) { built = { saved: [] }; } }
     const open = async (name) => {
       if (ui.page === 'wizard') { await wizard.loadScene(name); return; }      // the effect being made is built on that scene
+      if (ui.page === 'work' && state.current && state.current.id === 'tool:transitions') { await roomTransitions(name); return; }
       if (ui.page !== 'builder') { showPage('builder'); }
       if (name) { await builder.openScene(name); }
     };
-    row('Current scene', !built.current, '', () => open(''));
-    for (const name of built.saved || []) { row(name, built.current === name, '', () => open(name)); }
+    const shown = ui.page === 'builder' || onRoom();              // a scene is what is on screen
+    row('Current scene', shown && !built.current, '', () => open(''));
+    for (const name of built.saved || []) { row(name, shown && built.current === name, '', () => open(name)); }
   };
   for (const [id, text] of [['devices', 'Devices'], ['scenes', 'Scenes']]) {
     const b = el('button', { type: 'button', className: 'pill-tab', textContent: text });
@@ -1139,37 +1142,108 @@ const TRANSITION_KINDS = [
 const designCache = new Map();
 
 // One of your effects drawn with its own default settings: { fps, frameCount, data } with four bytes per light.
-function renderDesign(entry) {
-  if (designCache.has(entry.id)) { return designCache.get(entry.id); }
-  const job = drawDesign(entry);
-  designCache.set(entry.id, job);
-  job.catch(() => designCache.delete(entry.id));
+function renderDesign(entry, room) {
+  const key = entry.id + (room ? '\n' + room.key : '');
+  if (designCache.has(key)) { return designCache.get(key); }
+  const job = drawDesign(entry, room);
+  designCache.set(key, job);
+  job.catch(() => designCache.delete(key));
   return job;
 }
 
-async function drawDesign(entry) {
-  {
-    const res = await fetch(entry.url);
-    if (!res.ok) { throw new Error('Could not load ' + entry.name + '.'); }
-    const script = await res.text();
-    return await new Promise((resolve, reject) => {
-      const w = new Worker('js/effect-worker.js');
-      const giveUp = setTimeout(() => { w.terminate(); reject(new Error(entry.name + ' took too long to draw.')); }, RUN_TIMEOUT_MS);
-      w.onmessage = (e) => {
-        clearTimeout(giveUp); w.terminate();
-        const m = e.data;
-        if (m.type === 'error') { reject(new Error(entry.name + ': ' + m.message)); }
-        else { resolve({ fps: m.fps, frameCount: m.frameCount, data: new Uint8Array(m.data) }); }
-      };
-      w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || entry.name + ' could not be drawn.')); };
-      w.postMessage({ script, coords: state.coords, maxFrameRate: 12, movieCapacity: state.capacity, profile: 'rgb', overrides: null });
-    });
+// The whole scene on the Transitions page: chosen under "Scenes" in the bar at the top. Every set of lights is
+// shown standing where the Scene Builder has it, and the change is seen on all of them at once.
+const onRoom = () => !!state.room && ui.page === 'work' && !!state.current && state.current.id === 'tool:transitions';
+let roomSolids = null;
+async function roomTransitions(name) {
+  if (name) {
+    try {
+      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+    } catch (err) { setStatus('That scene could not be loaded: ' + (err.message || 'the server did not answer.'), 'error'); return; }
   }
+  let room = null;
+  try { room = await loadRoom(); } catch (err) { room = null; }
+  if (!room || !room.count) { setStatus('That scene could not be loaded.', 'error'); return; }
+  if (!state.room) { state.roomBack = Object.assign({}, viewer.opts); }
+  state.room = room;
+  state.roomName = name || 'Whole scene';
+  state.anim = null;
+  Object.assign(viewer.opts, { zScale: 1, yScale: 1, halo: 0.5, closest: 0.25, hideFar: false, autoRotate: false, showOff: true, showWire: false });
+  viewer.setLayout(room.view, room.strings);
+  viewer.setScales(room.scales);
+  rgb = new Uint8Array(room.count * 3);
+  const models = room.parts.filter((p) => p.solid);
+  if (models.length && !roomSolids) { roomSolids = createSolids(viewer.gl); }
+  for (const p of models) { roomSolids.want(p.solid.name); }
+  viewer.solids = !models.length ? null : (mvp) => roomSolids.draw(mvp, models.map((p) => ({
+    name: p.solid.name, world: p.solid.world, turn: p.solid.turn, body: 2.1,
+    shade: (section) => { const at = 3 * (p.first + section); return at + 2 < rgb.length ? [Math.max(0.05, rgb[at] / 255), Math.max(0.05, rgb[at + 1] / 255), Math.max(0.05, rgb[at + 2] / 255)] : [0.05, 0.05, 0.05]; }
+  })));
+  viewer.resetCamera();
+  viewer.yaw = 0.3; viewer.pitch = 0.3; viewer.pan = [0, room.high / 2 - 0.5, 0];        // a room is seen from a little above
+  const box = document.querySelector('[data-opt="autoRotate"]');
+  if (box) { box.checked = false; }
+  showPillName();
+  runTransitions();
+}
+
+// Back to the one set of lights LED Studio is on.
+function leaveRoom() {
+  if (!state.room) { return; }
+  state.room = null; state.roomLive = null; state.anim = null;
+  Object.assign(viewer.opts, state.roomBack || {});
+  viewer.solids = null;
+  rgb = new Uint8Array(state.layout.ledCount * 3);
+  viewer.setLayout(state.coords, state.layout.strings);
+  applyShape();
+  const box = document.querySelector('[data-opt="autoRotate"]');
+  if (box) { box.checked = !!viewer.opts.autoRotate; }
+}
+
+// One script drawn on one list of lights, with its own default settings.
+function drawOn(name, script, coords, capacity, parts) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker('js/effect-worker.js');
+    const giveUp = setTimeout(() => { w.terminate(); reject(new Error(name + ' took too long to draw.')); }, RUN_TIMEOUT_MS);
+    w.onmessage = (e) => {
+      clearTimeout(giveUp); w.terminate();
+      const m = e.data;
+      if (m.type === 'error') { reject(new Error(name + ': ' + m.message)); }
+      else { resolve({ fps: m.fps, frameCount: m.frameCount, data: new Uint8Array(m.data) }); }
+    };
+    w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || name + ' could not be drawn.')); };
+    w.postMessage({ script, coords, maxFrameRate: 12, movieCapacity: capacity, profile: 'rgb', overrides: null, parts: parts || null });
+  });
+}
+
+// An effect as it plays on every set of lights of the picture. For each set: { fps, frameCount, data, n, off }, the
+// drawing that set's lights are in, how many lights a frame of it holds, and where in a frame the set starts.
+// With the whole scene on screen, an effect made for the whole scene is drawn across it once; any other effect
+// is drawn on each set of lights by itself, which is how it plays on them.
+async function drawDesign(entry, room) {
+  const res = await fetch(entry.url);
+  if (!res.ok) { throw new Error('Could not load ' + entry.name + '.'); }
+  const script = await res.text();
+  if (!room) {
+    const d = await drawOn(entry.name, script, state.coords, state.capacity);
+    return [Object.assign(d, { n: state.layout.ledCount, off: 0 })];
+  }
+  if ((compositionOf(script) || {}).room) {
+    const d = await drawOn(entry.name, script, room.coords, room.capacity, partsFor(room));
+    return room.parts.map((p) => ({ fps: d.fps, frameCount: d.frameCount, data: d.data, n: room.count, off: p.first }));
+  }
+  const out = [];
+  for (const p of room.parts) {
+    const d = await drawOn(entry.name, script, Float64Array.from(p.own), p.capacity);
+    out.push(Object.assign(d, { n: p.count, off: 0 }));
+  }
+  return out;
 }
 
 // Every light's place in the queue for one kind of change: 0 changes first, 1 last.
-function transitionQueue(kind) {
-  const c = state.coords, n = state.layout.ledCount, q = new Float64Array(n);
+function transitionQueue(kind, c, n) {
+  const q = new Float64Array(n);
   const xs = [], ys = [], zs = [];
   for (let i = 0; i < n; i++) { xs.push(c[3 * i]); ys.push(c[3 * i + 1]); zs.push(c[3 * i + 2]); }
   xs.sort((a, b) => a - b); ys.sort((a, b) => a - b); zs.sort((a, b) => a - b);
@@ -1196,36 +1270,44 @@ async function runTransitions() {
   if (!A || !B) { setStatus('Save at least two effects of your own to see a change between them.', 'warn'); return; }
   setStatus(`Drawing ${A.name} and ${B.name}…`);
   let a, b;
-  try { [a, b] = await Promise.all([renderDesign(A), renderDesign(B)]); }
+  const room = state.room;
+  try { [a, b] = await Promise.all([renderDesign(A, room), renderDesign(B, room)]); }
   catch (err) { if (id === runId) { setStatus(err.message, 'error'); } return; }
-  if (id !== runId) { return; }
+  if (id !== runId || room !== state.room) { return; }
 
-  const n = state.layout.ledCount, fps = 12, hold = 2, frames = Math.round((hold * 2 + kind.seconds) * fps);
-  const queue = kind.id === 'fade' ? null : transitionQueue(kind.id), sparkle = kind.id === 'sparkle';
+  // Each set of lights changes by itself, as it does when it plays: its own queue, from its own map.
+  const sets = room ? room.parts.map((p) => ({ first: p.first, count: p.count, own: p.own })) : [{ first: 0, count: state.layout.ledCount, own: state.coords }];
+  const n = room ? room.count : state.layout.ledCount, fps = 12, hold = 2, frames = Math.round((hold * 2 + kind.seconds) * fps);
+  const queue = kind.id === 'fade' ? null : new Float64Array(n), sparkle = kind.id === 'sparkle';
+  if (queue) { for (const s of sets) { queue.set(transitionQueue(kind.id, s.own, s.count), s.first); } }
   const soft = sparkle ? 0.14 : 0.22, glow = sparkle ? 120 : 45;
   // the remote blends the values it sends to the lights, which are not what the eye sees: go there and back
   const toLed = new Float64Array(256), toEye = new Uint8Array(256);
   for (let v = 0; v < 256; v++) { toLed[v] = Math.pow(v / 255, 2.5) * 255; toEye[v] = Math.round(Math.pow(v / 255, 0.4) * 255); }
   const data = new Uint8Array(frames * n * 4);
   for (let f = 0; f < frames; f++) {
-    const t = f / fps, part = (t - hold) / kind.seconds, out = f * n * 4;
-    const fa = (Math.floor(t * a.fps) % a.frameCount) * n * 4, fb = (Math.floor(Math.max(0, t - hold) * b.fps) % b.frameCount) * n * 4;
-    if (part <= 0) { data.set(a.data.subarray(fa, fa + n * 4), out); continue; }
-    if (part >= 1) { data.set(b.data.subarray(fb, fb + n * 4), out); continue; }
+    const t = f / fps, part = (t - hold) / kind.seconds;
     const fade = part * part * (3 - 2 * part), edge = part * (1 + soft);
-    for (let i = 0; i < n; i++) {
-      let w = fade, flash = 0;
-      if (queue) {
-        w = Math.min(1, Math.max(0, (edge - queue[i]) / soft));
-        flash = w > 0 && w < 1 ? Math.sin(Math.PI * w) * glow : 0;      // a bright edge where the change is happening
-      }
-      for (let k = 0; k < 4; k++) {
-        const o = i * 4 + k, v = toLed[a.data[fa + o]] * (1 - w) + toLed[b.data[fb + o]] * w + (k < 3 ? flash : 0);
-        data[out + o] = toEye[Math.min(255, Math.round(v))];
+    for (let k = 0; k < sets.length; k++) {
+      const s = sets[k], pa = a[k], pb = b[k], out = (f * n + s.first) * 4, len = s.count * 4;
+      const fa = ((Math.floor(t * pa.fps) % pa.frameCount) * pa.n + pa.off) * 4, fb = ((Math.floor(Math.max(0, t - hold) * pb.fps) % pb.frameCount) * pb.n + pb.off) * 4;
+      if (part <= 0) { data.set(pa.data.subarray(fa, fa + len), out); continue; }
+      if (part >= 1) { data.set(pb.data.subarray(fb, fb + len), out); continue; }
+      for (let i = 0; i < s.count; i++) {
+        let w = fade, flash = 0;
+        if (queue) {
+          w = Math.min(1, Math.max(0, (edge - queue[s.first + i]) / soft));
+          flash = w > 0 && w < 1 ? Math.sin(Math.PI * w) * glow : 0;      // a bright edge where the change is happening
+        }
+        for (let c = 0; c < 4; c++) {
+          const o = i * 4 + c, v = toLed[pa.data[fa + o]] * (1 - w) + toLed[pb.data[fb + o]] * w + (c < 3 ? flash : 0);
+          data[out + o] = toEye[Math.min(255, Math.round(v))];
+        }
       }
     }
   }
   state.anim = { fps, frameCount: frames, ledCount: n, data };
+  state.roomLive = room ? sliceOf(room, state.anim, room.current) : null;       // "Preview on lights" shows this set's own part
   $('#scrub').max = frames - 1;
   setStatus('');
   $('#tool-section').hidden = false;
@@ -1777,6 +1859,7 @@ async function selectEffect(entry) {
     }
   }
   document.body.classList.toggle('tool-effect', isTool);
+  if (entry.id !== 'tool:transitions') { leaveRoom(); }          // the whole scene is only shown on Transitions
   state.current = entry;
   state.code = state.original = code;
   state.settings = isTool ? toolSettings() : null;
@@ -1955,7 +2038,7 @@ function renderSettings(force) {
 const tree = { previewing: false, beatTimer: 0, sendTimer: 0, sentAnim: null, busy: false };
 
 // What is on screen now, drawn for the real lights: the open effect, or the one in the Effect Wizard.
-const treeAnim = () => (ui.page === 'wizard' ? wizard.liveAnim() : state.anim);
+const treeAnim = () => (ui.page === 'wizard' ? wizard.liveAnim() : state.room ? state.roomLive || null : state.anim);
 
 function setTreeStatus(text, kind) {
   for (const s of [$('#tree-status'), $('#wz-tree-status')]) {
