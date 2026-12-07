@@ -594,3 +594,12 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-swap.in { background: #22b14c; color: #fff; }
 .sb-swap:hover { filter: brightness(1.12); }
 .sb-swap svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.sb-pop { min-width: 240px; padding: 8px; }
+.sb-pop-name { display: flex; gap: 6px; }
+.sb-pop-name input { flex: 1; min-width: 0; height: 34px; }
+.sb-pop-name button { height: 34px; padding: 0 14px; border-radius: 10px; }
+.sb-pop-row { display: grid; grid-template-columns: minmax(0, 1fr) 30px; gap: 4px; }
+.sb-pop-open { height: 34px; padding: 0 10px; border-radius: 8px; background: none; text-align: left; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-pop-open.on { font-weight: 700; }
+.sb-pop-bin { height: 34px; padding: 0; border-radius: 8px; background: none; color: var(--muted); font-size: 17px; }
+.sb-pop .empty-note { margin: 4px 6px; }

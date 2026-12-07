@@ -170,7 +170,7 @@ export function startPlace(o, index, count) {
 
 export function createBuilder() {
   const B = {
-    all: [], objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
+    kept: [], current: '', all: [], objects: [], selected: null, mode: 'move', snap: true, grid: 0.5, undo: [], hot: null, drag: null, marker: null,
     cam: { t: [0, 1, 0], yaw: 0.5, pitch: 0.32, dist: 9 }, mvp: null, floor: 6, loaded: false, visible: false, bound: false
   };
   let gl = null, points = null, lines = null, solids = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
@@ -684,7 +684,7 @@ export function createBuilder() {
         body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap }) });
       if (!res.ok) { throw new Error(await res.text()); }
       for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } }
-      note.textContent = 'Saved';
+      note.textContent = '';
       if (Object.keys(sending).length) { B.moved = true; }
       note.classList.remove('bad');
     } catch (err) {
@@ -721,12 +721,95 @@ export function createBuilder() {
         body: JSON.stringify({ objects: {}, grid: B.grid, snap: B.snap, out: { [o.id]: out } }) });
       if (!res.ok) { throw new Error(await res.text()); }
       B.moved = true;
-      note.textContent = 'Saved';
+      note.textContent = '';
       note.classList.remove('bad');
     } catch (err) {
       note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
       note.classList.add('bad');
     }
+  }
+
+  // ---------- saved scenes ----------
+  // The arrangement can be kept under a name and brought back later. "Save scene" asks for the name (the one in
+  // use is offered, and saving under it again replaces it); "Load scene" lists what has been kept.
+
+  function popUnder(button, key, label) {
+    const old = document.querySelector('.wz-pop');
+    if (old) { old.remove(); if (old.dataset.k === key) { return null; } }
+    const pop = el('div', { className: 'wz-pop sb-pop' });
+    pop.dataset.k = key;
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', label);
+    const away = (e) => { if (!pop.contains(e.target) && e.target !== button) { pop.shut(); } };
+    const onKey = (e) => { if (e.key === 'Escape') { pop.shut(); button.focus(); } };
+    pop.shut = () => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', onKey); };
+    pop.place = () => {
+      const at = button.getBoundingClientRect();
+      pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, at.right - pop.offsetWidth)) + 'px';
+      pop.style.top = (at.bottom + 6) + 'px';
+    };
+    document.body.append(pop);
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', onKey);
+    return pop;
+  }
+
+  async function sceneAction(body, done) {
+    const note = $('#sb-note');
+    try {
+      clearTimeout(saveTimer);
+      if (body.keep) { await save(); }                      // what is on screen is what gets kept
+      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!res.ok) { throw new Error(await res.text()); }
+      if (body.load) { B.all = []; B.undo = []; $('#sb-undo').disabled = true; B.moved = true; }      // the places on screen are dropped for the loaded ones
+      await load();
+      note.textContent = done;
+      note.classList.remove('bad');
+      return true;
+    } catch (err) {
+      note.textContent = err.message || 'The server did not answer.';
+      note.classList.add('bad');
+      return false;
+    }
+  }
+
+  function keepMenu(button) {
+    const pop = popUnder(button, 'keep', 'Save scene');
+    if (!pop) { return; }
+    const name = el('input', { type: 'text', maxLength: 40, value: B.current, placeholder: 'Name this scene' });
+    name.setAttribute('aria-label', 'Name of the scene');
+    const go = el('button', { type: 'button', className: 'primary', textContent: 'Save' });
+    const keep = async () => {
+      const text = name.value.trim().replace(/\s+/g, ' ');
+      if (!text) { name.focus(); return; }
+      if (B.kept.includes(text) && text !== B.current && !confirm(`Replace the saved scene "${text}" with this one?`)) { return; }
+      pop.shut();
+      await sceneAction({ keep: text }, `Saved as "${text}"`);
+    };
+    go.addEventListener('click', keep);
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') { keep(); } });
+    pop.append(el('div', { className: 'sb-pop-name' }, name, go));
+    pop.place();
+    name.focus(); name.select();
+  }
+
+  function loadMenu(button) {
+    const pop = popUnder(button, 'load', 'Load scene');
+    if (!pop) { return; }
+    if (!B.kept.length) { pop.append(el('p', { className: 'empty-note', textContent: 'No saved scenes yet.' })); }
+    for (const text of B.kept) {
+      const open = el('button', { type: 'button', className: 'sb-pop-open' + (text === B.current ? ' on' : ''), textContent: text });
+      open.addEventListener('click', async () => { pop.shut(); await sceneAction({ load: text }, `Loaded "${text}"`); });
+      const bin = el('button', { type: 'button', className: 'sb-pop-bin', title: 'Delete this saved scene', textContent: '\u00d7' });
+      bin.setAttribute('aria-label', 'Delete the saved scene ' + text);
+      bin.addEventListener('click', async () => {
+        if (!confirm(`Delete the saved scene "${text}"? The lights stay where they are now.`)) { return; }
+        pop.shut();
+        await sceneAction({ forget: text }, `Deleted "${text}"`);
+      });
+      pop.append(el('div', { className: 'sb-pop-row' }, open, bin));
+    }
+    pop.place();
   }
 
   function showList() {
@@ -893,6 +976,8 @@ export function createBuilder() {
     for (const b of document.querySelectorAll('#sb-modes button')) { b.addEventListener('click', () => setMode(b.dataset.mode)); }
     for (const b of document.querySelectorAll('#sb-views button')) { b.addEventListener('click', () => { lookFrom(b.dataset.view); redraw(); }); }
     $('#sb-undo').addEventListener('click', undo);
+    $('#sb-keep').addEventListener('click', (e) => keepMenu(e.currentTarget));
+    $('#sb-load').addEventListener('click', (e) => loadMenu(e.currentTarget));
     $('#sb-names').checked = namesOn();
     $('#sb-names').addEventListener('change', (e) => { try { localStorage.setItem('led-studio-builder-names', e.target.checked ? '1' : '0'); } catch (err) { /* private browsing */ } redraw(); });
     $('#sb-snap').addEventListener('change', (e) => { B.snap = e.target.checked; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); });
@@ -952,6 +1037,8 @@ export function createBuilder() {
     try {
       listed = await (await fetch('api/scenes')).json();
       saved = await (await fetch('api/builder')).json();
+      B.kept = Array.isArray(saved.saved) ? saved.saved : [];
+      B.current = saved.current || '';
     } catch (err) {
       empty.hidden = false;
       empty.textContent = 'The server did not answer. Try again in a moment.';

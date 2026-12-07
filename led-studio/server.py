@@ -243,8 +243,62 @@ def builder():
     # "out": scenes taken out of the built scene. They keep their place, but are not part of the picture or of an
     # effect made for the whole scene, until they are added back.
     left = saved.get("out") if isinstance(saved.get("out"), list) else []
+    kept = builder_kept(saved)
     return {"objects": objects, "grid": saved.get("grid") if saved.get("grid") in GRID_STEPS else 0.5,
-            "snap": saved.get("snap") is not False, "out": [s["id"] for s in SCENES if s["id"] in left]}
+            "snap": saved.get("snap") is not False, "out": [s["id"] for s in SCENES if s["id"] in left],
+            "saved": sorted(kept, key=str.lower), "current": saved.get("current") if saved.get("current") in kept else ""}
+
+
+# Saved scenes: the arrangement in the Scene Builder kept under a name, to bring back later (the lounge at
+# Christmas, the garden in summer). Each is a copy of the places and of which sets are out; loading one makes
+# it the arrangement in use. They live in the same file as the arrangement itself.
+MOST_KEPT = 40
+
+
+def builder_kept(saved):
+    kept = saved.get("saved")
+    return {k: v for k, v in kept.items() if isinstance(k, str) and isinstance(v, dict)} if isinstance(kept, dict) else {}
+
+
+def builder_name(value):
+    name = " ".join(value.split())[:40] if isinstance(value, str) else ""
+    return name or None
+
+
+def builder_action(body):
+    """Keep the arrangement under a name, load a kept one, or forget one. None if the request is none of these;
+    otherwise what is wrong with it, or "" when it was done."""
+    asked = [k for k in ("keep", "load", "forget") if k in body]
+    if not asked:
+        return None
+    name = builder_name(body[asked[0]])
+    if len(asked) != 1 or not name:
+        return "Give the scene a name."
+    with LOCK:
+        saved = read_dict(BUILDER)
+        kept, now = builder_kept(saved), builder()
+        if asked[0] == "keep":
+            if name not in kept and len(kept) >= MOST_KEPT:
+                return "That is as many scenes as can be kept. Delete one first."
+            kept[name] = {"objects": now["objects"], "out": now["out"]}
+            saved["current"] = name
+        elif name not in kept:
+            return "There is no saved scene of that name."
+        elif asked[0] == "forget":
+            del kept[name]
+        else:
+            # Sets of lights added since it was kept stay where they are; ones since removed are simply not there.
+            places = kept[name].get("objects") if isinstance(kept[name].get("objects"), dict) else {}
+            objects = dict(now["objects"])
+            for sid, value in places.items():
+                place = tidy_place(value)
+                if place and scene_named(sid):
+                    objects[sid] = place
+            out = kept[name].get("out") if isinstance(kept[name].get("out"), list) else []
+            saved["objects"], saved["out"], saved["current"] = objects, sorted(s for s in out if scene_named(s)), name
+        saved["saved"] = kept
+        write_json(BUILDER, saved)
+    return ""
 
 
 def scene_mark():
@@ -266,6 +320,9 @@ def scene_mark():
 def save_builder(body):
     """Keeps what the Scene Builder sent: the places of the scenes it names (the others stay as they were, so two
     open pages do not undo each other's work). Says what is wrong with it, or nothing if it was kept."""
+    done = builder_action(body)
+    if done is not None:
+        return done or None
     places = body.get("objects")
     if not isinstance(places, dict) or body.get("grid") not in GRID_STEPS or not isinstance(body.get("snap"), bool):
         return "Bad request."
@@ -282,7 +339,9 @@ def save_builder(body):
             objects[sid] = place
         for sid, gone in leaving.items():
             (out.add if gone else out.discard)(sid)
-        write_json(BUILDER, {"objects": objects, "grid": body["grid"], "snap": body["snap"], "out": sorted(out)})
+        saved = read_dict(BUILDER)
+        saved.update({"objects": objects, "grid": body["grid"], "snap": body["snap"], "out": sorted(out)})
+        write_json(BUILDER, saved)
     return None
 
 
