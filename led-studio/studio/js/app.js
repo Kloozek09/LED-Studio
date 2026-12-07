@@ -1122,10 +1122,16 @@ function toolSettings() {
   ];
 }
 
-// "Fix stray lights": the app's 3D mapping sometimes puts a light far out in space, nowhere near the tree. The
-// lights on a string are 8 cm apart, so a light cannot really be further than that from the next one. This looks
-// along each strand for a light (or a few in a row) that jumps way out and comes back, and puts it back in line
-// between the good lights either side. Lights that are not way out are never moved.
+// "Fix stray lights": the app's 3D mapping sometimes puts a light far out in space, nowhere near the others. The
+// lights on a string are 8 cm apart, so a light k places along from a good one cannot be more than k times that
+// away from it. Each strand is cut wherever two neighbours are impossibly far apart; the long pieces are taken
+// as good, and every light between them is checked against the good lights either side. One that is further off
+// than the string could reach is a stray, however many strays sit next to it, and is put back in line between
+// the good lights either side. Lights that pass are never moved.
+// Two things make this hold up on a rough map. The size of one step is taken from stretches of five lights as well
+// as from single steps, because on a map where every light is a little off, single steps look far longer than
+// they are. And each light is also compared with the point half way between the lights either side of it, which
+// catches one that is out of line even where the strand around it was never cut.
 const LED_SPACING_CM = 8, STRAY_MAX_RUN = 6;
 
 function findStrays(L, coords, cm) {
@@ -1135,37 +1141,74 @@ function findStrays(L, coords, cm) {
     if (n < 12) { continue; }
     const d = [];
     for (let k = 0; k < n - 1; k++) { d.push(dist(a + k, a + k + 1)); }
-    const u = d.slice().sort((x, y) => x - y)[d.length >> 1];      // the usual step between lights: stands for 8 cm
+    const middle = (list) => list.slice().sort((x, y) => x - y)[list.length >> 1];
+    const five = [];
+    for (let k = 0; k + 5 < n; k++) { five.push(dist(a + k, a + k + 5) / 5); }
+    const u = Math.min(middle(d), 1.5 * middle(five));             // the usual step between lights: stands for 8 cm
     if (!(u > 0)) { continue; }
     const T = cm / LED_SPACING_CM * u;
-    // Cut the strand wherever two neighbours are impossibly far apart; a short piece cut out of a long strand is stray.
     const runs = [];
     let start = 0;
     for (let k = 0; k < n - 1; k++) { if (d[k] > u + T) { runs.push([start, k]); start = k + 1; } }
     runs.push([start, n - 1]);
-    if (runs.length === 1) { continue; }
-    runs.forEach(([s, e], ri) => {
-      const len = e - s + 1, prev = runs[ri - 1], next = runs[ri + 1];
-      const longer = (r) => !r || r[1] - r[0] + 1 > len;
-      if (len > STRAY_MAX_RUN || !longer(prev) || !longer(next)) { return; }      // not clear which side is the wrong one
-      const A = prev ? a + prev[1] : -1, B = next ? a + next[0] : -1;
-      // only safe to fix when the good lights either side agree with each other
-      const fixable = !(prev && next) || dist(A, B) <= (B - A) * u + T;
+    // How far each light is from where the lights either side put it: the nearest of the half-way points between
+    // the pair one, two and three places away. At the tips, how much further it is than the string could reach.
+    const off = new Float64Array(n), bad = new Uint8Array(n);
+    for (let k = 0; k < n; k++) {
+      let least = Infinity;
+      for (let s = 1; s <= 3; s++) {
+        const i = a + k - s, j = a + k + s, me = a + k;
+        if (k - s >= 0 && k + s < n) {
+          least = Math.min(least, Math.hypot((coords[3 * i] + coords[3 * j]) / 2 - coords[3 * me], (coords[3 * i + 1] + coords[3 * j + 1]) / 2 - coords[3 * me + 1], (coords[3 * i + 2] + coords[3 * j + 2]) / 2 - coords[3 * me + 2]));
+        } else if (k - s >= 0 || k + s < n) {
+          least = Math.min(least, Math.max(0, dist(me, k - s >= 0 ? i : j) - s * u));
+        }
+      }
+      off[k] = least;
+      bad[k] = least > T ? 1 : 0;
+    }
+    if (runs.length === 1 && !bad.some((x) => x)) { continue; }
+    // The good lights to begin with: every long piece (or, on a strand in many small pieces, the longest one).
+    const most = Math.max(...runs.map((r) => r[1] - r[0] + 1));
+    const good = new Uint8Array(n);
+    for (const [s, e] of runs) { if (e - s + 1 > STRAY_MAX_RUN || e - s + 1 === most) { for (let k = s; k <= e; k++) { good[k] = bad[k] ? 0 : 1; } } }
+    const reach = (i, j) => dist(a + i, a + j) <= Math.abs(i - j) * u + T;      // could the string get from one to the other?
+    const nextGood = (k) => { for (let j = k + 1; j < n; j++) { if (good[j]) { return j; } } return -1; };
+    // Outwards from the good lights: a light the string could reach from the good ones either side is good too.
+    let before = -1;
+    for (let k = 0; k < n; k++) {
+      if (good[k]) { before = k; continue; }
+      const after = nextGood(k);
+      if (!bad[k] && (before < 0 || reach(k, before)) && (after < 0 || reach(k, after))) { good[k] = 1; before = k; }
+    }
+    for (let k = 0; k < n; k++) {
+      if (good[k]) { continue; }
+      let s = k, e = k;
+      while (e + 1 < n && !good[e + 1]) { e++; }
+      const p = s - 1, q = e + 1 < n ? e + 1 : -1;                  // the good lights either side, if any
+      const A = p >= 0 ? a + p : -1, B = q >= 0 ? a + q : -1;
       for (let i = a + s; i <= a + e; i++) {
-        const out = Math.min(A >= 0 ? dist(i, A) : Infinity, B >= 0 ? dist(i, B) : Infinity) / u * LED_SPACING_CM;
+        const reachOut = Math.max(A >= 0 ? dist(i, A) - (i - A) * u : -Infinity, B >= 0 ? dist(i, B) - (B - i) * u : -Infinity);
+        const out = Math.max(off[i - a], isFinite(reachOut) ? reachOut : 0) / u * LED_SPACING_CM;
         let to = null;
-        if (fixable && A >= 0 && B >= 0) {
+        if (A >= 0 && B >= 0) {
           const w = (i - A) / (B - A);
-          to = [0, 1, 2].map((k) => coords[3 * A + k] + (coords[3 * B + k] - coords[3 * A + k]) * w);
-        } else if (fixable) {
+          to = [0, 1, 2].map((c) => coords[3 * A + c] + (coords[3 * B + c] - coords[3 * A + c]) * w);
+        } else if (A >= 0 || B >= 0) {
           // at the tip of a strand: carry on the way the good lights were heading
-          const anchor = A >= 0 ? A : B, good = A >= 0 ? prev : next;
-          const steps = Math.max(1, Math.min(3, good[1] - good[0])), back = anchor + (A >= 0 ? -steps : steps), far = Math.abs(i - anchor);
-          to = [0, 1, 2].map((k) => coords[3 * anchor + k] + (coords[3 * anchor + k] - coords[3 * back + k]) / steps * far);
+          const anchor = A >= 0 ? A : B, dir = A >= 0 ? -1 : 1;
+          let steps = 0;
+          while (steps < 3 && anchor + dir * (steps + 1) >= a && anchor + dir * (steps + 1) < a + n && good[anchor + dir * (steps + 1) - a]) { steps++; }
+          const far = Math.abs(i - anchor);
+          if (steps) {
+            const back = anchor + dir * steps;
+            to = [0, 1, 2].map((c) => coords[3 * anchor + c] + (coords[3 * anchor + c] - coords[3 * back + c]) / steps * far);
+          }
         }
         found.push({ led: i, out, to, between: [A, B] });
       }
-    });
+      k = e;
+    }
   }
   return found;
 }
