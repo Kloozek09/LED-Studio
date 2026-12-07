@@ -656,3 +656,5 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .ed-block .ed-far { padding: 0 12px 10px 34px; font-size: 12.5px; color: var(--muted); }
 .ed-strays { max-height: 132px; margin: 0 8px 10px; padding: 2px 10px 9px; overflow-y: auto; background: var(--pit); border: 1px solid var(--line); border-radius: 10px; font-size: 12.5px; }
 .ed-strays[hidden] { display: none; }
+#work-back[hidden] { display: none; }
+#work-back[hidden] + .work-title { padding-left: 4px; border-left: 0; }
