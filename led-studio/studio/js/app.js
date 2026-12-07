@@ -90,6 +90,67 @@ let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
 const ui = { page: 'effects' };
 const builder = createBuilder();
 
+// The name in the bar at the top: the set of lights being worked on, or on the Scene Builder page (which is about
+// all of them at once) the scene that is loaded there.
+function showPillName() {
+  const here = scenes.list.find((s) => s.id === scenes.current);
+  const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : here ? here.name : '';
+  if (name) { $('#lights-count').textContent = name; }
+}
+
+// The bar's list, in two parts: "Devices", every set of lights, to choose the one to work on; and "Scenes", the
+// scenes kept in the Scene Builder, to open one there and see the whole of it.
+async function pillMenu(button) {
+  const old = document.querySelector('.wz-pop');
+  if (old) { old.remove(); if (old.dataset.k === 'pill') { return; } }
+  const pop = el('div', { className: 'wz-pop pill-pop' });
+  pop.dataset.k = 'pill';
+  pop.setAttribute('role', 'dialog');
+  pop.setAttribute('aria-label', 'Devices and scenes');
+  const away = (e) => { if (!pop.contains(e.target) && !button.contains(e.target)) { shut(); } };
+  const onKey = (e) => { if (e.key === 'Escape') { shut(); } };
+  const shut = () => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', onKey); };
+  const list = el('div', { className: 'pill-list' });
+  const tabs = el('div', { className: 'pill-tabs' });
+  let built = null;
+  const row = (text, on, note, go) => {
+    const b = el('button', { type: 'button', className: 'sb-pop-open' + (on ? ' on' : '') }, el('span', { textContent: text }), note ? el('small', { textContent: note }) : '');
+    b.addEventListener('click', () => { shut(); go(); });
+    list.append(b);
+  };
+  const fill = async (which) => {
+    for (const b of tabs.children) { b.classList.toggle('on', b.dataset.tab === which); b.setAttribute('aria-selected', String(b.dataset.tab === which)); }
+    list.textContent = '';
+    if (which === 'devices') {
+      for (const s of scenes.list) { row(s.name, s.id === scenes.current, awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } }); }
+      return;
+    }
+    if (!built) { try { built = await (await fetch('api/builder')).json(); } catch (err) { built = { saved: [] }; } }
+    const open = async (name) => {
+      if (ui.page !== 'builder') { showPage('builder'); }
+      if (name) { await builder.openScene(name); }
+    };
+    row('Current scene', !built.current, '', () => open(''));
+    for (const name of built.saved || []) { row(name, built.current === name, '', () => open(name)); }
+  };
+  for (const [id, text] of [['devices', 'Devices'], ['scenes', 'Scenes']]) {
+    const b = el('button', { type: 'button', className: 'pill-tab', textContent: text });
+    b.dataset.tab = id;
+    b.setAttribute('role', 'tab');
+    b.addEventListener('click', () => fill(id));
+    tabs.append(b);
+  }
+  pop.append(tabs, list);
+  document.body.append(pop);
+  await fill(ui.page === 'builder' ? 'scenes' : 'devices');
+  const at = button.getBoundingClientRect();
+  pop.style.minWidth = Math.max(240, at.width) + 'px';
+  pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, at.left + at.width / 2 - pop.offsetWidth / 2)) + 'px';
+  pop.style.top = (at.bottom + 6) + 'px';
+  document.addEventListener('pointerdown', away, true);
+  document.addEventListener('keydown', onKey);
+}
+
 // Choosing another scene to work on loads the page again, for that scene's lights and map. Where the person
 // was is kept for the moment in between, so they come back to the same screen: the page, the effect or tool that
 // was open, or the effect being built in the Effect Wizard (as it stood, saved or not).
@@ -128,6 +189,7 @@ const NO_SCENE_BAR = ['tools', 'sync', 'mobile', 'protect', 'advanced'];
 function placeSceneBar() {
   const bar = $('#scene-bar');
   const head = [...document.querySelectorAll('#wz-bar, #work-bar, #content .page-head')].find((h) => h.offsetParent !== null || h.contains(bar) && h.getClientRects().length);
+  showPillName();
   const off = !head || NO_SCENE_BAR.includes(ui.page);
   if (bar.hidden !== off) { bar.hidden = off; }             // only when it changes: setting it is itself watched
   if (!head || bar.hidden) { return; }
@@ -438,7 +500,7 @@ async function changeScenes(path, body, done, headers, noteAt) {
 async function loadScenes() {
   await fetchScenes();
   const here = scenes.list.find((s) => s.id === scenes.current);
-  if (here && state.layout) { $('#lights-count').textContent = here.name; }
+  if (here && state.layout) { showPillName(); }
   drawSync();
   drawDevices();
 }
@@ -2276,6 +2338,8 @@ async function init() {
   fetchScenes();
   loadPorts();
   $('#scene-pick').addEventListener('change', () => switchScene($('#scene-pick').value));
+  document.querySelector('.scene-pill').addEventListener('click', (e) => pillMenu(e.currentTarget));
+  document.addEventListener('led-scene', showPillName);
   const mapped = await fetch('data/layout.json');
   if (!mapped.ok || (setup && !setup.configured)) {
     $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';

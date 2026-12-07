@@ -1494,6 +1494,7 @@ export function createBuilder() {
     empty.hidden = objects.length > 0;
     empty.textContent = objects.length ? '' : 'No lights have been set up yet. Run the Setup Wizard, then come back here to place them.';
     refresh(); drawFloor(); showList(); showFields(); setMode(B.mode);
+    document.dispatchEvent(new CustomEvent('led-scene', { detail: B.current }));        // the page's top bar names the scene
     if (!B.loaded) { lookFrom('reset'); }
     B.loaded = true;
     redraw();
@@ -1535,5 +1536,6 @@ export function createBuilder() {
   // True once after something has been moved: effects drawn for the whole scene then need drawing again.
   const takeMoved = () => { const was = !!B.moved; B.moved = false; return was; };
 
-  return { shown, hidden, takeMoved };
+  // openScene: a saved scene chosen from the top of the page (the builder is on screen by then).
+  return { shown, hidden, takeMoved, sceneName: () => B.current, openScene: (name) => sceneAction({ load: name }, `Loaded "${name}"`) };
 }
