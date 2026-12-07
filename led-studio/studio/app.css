@@ -605,8 +605,16 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-pop .empty-note { margin: 4px 6px; }
 
 /* ---------- the scene being worked on: a pill in the middle of the top of every page ---------- */
-#scene-bar { flex: none; display: flex; justify-content: center; padding: 7px 24px; background: var(--side); border-bottom: 1px solid var(--line); }
+#scene-bar { flex: 0 1 400px; min-width: 190px; margin: 0 auto; display: flex; justify-content: center; }
 #scene-bar[hidden] { display: none; }
+.page-head > #scene-bar { align-self: flex-start; margin-top: -2px; }
+/* On a wide window it sits in the very middle of a page's title line, whatever stands either side of it. */
+@media (min-width: 1200px) {
+  .page-head { position: relative; }
+  .page-head > #scene-bar { position: absolute; left: 50%; top: 28px; width: 400px; margin: 0; transform: translateX(-50%); }
+}
+#wz-bar > #scene-bar { flex: 0 1 220px; min-width: 130px; margin: 0; }
+#wz-bar > #scene-bar #tree-summary { display: none; }
 .scene-pill { position: relative; align-items: center; gap: 10px; width: min(440px, 100%); min-height: 36px; padding: 5px 14px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line-strong); }
 .scene-pill:hover:has(#scene-pick:not([hidden])) { border-color: var(--muted); }
 .scene-pill:has(#scene-pick:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -619,4 +627,4 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .scene-pill:not(:has(#scene-pick:not([hidden]))) .scene-chev { visibility: hidden; }
 .side-msg { display: flex; flex-direction: column; gap: 6px; }
 .side-msg #lights-away { margin-top: 0; padding: 0 4px; }
-@media (max-width: 900px) { #scene-bar { padding: 6px 12px; } }
+

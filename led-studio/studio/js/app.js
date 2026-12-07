@@ -89,10 +89,28 @@ let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
 const ui = { page: 'effects' };
 const builder = createBuilder();
 
+// The scene being worked on sits on the title line of whichever page is showing, between the title and that
+// page's own buttons, so it takes no room of its own. The settings pages are about the whole server and do
+// without it. It is moved whenever a page or a part of one is shown or hidden.
+const NO_SCENE_BAR = ['sync', 'mobile', 'protect', 'advanced'];
+function placeSceneBar() {
+  const bar = $('#scene-bar');
+  const head = [...document.querySelectorAll('#wz-bar, #work-bar, #content .page-head')].find((h) => h.offsetParent !== null || h.contains(bar) && h.getClientRects().length);
+  const off = !head || NO_SCENE_BAR.includes(ui.page);
+  if (bar.hidden !== off) { bar.hidden = off; }             // only when it changes: setting it is itself watched
+  if (!head || bar.hidden) { return; }
+  const before = head.querySelector(':scope > .work-actions, :scope > .page-actions') || (head.children.length > 1 ? head.lastElementChild : null);
+  if (bar.parentElement !== head || bar.nextElementSibling !== before) { head.insertBefore(bar, before === bar ? null : before); }
+}
+let sceneBarSoon = 0;
+function watchSceneBar() {
+  new MutationObserver(() => { clearTimeout(sceneBarSoon); sceneBarSoon = setTimeout(placeSceneBar, 0); })
+    .observe($('#content'), { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+  placeSceneBar();
+}
+
 function showPage(page) {
   ui.page = page;
-  // The scene being worked on heads the pages that are about one scene; the settings pages are about the whole server.
-  $('#scene-bar').hidden = ['sync', 'mobile', 'protect', 'advanced'].includes(page);
   $('#page-effects').hidden = page !== 'effects';
   $('#page-wizard').hidden = page !== 'wizard';
   $('#page-tools').hidden = page !== 'tools';
@@ -2217,6 +2235,7 @@ async function init() {
   setTimeout(() => publishAll(redraw), 2500);
   bindUi();
   applyShape();
+  watchSceneBar();
   showPage('effects');
   // The 3D map editor asked for this scene: carry on in it.
   let reopen = '';
