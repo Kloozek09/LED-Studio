@@ -778,23 +778,26 @@ export function createWizard(host) {
   // "Load scene": the scenes kept in the Scene Builder, and the arrangement as it stands now. Choosing one builds
   // the effect on every set of lights at once, standing where that scene has them. A kept scene is loaded just as
   // the Scene Builder loads it, so it becomes the arrangement in use there too.
+  async function loadScene(name) {
+    if (name) {
+      try {
+        const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
+        if (!res.ok) { throw new Error(await res.text()); }
+      } catch (err) { setStatus('That scene could not be loaded: ' + (err.message || 'the server did not answer.'), 'error'); return; }
+    }
+    if (!wz.comp) { beginRoom(); return; }                // from the wizard's first page: a new effect on that scene
+    const was = !!wz.comp.room;
+    wz.comp.room = true;
+    wz.room = null;
+    fillBar(); drawTimeline(); drawInspector(); changed(!was); render();
+  }
+
   async function sceneMenu(button) {
     const pop = barMenu(button, 'scene', 'Load scene');
     if (!pop) { return; }
     let built = null;
     try { built = await (await fetch('api/builder')).json(); } catch (err) { built = null; }
-    const use = async (name) => {
-      if (name) {
-        try {
-          const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
-          if (!res.ok) { throw new Error(await res.text()); }
-        } catch (err) { setStatus('That scene could not be loaded: ' + (err.message || 'the server did not answer.'), 'error'); return; }
-      }
-      const was = !!wz.comp.room;
-      wz.comp.room = true;
-      wz.room = null;
-      fillBar(); drawTimeline(); drawInspector(); changed(!was); render();
-    };
+    const use = loadScene;
     const kept = built && Array.isArray(built.saved) ? built.saved : [];
     pop.row('Current scene', !!wz.comp.room && !(built && built.current), () => use(''));
     for (const name of kept) { pop.row(name, !!wz.comp.room && built.current === name, () => use(name)); }
@@ -849,6 +852,8 @@ export function createWizard(host) {
 
   // ---------- starting ----------
 
+
+  const beginRoom = () => begin({ name: '', shape: 'cone', seconds: 12, base: '#000000', layers: [], room: true }, null, [], 'mine');
 
   function begin(comp, entry, cats, show) {
     wz.comp = clone(comp);
@@ -1085,7 +1090,7 @@ export function createWizard(host) {
     wz.bound = true;
     $('#wz-shape').addEventListener('click', (e) => shapeMenu(e.currentTarget));
     $('#wz-scene').addEventListener('click', (e) => sceneMenu(e.currentTarget));
-    $('#wz-room').addEventListener('click', () => begin({ name: '', shape: 'cone', seconds: 12, base: '#000000', layers: [], room: true }, null, [], 'mine'));
+    $('#wz-room').addEventListener('click', beginRoom);
     $('#wz-name').addEventListener('input', () => { wz.comp.name = $('#wz-name').value.trim(); changed(); });
     $('#wz-seconds').addEventListener('change', () => {
       const v = Math.max(2, Math.min(120, Math.round(Number($('#wz-seconds').value) || 12)));
@@ -1177,6 +1182,7 @@ export function createWizard(host) {
     save: async () => { await save(); return !dirty(); },         // for a question elsewhere about leaving this effect unsaved
     // Changing the scene to work on loads the page again. hold() is the effect being edited, to be handed back
     // to resume() afterwards so the work carries on where it was.
+    loadScene,
     hold: () => (wz.comp ? { comp: wz.comp, entry: wz.entry ? wz.entry.name : '', cats: wz.cats, dirty: dirty() } : null),
     resume(held) {
       bind();

@@ -130,6 +130,7 @@ async function pillMenu(button) {
     }
     if (!built) { try { built = await (await fetch('api/builder')).json(); } catch (err) { built = { saved: [] }; } }
     const open = async (name) => {
+      if (ui.page === 'wizard') { await wizard.loadScene(name); return; }      // the effect being made is built on that scene
       if (ui.page !== 'builder') { showPage('builder'); }
       if (name) { await builder.openScene(name); }
     };
