@@ -892,8 +892,29 @@ export function createBuilder(host) {
     const pw = worldOf(o, pivot), tip = localOf(o, [pw[0] + dirW[0], pw[1] + dirW[1], pw[2] + dirW[2]]);
     const dir = [tip[0] - pivot[0], tip[1] - pivot[1], tip[2] - pivot[2]], dl = Math.hypot(dir[0], dir[1], dir[2]);
     if (!(dl > 1e-9) || !(len > 1e-9)) { return path; }
-    const by = [0, 1, 2].map((a) => pivot[a] + dir[a] / dl * len - next[a]);
-    return path.map((q, k) => (k > j ? q.map((v, a) => v + by[a]) : q.slice()));
+    const was = [0, 1, 2].map((a) => (next[a] - pivot[a]) / len), now = dir.map((v) => v / dl);
+    return path.map((q, k) => (k > j ? swing(q, pivot, was, now) : q.slice()));
+  }
+  // A point of the string swung about a joint, as the whole rest of a wire swings when it is bent at one place:
+  // by the turn that takes the direction `was` to the direction `now`. Corners further along keep their shape.
+  function swing(q, pivot, was, now) {
+    const d = [q[0] - pivot[0], q[1] - pivot[1], q[2] - pivot[2]];
+    let ax = [was[1] * now[2] - was[2] * now[1], was[2] * now[0] - was[0] * now[2], was[0] * now[1] - was[1] * now[0]];
+    const sin = Math.hypot(ax[0], ax[1], ax[2]), cos = was[0] * now[0] + was[1] * now[1] + was[2] * now[2];
+    if (sin < 1e-9) {
+      if (cos > 0) { return q.slice(); }                  // the same way already
+      // straight back on itself: half a turn about any line square to it
+      const other = Math.abs(was[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
+      ax = [was[1] * other[2] - was[2] * other[1], was[2] * other[0] - was[0] * other[2], was[0] * other[1] - was[1] * other[0]];
+      const l = Math.hypot(ax[0], ax[1], ax[2]);
+      ax = ax.map((v) => v / l);
+      const along = ax[0] * d[0] + ax[1] * d[1] + ax[2] * d[2];
+      return [0, 1, 2].map((a) => pivot[a] + 2 * ax[a] * along - d[a]);
+    }
+    ax = ax.map((v) => v / sin);
+    const along = ax[0] * d[0] + ax[1] * d[1] + ax[2] * d[2];
+    const cross = [ax[1] * d[2] - ax[2] * d[1], ax[2] * d[0] - ax[0] * d[2], ax[0] * d[1] - ax[1] * d[0]];
+    return [0, 1, 2].map((a) => pivot[a] + d[a] * cos + cross[a] * sin + ax[a] * along * (1 - cos));
   }
 
   // What is under the mouse in Bend. A light that is right under it comes first, then an arrow, then whatever of
@@ -1310,8 +1331,10 @@ export function createBuilder(host) {
             const tip = localOf(o, [0, 1, 2].map((a) => pw[a] + v.x[a] * ax + v.y[a] * ay)), dir = [tip[0] - pivot[0], tip[1] - pivot[1], tip[2] - pivot[2]];
             const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1, to = [0, 1, 2].map((a) => pivot[a] + dir[a] / dl * len);
             if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
-            const by = [0, 1, 2].map((a) => to[a] - d.path[d.i][a]);
-            for (let k = first ? 0 : d.i; k < (first ? 1 : d.path.length); k++) { d.path[k] = d.path[k].map((val, a) => val + by[a]); }
+            // Everything from the handle on swings with it about the joint, keeping its own corners.
+            const from = d.path[d.i], fl = Math.hypot(from[0] - pivot[0], from[1] - pivot[1], from[2] - pivot[2]) || 1;
+            const was = [0, 1, 2].map((a) => (from[a] - pivot[a]) / fl), now = [0, 1, 2].map((a) => (to[a] - pivot[a]) / len);
+            for (let k = first ? 0 : d.i; k < (first ? 1 : d.path.length); k++) { d.path[k] = swing(d.path[k], pivot, was, now); }
             setBend(o, onlyBends(d.path));
             changed();
           }
