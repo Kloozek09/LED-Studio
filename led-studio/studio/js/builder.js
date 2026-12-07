@@ -8,6 +8,9 @@ import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
 
 const $ = (s) => document.querySelector(s);
+const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4l16 16M10 5.7a9.4 9.4 0 0 1 2-.2c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-2.9 3.6M6.4 7.5A16.5 16.5 0 0 0 2.5 12s3.5 6.5 9.5 6.5a9 9 0 0 0 3.4-.7"/></svg>';
+
 function el(tag, props, ...kids) {
   const node = document.createElement(tag);
   Object.assign(node, props || {});
@@ -736,9 +739,13 @@ export function createBuilder() {
       if (o.away) { b.append(el('span', { className: 'dev-away', textContent: 'Not connected' })); }
       b.setAttribute('aria-pressed', o.id === B.selected);
       b.addEventListener('click', () => { const pick = o.id !== B.selected; select(pick ? o.id : null); if (pick) { focusOn(o); } });
-      const swap = el('button', { type: 'button', className: 'sb-swap', textContent: o.out ? 'Add to scene' : 'Remove from scene' });
+      // The end of the card: green with an eye while the set is in the scene, grey with the eye struck out when not.
+      const swap = el('button', { type: 'button', className: 'sb-swap' + (o.out ? '' : ' in'), title: o.out ? 'Add to scene' : 'Remove from scene' });
+      swap.innerHTML = o.out ? EYE_OFF : EYE;
+      swap.setAttribute('aria-label', (o.out ? 'Add to scene: ' : 'Remove from scene: ') + o.name);
+      swap.setAttribute('aria-pressed', String(!o.out));
       swap.addEventListener('click', () => setOut(o, !o.out));
-      list.append(el('div', { className: 'sb-row' }, b, swap));
+      list.append(el('div', { className: 'sb-row' + (o.id === B.selected ? ' on' : '') + (o.out ? ' out' : '') }, b, swap));
     }
   }
 
