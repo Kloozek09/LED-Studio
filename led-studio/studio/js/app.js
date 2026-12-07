@@ -91,6 +91,8 @@ const builder = createBuilder();
 
 function showPage(page) {
   ui.page = page;
+  // The scene being worked on heads the pages that are about one scene; the settings pages are about the whole server.
+  $('#scene-bar').hidden = ['sync', 'mobile', 'protect', 'advanced'].includes(page);
   $('#page-effects').hidden = page !== 'effects';
   $('#page-wizard').hidden = page !== 'wizard';
   $('#page-tools').hidden = page !== 'tools';

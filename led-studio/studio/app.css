@@ -605,17 +605,18 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-pop .empty-note { margin: 4px 6px; }
 
 /* ---------- the scene being worked on: a pill in the middle of the top of every page ---------- */
-#scene-bar { flex: none; display: flex; justify-content: center; padding: 12px 24px 4px; }
-.scene-pill { position: relative; align-items: center; gap: 12px; width: min(620px, 100%); min-height: 52px; padding: 8px 20px; border-radius: 26px; background: var(--panel); border: 1px solid var(--line-strong); box-shadow: 0 6px 22px rgba(0, 0, 0, .28); }
+#scene-bar { flex: none; display: flex; justify-content: center; padding: 7px 24px; background: var(--side); border-bottom: 1px solid var(--line); }
+#scene-bar[hidden] { display: none; }
+.scene-pill { position: relative; align-items: center; gap: 10px; width: min(440px, 100%); min-height: 36px; padding: 5px 14px; border-radius: 18px; background: var(--panel); border: 1px solid var(--line-strong); }
 .scene-pill:hover:has(#scene-pick:not([hidden])) { border-color: var(--muted); }
 .scene-pill:has(#scene-pick:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
-.scene-pill .dot { width: 10px; height: 10px; margin-top: 0; }
-.scene-pill .scene-now { display: flex; flex-direction: column; align-items: center; min-width: 0; flex: 1; text-align: center; }
-.scene-pill strong { max-width: 100%; font-size: 17px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scene-pill .dot { width: 8px; height: 8px; margin-top: 0; }
+.scene-pill .scene-now { display: flex; align-items: baseline; justify-content: center; gap: 9px; min-width: 0; flex: 1; }
+.scene-pill strong { min-width: 0; font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scene-pill #tree-summary { margin-top: 0; font-size: 12px; white-space: nowrap; }
 .scene-pill #scene-pick { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
-.scene-chev { width: 18px; height: 18px; flex: none; color: var(--muted); }
+.scene-chev { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .scene-pill:not(:has(#scene-pick:not([hidden]))) .scene-chev { visibility: hidden; }
 .side-msg { display: flex; flex-direction: column; gap: 6px; }
 .side-msg #lights-away { margin-top: 0; padding: 0 4px; }
-@media (max-width: 900px) { #scene-bar { padding: 8px 12px 2px; } }
+@media (max-width: 900px) { #scene-bar { padding: 6px 12px; } }
