@@ -541,6 +541,8 @@ static class Core
         if (o.Clean && Directory.Exists(dir))
         {
             say("Taking away the old program files...", 10);
+            string deleted = Path.Combine(dir, "studio", "my-effects", ".deleted");
+            try { if (File.Exists(deleted)) { Unlock(deleted); File.Delete(deleted); Log(dir, "Clean install: the list of deleted stock effects was cleared, so they are put back."); } } catch { }
             Log(dir, "Clean install: " + RemoveOwnFiles(dir) + " of the program's own files and folders were removed; everything the owner made was left as it is.");
         }
         say("Copying the program...", 15);
@@ -820,13 +822,13 @@ class Wizard : Form
                 string have = was != null ? "LED Studio " + was + " is on this PC." : "LED Studio is already on this PC.";
                 Words(have + " This is version " + Core.Version + (newer > 0 ? ", which is newer." : newer < 0 ? ", which is OLDER than the one you have." : ", the same one.")
                     + "\n\nEither way, everything you have made is kept: your lights' setup, your effects, scenes, timers and PINs.", 4, 76);
-                update = new RadioButton(); update.Text = Verb() + ": " + (newer > 0 ? "bring it up to date" : newer < 0 ? "go back to this older version" : "put this version's files in again");
+                update = new RadioButton(); update.Text = Verb();
                 Place(update, 2, 92, 548, 24); update.Checked = !options.Clean;
-                Label first = Words("The usual choice. The program's files are replaced; nothing else changes.", 116, 20);
+                Label first = Words("Deleted stock presets are not reinstalled.", 116, 20);
                 first.Left = (int)(22 * scale); first.ForeColor = Color.FromArgb(90, 96, 104);
                 clean = new RadioButton(); clean.Text = "Clean install";
                 Place(clean, 2, 148, 548, 24); clean.Checked = options.Clean;
-                Label second = Words("For when something is not working. The program's own files are taken away first, so that nothing from an earlier version is left behind, and fresh ones are put in. What you have made is still kept.", 172, 54);
+                Label second = Words("Removes the install entirely before reinstalling, deleted stock presets will be reinstalled.", 172, 40);
                 second.Left = (int)(22 * scale); second.Width = (int)(528 * scale); second.ForeColor = Color.FromArgb(90, 96, 104);
                 body.Controls.Add(update); body.Controls.Add(clean);
             }
@@ -888,10 +890,11 @@ class Wizard : Form
             int[] ports = Core.Ports(options.Dir);
             title.Text = existing != null && Core.CompareVersions(Core.Version, was) >= 0 ? "LED Studio " + Core.Version + " is installed" + (options.Clean ? ", afresh" : "") : "LED Studio is installed";
             subtitle.Text = "You will find it in the Start menu.";
-            Words("On this PC, LED Studio is at:", 4, 20);
-            Address("http://localhost:" + ports[1] + "/studio/", 26);
+            string home = Core.HomeAddress();
+            Words("LED Studio is at:", 4, 20);
+            Address("http://" + (home.Contains(" ") ? "localhost" : home) + ":" + ports[1] + "/studio/", 26);
             Words("On a phone on your Wi-Fi, the Remote is at:", 64, 20);
-            Address("http://" + Core.HomeAddress() + ":" + ports[0] + "/", 86);
+            Address("http://" + home + ":" + ports[0] + "/", 86);
             Words(note.Length > 0 ? note : "The first time, LED Studio walks you through finding your lights.", 130, 56).ForeColor = note.Length > 0 ? Color.FromArgb(160, 90, 0) : Color.FromArgb(90, 96, 104);
             openNow = Tick("Open LED Studio now", 200, options.Launch);
         }
