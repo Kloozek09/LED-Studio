@@ -931,8 +931,8 @@ const TOOLS = [
   { id: 'tool:strays', name: '3D map editor', kind: 'tool',
     about: 'See your lights\' map in 3D and put it right: flatten lights that are on a wall or a window, bring stray lights back into line, or drag any light to where it really is. The original map is kept, so it can always be brought back.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="7" cy="16" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="17" cy="8" r="1.5"/><circle cx="18.5" cy="18" r="1.5"/><path d="M17.4 16.9 13.2 13"/></svg>' },
-  { id: 'tool:map', name: 'Read 3D map from the lights', kind: 'tool',
-    about: 'Fetches the 3D map again from the lights. Use it after you re-map them in the lights\' own app.',
+  { id: 'tool:map', name: 'Update 3D Map', kind: 'tool',
+    about: 'Fetches the 3D map again if you have updated it since the initial mapping.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19h14"/></svg>' },
   { id: 'tool:transitions', name: 'Transitions', kind: 'tool' }
 ];
@@ -1220,6 +1220,22 @@ function runStrays() {
   $('#tool-title').textContent = 'Put the map right';
   const box = $('#tool-legend');
   box.textContent = '';
+  // Which map to work on: every scene has its own. Choosing another opens LED Studio on that scene, back in here.
+  const maps = scenes.list.filter((s) => s.setup);
+  if (maps.length > 1) {
+    const pick = el('select', { id: 'ed-map' });
+    pick.setAttribute('aria-label', 'Map to work on');
+    for (const s of maps) { pick.add(new Option(`${s.name} (${s.leds.toLocaleString()} lights)`, s.id, false, s.id === scenes.current)); }
+    pick.addEventListener('change', () => {
+      if (editorChanged() && !confirm('Open another map? The changes you have not saved to this one will be dropped.')) { pick.value = scenes.current; return; }
+      try { sessionStorage.setItem('led-open-tool', 'tool:strays'); } catch (err) { /* it opens on the first page instead */ }
+      useScene(pick.value);
+      location.reload();
+    });
+    box.append(el('label', { className: 'ed-map' }, el('span', { textContent: 'Map to work on' }), pick));
+  } else if (!scenes.list.length) {
+    fetchScenes().then(() => { if (state.current && state.current.id === 'tool:strays' && scenes.list.filter((s) => s.setup).length > 1 && !document.querySelector('#ed-map')) { run(true); } }).catch(() => {});
+  }
   const toggle = (label, hint, on, change, off) => {
     const input = el('input', { type: 'checkbox', checked: on, disabled: !!off });
     input.addEventListener('change', () => change(input.checked));
@@ -1296,7 +1312,7 @@ function bindEditorDrag() {
   canvas.addEventListener('pointercancel', end, true);
 }
 
-// "Read 3D map from tree": when the tree is mapped in the Twinkly app, the app stores the result on the controllers.
+// "Update 3D Map": when the tree is mapped in the Twinkly app, the app stores the result on the controllers.
 // This reads it back from them (a read-only request) so a re-mapped tree can replace the mapping the studio uses.
 // Nothing is saved until "Use this map" is pressed, and saving keeps a backup like every other mapping change.
 let mapRead = null;      // { coords, moved: [led indexes], devices } as last read, until used or dropped
@@ -1743,6 +1759,11 @@ function showFrame(f) {
   }
   viewer.setColors(rgb);
   state.shownFrame = f; state.shownAnim = a;
+  // A still picture, or one that only blinks (two frames), has nothing to step through: the bar and the counter
+  // would only jump back and forth, so they are put away.
+  const still = a.frameCount <= 2;
+  $('#transport').classList.toggle('still', still);
+  if (still) { return; }
   $('#scrub').value = f;
   $('#frame-label').textContent = `${f + 1} / ${a.frameCount} · ${(f / a.fps).toFixed(1)} s`;
 }
@@ -2026,6 +2047,10 @@ async function init() {
   bindUi();
   applyShape();
   showPage('effects');
+  // The 3D map editor asked for this scene: carry on in it.
+  let reopen = '';
+  try { reopen = sessionStorage.getItem('led-open-tool') || ''; sessionStorage.removeItem('led-open-tool'); } catch (err) { reopen = ''; }
+  if (reopen) { await fetchScenes().catch(() => {}); const tool = TOOLS.find((x) => x.id === reopen); if (tool) { selectEffect(tool); } }
   requestAnimationFrame(tick);
 }
 
