@@ -371,6 +371,24 @@ static class Core
     // Copies the program into dir. The effects that come with it are only added where they are not there
     // already, so effects that have been changed stay as they are; and one that its owner deleted in LED Studio
     // (the server keeps their names in studio\my-effects\.deleted) is not put back. Returns how many were added.
+    // A file marked read-only cannot be written over or deleted (a setup program taken out of a zip can be marked
+    // so, and the mark is copied along with it). The mark is taken off first.
+    public static void Unlock(string file)
+    {
+        try
+        {
+            if (!File.Exists(file)) { return; }
+            FileAttributes now = File.GetAttributes(file);
+            if ((now & FileAttributes.ReadOnly) != 0) { File.SetAttributes(file, now & ~FileAttributes.ReadOnly); }
+        }
+        catch { }
+    }
+
+    static void UnlockAll(string folder)
+    {
+        try { foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories)) { Unlock(file); } } catch { }
+    }
+
     static int CopyProgram(string dir)
     {
         int added = 0;
@@ -396,6 +414,7 @@ static class Core
                     bool effect = name.StartsWith("studio/my-effects/");
                     if (effect && (File.Exists(target) || deleted.Contains(name))) { continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    Unlock(target);
                     entry.ExtractToFile(target, true);
                     if (effect) { added++; }
                 }
@@ -467,12 +486,12 @@ static class Core
         foreach (string name in OwnFiles)
         {
             string file = Path.Combine(dir, name);
-            try { if (File.Exists(file)) { File.Delete(file); gone++; } } catch { }
+            try { if (File.Exists(file)) { Unlock(file); File.Delete(file); gone++; } } catch { }
         }
         foreach (string name in OwnFolders)
         {
             string folder = Path.Combine(dir, name);
-            try { if (Directory.Exists(folder)) { Directory.Delete(folder, true); gone++; } } catch { }
+            try { if (Directory.Exists(folder)) { UnlockAll(folder); Directory.Delete(folder, true); gone++; } } catch { }
         }
         return gone;
     }
@@ -529,9 +548,11 @@ static class Core
         int added = CopyProgram(dir);
         for (int attempt = 0; ; attempt++)               // the old copy of this program may take a moment to let go
         {
-            try { File.Copy(ExePath, exe, true); break; }
+            try { Unlock(exe); File.Copy(ExePath, exe, true); Unlock(exe); break; }
             catch (IOException) { if (attempt == 10) { throw; } Thread.Sleep(300); }
+            catch (UnauthorizedAccessException) { if (attempt == 10) { throw; } Thread.Sleep(300); }   // still running
         }
+        Unlock(Path.Combine(dir, "python-path.txt"));
         File.WriteAllText(Path.Combine(dir, "python-path.txt"), python);
         say("Adding it to Windows...", 55);
         if (o.Shortcuts)
