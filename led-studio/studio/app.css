@@ -664,3 +664,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .pill-tab.on { background: var(--fill); color: var(--text); }
 .pill-list .sb-pop-open { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .pill-list .sb-pop-open small { color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+.setup-count { font-size: 22px; font-weight: 700; margin: 14px 0 8px; }
+.setup-steps { flex-wrap: wrap; gap: 8px; }
+.setup-steps button { flex: 1 1 60px; min-height: 44px; }

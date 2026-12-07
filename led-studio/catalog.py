@@ -96,6 +96,16 @@ def usual_sections(make, model, most=255):
     return sure or (min(leds, most) if entry.get("driven") == "sections" else 0)
 
 
+def fixed_sections(make, model):
+    """How many sections a light takes when it takes that number and ignores a frame of any other (found on a real
+    one), or 0 if that is not known."""
+    entry = find(make, model) or {}
+    try:
+        return int(entry.get("sections") or 0) if entry.get("driven") == "sections" else 0
+    except (TypeError, ValueError):
+        return 0
+
+
 def knows_spacing(make, model):
     """Is there enough about this model to work its spacing out once the number of lights is known?"""
     entry = find(make, model) or {}

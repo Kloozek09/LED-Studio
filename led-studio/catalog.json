@@ -18,7 +18,8 @@
   "note": "anything else worth knowing",
   "zones": "how many separate colors it shows at once along its length; LED Studio reads the real number from the bridge at setup",
   "lights": "how many lamps or globes it has, where each is one light",
-  "length_varies": "true where one family code covers more than one length (an extension, a longer model): the distance between its lights is then asked for, not worked out from one length"
+  "length_varies": "true where one family code covers more than one length (an extension, a longer model): the distance between its lights is then asked for, not worked out from one length",
+  "accepts": "the numbers of colors in a frame that the light was seen to take over the home network; it ignored the others that were tried"
  },
  "models": [
   {
@@ -186,7 +187,12 @@
    "lan_sections": 10,
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
-   "note": "240 LEDs on one 10 m roll: 4.17 cm from one LED to the next (an owner's measurement agrees). Not made to be cut."
+   "note": "240 LEDs on one 10 m roll: 4.17 cm from one LED to the next (an owner's measurement agrees). Found on a real one (December 2026): over the home network it takes a frame of 20 or 40 colors and ignores any other number (10, 24, 30, 48, 60, 80, 100, 120 and 240 were tried), so it is driven as 40 sections of 6 LEDs. One that has been cut short still spreads a frame over all 240 LEDs it was made with.",
+   "sections": 40,
+   "accepts": [
+    20,
+    40
+   ]
   },
   {
    "make": "govee",
@@ -529,10 +535,10 @@
    "model": "H7076",
    "name": "Up-down wall light",
    "kind": "wall light",
-   "sections": 35,
+   "sections": 36,
    "source": "owner",
    "confidence": "owner",
-   "note": "Has a shape of its own (drawn as a 3D model), so no distance between lights applies."
+   "note": "Has a shape of its own (drawn as a 3D model), so no distance between lights applies. Sections, found on a real one: the large top light, the large bottom light, then 17 up the left strip and 17 up the right."
   },
   {
    "make": "govee",

@@ -288,7 +288,7 @@ function goveeShape(w, problem) {
   if (!d) { return; }
   w.at = 'govee-shape';
   const nameInput = el('input', { type: 'text', value: g.name || d.name, maxLength: 40, id: 'govee-name' });
-  const sections = el('input', { type: 'number', min: 1, max: 255, step: 1, value: g.sections || d.sections || d.leds || 20, id: 'govee-sections', inputMode: 'numeric' });
+  const sections = el('input', { type: 'number', min: 1, max: 100, step: 1, value: Math.min(100, g.sections || d.sections || d.leds || 20), id: 'govee-sections', inputMode: 'numeric' });
   const shape = el('select', { id: 'govee-shape' });
   for (const [id, label] of GOVEE_SHAPES) { shape.append(new Option(label, id, false, id === g.shape)); }
   if (d.known) {
@@ -307,29 +307,76 @@ function goveeShape(w, problem) {
   // How far apart its lights are: LED Studio knows it for some kinds; for the rest it has to be told, so that the
   // Scene Builder can draw the light at its real length and bend it without stretching it.
   const gap = el('input', { type: 'number', min: 0.2, max: 200, step: 0.01, value: g.spacing || '', id: 'govee-gap', inputMode: 'decimal', placeholder: 'cm' });
-  const keep = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = shape.value; g.spacing = d.spacing || d.gapKnown ? 0 : Number(gap.value) || 0; };
+  if (d.fixed) { sections.value = d.fixed; sections.readOnly = true; }
+  const keep = () => { g.name = nameInput.value.trim(); g.sections = d.fixed || Math.round(Number(sections.value)); g.shape = shape.value; g.spacing = d.spacing || d.gapKnown ? 0 : Number(gap.value) || 0; };
   show(w, 2, 'Describe this light', [
     el('p', { textContent: 'A Govee light does not say how it is made or how it is hung, so tell LED Studio here. Both can be changed later by running this setup again.' }),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Sections' }), sections),
-    el('p', { className: 'setup-hint', textContent: 'How many stretches of the light can each show their own color. The Govee app shows them when you color the light by section. If you are not sure, 20 is a good start: the light shades smoothly from one to the next.' }),
+    el('p', { className: 'setup-hint', textContent: d.fixed ? `This kind of light takes ${d.fixed} sections and no other number, so there is nothing to choose.`
+      : 'How many stretches of the light can each show their own color. The Govee app shows them when you color the light by section. If you are not sure, 20 is a good start: a light ignores a number it cannot do, and the next step shows whether it took this one.' }),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-shape', textContent: 'How it is hung' }), shape),
     d.spacing || d.gapKnown ? null : el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-gap', textContent: 'Distance between lights (cm)' }), gap),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', () => { keep(); goveeDevices(w); }, 'quiet'],
-    ['Continue', () => { keep(); goveeRead(w); }, 'primary']
+    ['Continue', () => { keep(); g.last = 0; goveeLast(w); }, 'primary']
   ]);
+}
+
+// "Find the last light": one section is lit white (the rest dim blue) and stepped along the light from here, by
+// someone who can see it. It shows that the light takes this number of sections at all, and, for a strip that has
+// been cut short, where it really ends: a cut strip still spreads its colors over every section it was made with,
+// so the ones past the cut are simply not there.
+async function goveeLast(w, problem) {
+  const g = w.govee, d = g.device;
+  if (!(g.sections >= 1 && g.sections <= 100)) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
+  w.at = 'govee-last';
+  const n = g.sections;
+  let k = Math.min(n - 1, Math.max(0, (g.last || n) - 1));
+  const big = el('p', { className: 'setup-count' }), said = el('p', { className: 'setup-hint' });
+  const done = () => ask('govee/step', { ip: d.ip, done: true }).catch(() => {});
+  const go = async (to) => {
+    k = Math.min(n - 1, Math.max(0, to));
+    big.textContent = `White now: section ${k + 1} of ${n}`;
+    try {
+      const r = await ask('govee/step', { ip: d.ip, sections: n, k });
+      if (w.at !== 'govee-last') { return; }
+      said.className = r.showing ? 'setup-hint' : 'setup-bad';
+      said.textContent = r.showing ? '' : 'The light answers but says it is not showing what it is sent. Check that LAN Control is still on for it in the Govee Home app.';
+    } catch (err) {
+      if (w.at === 'govee-last') { said.className = 'setup-bad'; said.textContent = err.message; }
+    }
+  };
+  const moves = el('div', { className: 'setup-line setup-steps' });
+  for (const [label, to] of [['First', () => 0], ['−10', () => k - 10], ['−1', () => k - 1], ['+1', () => k + 1], ['+10', () => k + 10], ['Last', () => n - 1]]) {
+    const b = el('button', { type: 'button', textContent: label });
+    b.addEventListener('click', () => go(to()));
+    moves.append(b);
+  }
+  show(w, 2, 'Find the last light', [
+    el('p', { textContent: 'One section of the light is white now, and the rest dim blue. Go and look at it; this page works on a phone too.' }),
+    big, moves,
+    el('p', { className: 'setup-hint', textContent: 'If nothing changes on the light when you step, it does not take this number of sections: go back and try another (20 and 40 are common).' }),
+    el('p', { className: 'setup-hint', textContent: 'If the light has been cut short, the last sections are missing: step back from Last until the white one is the last light you can see, then press "This is the last light".' }),
+    said,
+    problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
+  ], [
+    ['Back', () => { done(); goveeShape(w); }, 'quiet'],
+    ['It is all there', async () => { g.last = 0; await done(); goveeRead(w); }],
+    ['This is the last light', async () => { g.last = k + 1; await done(); goveeRead(w); }, 'primary']
+  ]);
+  go(k);
 }
 
 async function goveeRead(w) {
   const g = w.govee, d = g.device;
-  if (!(g.sections >= 1 && g.sections <= 255)) { goveeShape(w, 'The number of sections must be between 1 and 255.'); return; }
+  if (!(g.sections >= 1 && g.sections <= 100)) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
   if (!d.known && !d.spacing && !d.gapKnown && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
   try {
-    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0 });
+    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0 });
   } catch (err) {
     if (!w.alive || w.at !== 'govee-read') { return; }
     goveeShape(w, err.message);

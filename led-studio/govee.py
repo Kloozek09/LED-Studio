@@ -24,7 +24,10 @@ import time
 
 GROUP = "239.255.255.250"
 SEARCH_PORT, ANSWER_PORT, COMMAND_PORT = 4001, 4002, 4003
-MOST = 255                                          # colors in one frame
+# The most colors ever put in one frame. A frame is one message, and a long one can be more than a light can take:
+# a real H619C strip twice lost its network side (it needed a hard reset) straight after being sent 240 colors,
+# in December 2026. A hundred did it no harm, and is finer than any light seen so far makes use of.
+MOST = 100
 
 _lock = threading.Lock()
 _listener = None                                    # the one socket on the answer port, once it is needed
@@ -211,7 +214,7 @@ LIVE_ON, LIVE_OFF = _packet(0xB1, b"\x01"), _packet(0xB1, b"\x00")
 
 
 def frame(colors, blend=True):
-    """One frame: colors is the bytes red, green, blue for each section, in order (at most 255 sections).
+    """One frame: colors is the bytes red, green, blue for each section, in order (at most MOST sections: any more are left off).
     blend: let the light shade smoothly from each color to the next along its length."""
     count = min(len(colors) // 3, MOST)
     return _packet(0xB0, bytes([1 if blend else 0, count]) + bytes(colors[:count * 3]))

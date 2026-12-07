@@ -50,7 +50,25 @@ export function createSolids(gl) {
     if (!MODELS[name] || meshes[name] !== undefined) { return; }
     meshes[name] = null;
     loadGlb(MODELS[name].file).then((parts) => {
-      meshes[name] = parts.map((part) => {
+      // A part that is two lights, one above the other, each with a section of its own (a panel with `low` and
+      // `high`): cut in two at half its height, triangle by triangle, so that each can take its own color.
+      const pieces = [];
+      for (const part of parts) {
+        const panel = (MODELS[name].panels || []).find((q) => q.part === part.name && q.low !== undefined);
+        if (!panel) { pieces.push(part); continue; }
+        const v = part.positions, n = part.normals;
+        let lo = Infinity, hi = -Infinity;
+        for (let i = 1; i < v.length; i += 3) { lo = Math.min(lo, v[i]); hi = Math.max(hi, v[i]); }
+        const mid = (lo + hi) / 2, cut = { low: [[], []], high: [[], []] };
+        for (let i = 0; i + 8 < v.length; i += 9) {
+          const half = cut[(v[i + 1] + v[i + 4] + v[i + 7]) / 3 < mid ? 'low' : 'high'];
+          for (let k = 0; k < 9; k++) { half[0].push(v[i + k]); half[1].push(n[i + k]); }
+        }
+        for (const which of ['low', 'high']) {
+          if (cut[which][0].length) { pieces.push(Object.assign({}, part, { positions: new Float32Array(cut[which][0]), normals: new Float32Array(cut[which][1]), section: panel[which] })); }
+        }
+      }
+      meshes[name] = pieces.map((part) => {
         const pos = gl.createBuffer(), nor = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, part.positions, gl.STATIC_DRAW);
         gl.bindBuffer(gl.ARRAY_BUFFER, nor); gl.bufferData(gl.ARRAY_BUFFER, part.normals, gl.STATIC_DRAW);
@@ -65,7 +83,7 @@ export function createSolids(gl) {
           }
           if (lo[0] <= hi[0]) { boxes[s.side] = { lo, hi }; }
         }
-        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit, name: part.name, boxes };
+        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit, name: part.name, boxes, section: part.section };
       });
       if (then) { then(); }
     }).catch(() => { meshes[name] = false; });
@@ -98,7 +116,7 @@ export function createSolids(gl) {
       for (const part of meshes[it.name]) {
         if ((known.strips || []).some((s) => s.part === part.name && part.boxes[s.side])) { continue; }      // drawn below, a section at a time
         const panel = (known.panels || []).find((q) => q.part === part.name);
-        const c = panel ? it.shade(panel.section) : part.lit ? [0.34, 0.31, 0.27] : part.color.map((v) => v * body + 0.06);
+        const c = part.section !== undefined ? it.shade(part.section) : panel ? it.shade(panel.section) : part.lit ? [0.34, 0.31, 0.27] : part.color.map((v) => v * body + 0.06);
         gl.uniform3f(uColor, c[0], c[1], c[2]);
         gl.uniform1f(uLit, part.lit ? 1 : 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, part.pos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);

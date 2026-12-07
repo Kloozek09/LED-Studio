@@ -548,18 +548,24 @@ class HueArea:
 
 class GoveeLight:
     kind = "govee"
-    RENEW = 20.0                                    # seconds between telling the light to stay in the frame-by-frame mode
     GAP = 0.045                                     # the least time between frames: these lights take about twenty a second
+    # "Frame-by-frame mode on" is said once, when the light is taken into the feed. Saying it again while frames are
+    # flowing makes the light blink off and on (seen on a real H7076, December 2026), and is not needed: the light
+    # stays in the mode for as long as frames keep coming. A light that has left the mode all the same (its owner
+    # picked something in the Govee app) says so when asked, which is what live_mode() is for.
 
     def __init__(self, name, ip, leds, sku=""):
         self.name, self.ip, self.leds, self.bytes_per_led = name, ip, leds, 3
         self.sku = sku
+        # How many colors it is sent in a frame. More than `leds` for a strip that has been cut short: the light
+        # still spreads a frame over all the sections it was made with, so the ones that are gone are sent dark.
+        self.frame = leds
         self.token = None                           # (a sign-in is a thing of another kind of device)
         self.lock = threading.Lock()
         self.down = False
         self.live = False
         self.was_on = True
-        self.renewed = self.sent = 0.0
+        self.sent = 0.0
         self.level = None                           # brightness, 0 to 1; read from this scene's memory when first needed
         self.dimmer = (None, None)
         self.gap = None                             # the least time between frames for this model; looked up when first fed
@@ -575,11 +581,17 @@ class GoveeLight:
                     before = govee.how_set(self.ip)
                     if before is None:
                         raise govee.GoveeError("it is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
-                    self.was_on = before["on"]
-                    if not before["on"]:
-                        govee.command(self.ip, "turn", {"value": 1})
-                govee.live(self.ip, True)
-                self.renewed = time.monotonic()
+                    # Was it off? Then it goes off again afterwards. That is kept on file too, so that it is still
+                    # known if the server stops without handing the light back.
+                    left_on = self._kept_off()
+                    self.was_on = before["on"] and not left_on
+                    if not self.was_on:
+                        self._keep_off(True)
+                    # Switched on whatever it says: a light can say "on" and be dark (seen on a real one), and
+                    # telling a light that is on to switch on changes nothing.
+                    govee.command(self.ip, "turn", {"value": 1})
+                    time.sleep(0.3)
+                    govee.live(self.ip, True)
                 self.live = True
                 if self.down:
                     note("%s (%s) is answering again" % (self.name, self.ip))
@@ -606,10 +618,9 @@ class GoveeLight:
             if self.dimmer[0] != self.level:
                 self.dimmer = (self.level, bytes(int(v * self.level) for v in range(256)))
             block = bytes(block).translate(self.dimmer[1])
+        if self.frame > self.leds:
+            block = bytes(block) + bytes(3 * (self.frame - self.leds))
         try:
-            if now - self.renewed > self.RENEW:     # left alone, the light drops out of the mode after about a minute
-                self.renewed = now
-                sock.sendto(govee.live_text(govee.LIVE_ON), (self.ip, govee.COMMAND_PORT))
             sock.sendto(govee.live_text(govee.frame(block)), (self.ip, govee.COMMAND_PORT))
         except OSError:
             pass                                    # this machine's own network dropped for a moment: carry on
@@ -658,8 +669,45 @@ class GoveeLight:
                         break
                 if not self.was_on:
                     govee.command(self.ip, "turn", {"value": 0})
+                self._keep_off(False)
             except govee.GoveeError as e:
                 note("%s (%s) could not be handed back cleanly: %s" % (self.name, self.ip, e))
+
+    def _kept(self):
+        """Where it is noted that this light was off before the feed switched it on."""
+        return os.path.join(DATA, "govee-was-off-%s.json" % re.sub(r"[^0-9A-Za-z]", "-", self.ip)[:40])
+
+    def _kept_off(self):
+        """True if a feed switched this light on and the server then stopped without handing it back. Only for
+        half a day: after that its owner will have set it as they want it."""
+        try:
+            return 0 <= time.time() - os.path.getmtime(self._kept()) <= 12 * 3600
+        except OSError:
+            return False
+
+    def _keep_off(self, on):
+        try:
+            if on:
+                with open(self._kept(), "w", encoding="utf-8") as f:
+                    json.dump({"was": "off", "since": time.time()}, f)
+            elif os.path.exists(self._kept()):
+                os.remove(self._kept())
+        except OSError:
+            pass
+
+    def put_back_after_a_crash(self):
+        """If the server stopped while feeding a light that had been off, the light is still on: off it goes again."""
+        if not self._kept_off():
+            self._keep_off(False)
+            return
+        try:
+            govee.live(self.ip, False)
+            time.sleep(0.3)
+            govee.command(self.ip, "turn", {"value": 0})
+            self._keep_off(False)
+            note("%s: switched off again, as it was before the server last stopped" % self.name)
+        except govee.GoveeError as e:
+            note("%s: could not be switched off again yet (%s)" % (self.name, e))
 
     def set_brightness(self, value):
         self.level = value / 100.0
@@ -730,6 +778,7 @@ def make_controller(entry):
     """The device a line of the controllers file describes."""
     if entry.get("kind") == "govee":
         device = GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
+        device.frame = max(device.leds, min(govee.MOST, int(entry.get("frame") or 0)))
     elif is_hue(str(entry["ip"])):
         device = HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
     else:
@@ -1529,6 +1578,9 @@ def health():
                         if c.kind == "hue" and c.ready() and c.lost():
                             note("%s: its bridge has ended the stream by itself; opening it again" % c.name)
                             c.let_go()              # its bridge ended the stream by itself: open it again
+                        if c.kind == "govee" and c.ready() and c.live_mode() != "rt":
+                            note("%s has left the frame-by-frame mode; putting it back in" % c.name)
+                            c.live = False          # asked, and it says so: it is told once more
                         if not c.ready() or c.mode() != "rt":
                             join(c)
                     elif not streaming and turn % 2 == 1:
@@ -2189,17 +2241,17 @@ GOVEE_SHAPES = ("line", "column", "ring", "frame", "spiral")
 
 def _h7076():
     """Where the sections of the up-down wall light sit, as a map: the model in studio/models/govee-h7076.glb
-    divided by its height (0.26), depth turned round. Found on a real one in December 2026, by lighting one
-    section at a time and from the drawing in the maker's own app:
-      0        the large top and bottom lights, which cannot be told apart this way and always share a color
-               (drawn here on the top light)
-      1 - 17   up the left strip, as you face the light
-      18 - 34  up the right strip
-    The light takes a frame of 35 or 36 colors; it ignores a frame of 37 or more. Given fewer, it stretches them
-    over its sections (which is how 8 colors came to show four to a strip, with one spilling across)."""
+    divided by its height (0.26), depth turned round. Found on a real one in December 2026, by showing it
+    pictures of 36 colors and having someone at the light say what each part showed:
+      0        the large top light
+      1        the large bottom light
+      2 - 18   up the left strip, as you face the light
+      19 - 35  up the right strip
+    That is what a frame of 36 colors does. Given 35, the light shows the first on both large lights and the rest
+    on the strips; given fewer still, it stretches them over its sections; it ignores a frame of 37 or more."""
     tall, side, deep, low, run = 0.26, 0.0658, 0.0147, 0.028, 0.206
     strip = [(low + run * (k + 0.5) / 17) / tall for k in range(17)]
-    places = [(0.0, 0.99, 0.0)] + [(-side / tall, y, deep / tall) for y in strip] + [(side / tall, y, deep / tall) for y in strip]
+    places = [(0.0, 0.99, 0.0), (0.0, 0.01, 0.0)] + [(-side / tall, y, deep / tall) for y in strip] + [(side / tall, y, deep / tall) for y in strip]
     return [round(v, 5) for p in places for v in p]
 
 
@@ -2208,15 +2260,15 @@ def _h7076():
 GOVEE_KNOWN = {
     # gap: fed much faster than twelve frames a second, this light is too busy to answer anything else. Measured on a
     # real one: at 12 a second it answered 11 questions of 12, at 15 ten, at 18 eight, at 20 four.
-    "H7076": {"what": "up-down wall light", "sections": 35, "strings": [[0, 1], [1, 17], [18, 17]], "coords": _h7076(), "gap": 0.083,
-              "note": "Seventeen sections run up each side strip. Its large top and bottom lights are one section more: they always share a color."},
+    "H7076": {"what": "up-down wall light", "sections": 36, "strings": [[0, 1], [1, 1], [2, 17], [19, 17]], "coords": _h7076(), "gap": 0.083,
+              "note": "Its large top light and its large bottom light are a section each; seventeen more run up each side strip."},
 }
 
 
 def spacing_of(c):
     """How far apart a device's lights are, in centimetres: known for its kind, or as it was told; 0 if neither."""
     make, model = model_of(c)
-    return catalog.spacing_cm(make, model, c.leds) or getattr(c, "spacing", 0) or 0
+    return catalog.spacing_cm(make, model, getattr(c, "frame", 0) or c.leds) or getattr(c, "spacing", 0) or 0
 
 
 def model_of(c):
@@ -2290,7 +2342,8 @@ def setup_govee_find(extra):
         known = GOVEE_KNOWN.get(d["sku"])
         devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
-                        "spacing": catalog.spacing_cm("govee", d["sku"], mine.leds if mine else 0) or (getattr(mine, "spacing", 0) if mine else 0),
+                        "spacing": catalog.spacing_cm("govee", d["sku"], (getattr(mine, "frame", 0) or mine.leds) if mine else catalog.fixed_sections("govee", d["sku"])) or (getattr(mine, "spacing", 0) if mine else 0),
+                        "fixed": catalog.fixed_sections("govee", d["sku"]),       # it takes this many sections and no other number: nothing to choose
                         "gapKnown": catalog.knows_spacing("govee", d["sku"]),      # nothing to ask: it follows from the strip's length
                         "sections": catalog.usual_sections("govee", d["sku"], govee.MOST),
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
@@ -2309,6 +2362,15 @@ def setup_govee_read(body):
     known = GOVEE_KNOWN.get(sku)
     if known:                                           # a light whose make-up is known: nothing to be told
         n, shape = known["sections"], "line"
+    elif catalog.fixed_sections("govee", sku):          # a strip that takes one number of sections and ignores any other
+        n = catalog.fixed_sections("govee", sku)
+    # A strip that has been cut short: `last` is the last section that is still there (found in the wizard by
+    # stepping a light along it). Only those are mapped; the light is still sent all of them.
+    try:
+        seen = int(body.get("last") or 0)
+    except (TypeError, ValueError):
+        seen = 0
+    seen = seen if not known and 1 <= seen < n else n
     if not home_address(ip):
         raise StudioError("Choose a light first.")
     if not 1 <= n <= govee.MOST:
@@ -2327,12 +2389,101 @@ def setup_govee_read(body):
     spacing = catalog.spacing_cm("govee", sku, n) or tidy_spacing(body.get("spacing")) or 0
     if not known and not spacing and not catalog.knows_spacing("govee", sku):
         raise StudioError("Give the distance between its lights in centimeters, from %s to %s." % SPACING_RANGE)
-    return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}],
-            "report": [{"name": name, "leds": n, "strands": 1, "source": "govee", "mapped3d": True}],
-            "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": n, "offset": 0,
+    device = {"name": name, "ip": ip, "leds": seen, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}
+    if seen < n:
+        device["frame"] = n
+    return {"controllers": [device],
+            "report": [{"name": name, "leds": seen, "strands": 1, "source": "govee", "mapped3d": True}],
+            "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": seen, "offset": 0,
                                     "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
-                       "ledCount": n, "strings": known["strings"] if known else [[0, n]],
-                       "coords": known["coords"] if known else govee_places(shape, n)}}
+                       "ledCount": seen, "strings": known["strings"] if known else [[0, seen]],
+                       "coords": known["coords"] if known else govee_places(shape, seen)}}
+
+
+# ---------- finding the last light of a strip that has been cut short ----------
+# The wizard lights one section at a time, white on dim blue, and the person at the strip steps it along until
+# the white one is the last light they have. Only what playing an effect sends: ask how the light is set, switch
+# it on, the frame-by-frame mode, colors. The light is handed back when the wizard says so, and by itself two
+# minutes after the last step.
+STEPPING = {"ip": None, "was_on": True, "until": 0.0, "frame": None, "watch": None, "lock": threading.Lock()}
+
+
+def step_release():
+    ip, STEPPING["ip"] = STEPPING["ip"], None
+    if not ip:
+        return
+    try:
+        for _ in range(4):
+            govee.live(ip, False)
+            if govee.live_state(ip, 0.8) is False:
+                break
+            time.sleep(0.25)
+        if not STEPPING["was_on"]:
+            govee.command(ip, "turn", {"value": 0})
+        note("Stepping along the Govee light at %s is over; it was handed back" % ip)
+    except govee.GoveeError as e:
+        note("The Govee light at %s could not be handed back cleanly after stepping along it: %s" % (ip, e))
+
+
+def step_watch():
+    while True:
+        time.sleep(5)
+        with STEPPING["lock"]:
+            if not STEPPING["ip"]:
+                STEPPING["watch"] = None
+                return
+            if time.monotonic() > STEPPING["until"]:
+                step_release()
+                STEPPING["watch"] = None
+                return
+            try:                                        # the light leaves the mode a while after the colors stop coming
+                govee.command(STEPPING["ip"], "razer", {"pt": base64.b64encode(STEPPING["frame"]).decode("ascii")})
+            except govee.GoveeError:
+                pass
+
+
+def setup_govee_step(body):
+    """Lights section `k` of `sections` white on one Govee light (the rest dim blue), or hands the light back."""
+    ip = str(body.get("ip") or "")
+    with STEPPING["lock"]:
+        if body.get("done"):
+            step_release()
+            return {"released": True}
+        if not home_address(ip):
+            raise StudioError("Choose a light first.")
+        try:
+            n, k = int(body.get("sections")), int(body.get("k"))
+        except (TypeError, ValueError):
+            raise StudioError("Bad request.")
+        if not 1 <= n <= govee.MOST or not 0 <= k < n:
+            raise StudioError("Bad request.")
+        if STREAMER.alive() and any(c.ip == ip for c in CONTROLLERS):
+            raise StudioError("This light is playing an effect. Switch it off on the mobile view first.")
+        try:
+            if STEPPING["ip"] != ip:
+                step_release()
+                before = govee.how_set(ip)
+                if before is None:
+                    raise StudioError("That light is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
+                STEPPING.update(ip=ip, was_on=before["on"])
+                govee.command(ip, "turn", {"value": 1})
+                time.sleep(0.4)
+                govee.live(ip, True)
+                time.sleep(0.2)
+                note("Stepping along the Govee light at %s to find its last light" % ip)
+            frame = govee.frame(bytes(v for i in range(n) for v in ((255, 255, 255) if i == k else (0, 0, 60))), blend=False)
+            STEPPING.update(frame=frame, until=time.monotonic() + 120)
+            for _ in range(2):
+                govee.command(ip, "razer", {"pt": base64.b64encode(frame).decode("ascii")})
+                time.sleep(0.06)
+            mode = govee.live_state(ip, 1.0)
+        except govee.GoveeError as e:
+            raise StudioError(str(e))
+        if STEPPING["watch"] is None:
+            STEPPING["watch"] = threading.Thread(target=step_watch, daemon=True)
+            STEPPING["watch"].start()
+    # mode False: the light heard, and says it is not showing what it is sent (LAN Control off is the usual reason)
+    return {"k": k, "sections": n, "showing": mode is not False}
 
 
 def setup_parts(body):
@@ -2357,6 +2508,11 @@ def setup_parts(body):
                     if not 1 <= item["leds"] <= govee.MOST:
                         return None
                     item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
+                    frame = int(c.get("frame") or (getattr(known, "frame", 0) if known is not None and known.kind == "govee" else 0) or 0)
+                    if frame > item["leds"]:            # a strip cut short: how many sections it is still sent
+                        if frame > govee.MOST:
+                            return None
+                        item["frame"] = frame
             known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
             spacing = tidy_spacing(c.get("spacing")) or (getattr(known, "spacing", 0) if known is not None else 0)
             if spacing:                                 # the distance between its lights, as it was told: kept
@@ -2749,6 +2905,8 @@ class Handler(BaseHTTPRequestHandler):
                 ips = [ip for ip in body.get("ips", []) if isinstance(ip, str)][:32] if isinstance(body.get("ips", []), list) else []
                 if sub == "api/setup/govee/find":
                     self._send(200, setup_govee_find(ips))
+                elif sub == "api/setup/govee/step":
+                    self._send(200, setup_govee_step(body))
                 elif sub == "api/setup/govee/read":
                     self._send(200, setup_govee_read(body))
                 elif sub == "api/setup/hue/find":
@@ -3041,8 +3199,9 @@ def start():
     tidy_renamed()
 
     def carry_on():
+        going = bool(recall().get("playing"))           # a design was left playing: it carries on in a moment
         for c in list(CONTROLLERS):                 # lights left showing an effect when the server last stopped
-            if c.kind == "hue":
+            if c.kind == "hue" or (c.kind == "govee" and not going):
                 c.put_back_after_a_crash()
         resume()
     threading.Thread(target=carry_on, daemon=True).start()
@@ -3082,7 +3241,7 @@ logbook.trace_all(globals(), (
     "find_ends", "set_hidden", "set_favorite", "borrow_tree", "return_tree", "save_design", "make_backup", "restore_backup",
     "studio_preview", "studio_stop", "studio_send_design", "studio_remove_design", "studio_save_layout", "store_preview",
     "setup_find", "setup_read", "setup_describe", "setup_hue_find", "setup_hue_pair", "setup_hue_areas", "setup_hue_read", "setup_govee_find",
-    "setup_govee_read", "setup_save", "rename_device", "device_spacing", "resume", "tidy_renamed", "move_design", "start", "stop", "shutdown"), TRACE)
+    "setup_govee_read", "setup_govee_step", "setup_save", "rename_device", "device_spacing", "resume", "tidy_renamed", "move_design", "start", "stop", "shutdown"), TRACE)
 for _kind in (Controller, HueArea, GoveeLight):
     logbook.trace_all(_kind, ("go_live", "end_live", "set_mode", "set_brightness", "probe", "check", "play_stored", "live_mode", "lost", "let_go",
                               "put_back_after_a_crash"), TRACE)
