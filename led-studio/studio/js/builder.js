@@ -176,7 +176,7 @@ export function createBuilder() {
   };
   let gl = null, points = null, lines = null, solids = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
   const meshes = {};          // model name -> its parts as buffers, once loaded (or false if it could not be)
-  let total = 0, raf = 0, saveTimer = 0, last = 0;
+  let total = 0, raf = 0, saveTimer = 0, last = 0, cubeBuf = null, cubeNor = null;
 
   const glCanvas = () => $('#sb-gl');
   const size = () => { const c = glCanvas(); return [Math.max(1, c.clientWidth), Math.max(1, c.clientHeight)]; };
@@ -256,7 +256,9 @@ export function createBuilder() {
   }
 
   function refresh() {
-    total = B.objects.reduce((n, o) => n + o.shape.n, 0);
+    const twinsOf = (o) => (o.model && MODELS[o.model] && MODELS[o.model].twins) || [];
+    const filled = (o) => !!(o.model && meshes[o.model] && (MODELS[o.model].strips || MODELS[o.model].panels));
+    total = B.objects.reduce((n, o) => n + o.shape.n + twinsOf(o).length, 0);
     const pos = new Float32Array(total * 3), col = new Uint8Array(total * 3), big = new Float32Array(total);
     let at = 0;
     for (const o of B.objects) {
@@ -270,7 +272,22 @@ export function createBuilder() {
         pos[3 * at + 1] = m[3] * lx + m[4] * ly + m[5] * lz + p.y;
         pos[3 * at + 2] = m[6] * lx + m[7] * ly + m[8] * lz + p.z;
         col[3 * at] = shade[0]; col[3 * at + 1] = shade[1]; col[3 * at + 2] = shade[2];
-        big[at] = o.model ? 0.55 : few;          // on a model the sections sit close together: small dots
+        big[at] = filled(o) ? 0 : o.model ? 0.55 : few;      // on a model the sections sit close together: small dots; none where the model itself is filled in
+      }
+      // The second light of a section that is two lights (models.js): a dot of its own, straight after the object's
+      // sections, that copies its section's color.
+      o.twins = [];
+      for (const [of, where] of twinsOf(o)) {
+        if (!(of < n)) { continue; }
+        const k = o.shape.norm, q = [(where[0] - k.cx) / k.across, (where[1] - k.y0) / k.across, -(where[2] - k.cz) / k.across];
+        const lx = q[0] * p.size, ly = q[1] * p.size * p.tall, lz = q[2] * p.size;
+        pos[3 * at] = m[0] * lx + m[1] * ly + m[2] * lz + p.x;
+        pos[3 * at + 1] = m[3] * lx + m[4] * ly + m[5] * lz + p.y;
+        pos[3 * at + 2] = m[6] * lx + m[7] * ly + m[8] * lz + p.z;
+        col[3 * at] = shade[0]; col[3 * at + 1] = shade[1]; col[3 * at + 2] = shade[2];
+        big[at] = filled(o) ? 0 : 0.55;
+        o.twins.push({ at, of: o.first + of });
+        at++;
       }
     }
     B.pos = pos; B.col = col;
@@ -405,7 +422,7 @@ export function createBuilder() {
     const col = B.col.slice();
     for (const o of B.objects) {
       const p = playing[o.id];
-      o.glow = null;
+      o.glow = null; o.live = null;
       if (!p || !p.anim || o.first === undefined) { continue; }
       any = true;
       const a = p.anim, f = Math.floor((performance.now() - p.started) / 1000 * a.fps) % a.frameCount, from = f * a.ledCount * 4;
@@ -413,6 +430,8 @@ export function createBuilder() {
         const s = from + 4 * i, w = a.data[s + 3], at = 3 * (o.first + i);
         col[at] = Math.max(16, Math.min(255, a.data[s] + w)); col[at + 1] = Math.max(16, Math.min(255, a.data[s + 1] + w)); col[at + 2] = Math.max(16, Math.min(255, a.data[s + 2] + w));
       }
+      o.live = col.subarray(3 * o.first, 3 * (o.first + a.ledCount));        // each section's color now, for the model's own parts
+      for (const t of o.twins || []) { col[3 * t.at] = col[3 * t.of]; col[3 * t.at + 1] = col[3 * t.of + 1]; col[3 * t.at + 2] = col[3 * t.of + 2]; }
       const first = 3 * o.first;                           // a model's large lights take the color of its first section
       o.glow = [0.1 + col[first] / 255 * 0.9, 0.1 + col[first + 1] / 255 * 0.9, 0.1 + col[first + 2] / 255 * 0.9];
     }
@@ -450,13 +469,44 @@ export function createBuilder() {
         m[0] * b[0] + m[1] * b[1] + m[2] * b[2] + p.x, m[3] * b[0] + m[4] * b[1] + m[5] * b[2] + p.y, m[6] * b[0] + m[7] * b[1] + m[8] * b[2] + p.z, 1];
       gl.uniformMatrix4fv(gl.getUniformLocation(solids, 'uMVP'), false, multiply(B.mvp, model));
       gl.uniformMatrix3fv(gl.getUniformLocation(solids, 'uTurn'), false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
+      // The lit parts are filled with their sections' colors: what is playing, or a warm glow when nothing is.
+      const known = MODELS[o.model], idle = o.away ? [0.42, 0.46, 0.53] : o.id === B.selected ? [1, 0.89, 0.72] : [0.8, 0.66, 0.5];
+      const shade = (section) => (o.live && 3 * section + 2 < o.live.length ? [o.live[3 * section] / 255, o.live[3 * section + 1] / 255, o.live[3 * section + 2] / 255] : idle);
       for (const part of meshes[o.model]) {
-        const on = o.id === B.selected, c = part.lit ? (part.name === 'MainLight' && o.glow ? o.glow : [0.34, 0.31, 0.27]) : part.color.map((v) => v * (on ? 2.6 : 2.1) + 0.06);
+        const strips = (known.strips || []).filter((s) => s.part === part.name && part.boxes[s.side]);
+        if (strips.length) { continue; }                 // drawn below, a section at a time
+        const panel = (known.panels || []).find((q) => q.part === part.name);
+        const on = o.id === B.selected, c = panel ? shade(panel.section) : part.lit ? [0.34, 0.31, 0.27] : part.color.map((v) => v * (on ? 2.6 : 2.1) + 0.06);
         gl.uniform3f(gl.getUniformLocation(solids, 'uColor'), c[0], c[1], c[2]);
         gl.uniform1f(gl.getUniformLocation(solids, 'uLit'), part.lit ? 1 : 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, part.pos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
         gl.bindBuffer(gl.ARRAY_BUFFER, part.nor); gl.vertexAttribPointer(aNor, 3, gl.FLOAT, false, 0, 0);
         gl.drawArrays(gl.TRIANGLES, 0, part.count);
+      }
+      // Strips: one small block for every section, standing where that stretch of the strip is, a hair proud of it
+      // and with a sliver of a gap to the next, as the maker's own app draws them.
+      if (!cubeBuf) {
+        const f = [[0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1], [1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0],
+          [1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1], [0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0], [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1]];
+        const facing = [[0, 0, 1], [0, 0, -1], [-1, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]];
+        cubeBuf = gl.createBuffer(); cubeNor = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, cubeBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(f.flat()), gl.STATIC_DRAW);
+        gl.bindBuffer(gl.ARRAY_BUFFER, cubeNor); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(facing.flatMap((n) => [n, n, n, n, n, n]).flat()), gl.STATIC_DRAW);
+      }
+      gl.uniform1f(gl.getUniformLocation(solids, 'uLit'), 1);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cubeBuf); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, cubeNor); gl.vertexAttribPointer(aNor, 3, gl.FLOAT, false, 0, 0);
+      for (const part of meshes[o.model]) {
+        for (const st of (known.strips || []).filter((q) => q.part === part.name && part.boxes[q.side])) {
+          const { lo, hi } = part.boxes[st.side], step = (hi[1] - lo[1]) / st.count, proud = 0.0004;
+          for (let k = 0; k < st.count; k++) {
+            const c = shade(st.first + k), y0 = lo[1] + step * (k + 0.07), high = step * 0.86;
+            const block = [hi[0] - lo[0] + 2 * proud, 0, 0, 0, 0, high, 0, 0, 0, 0, hi[2] - lo[2] + 2 * proud, 0, lo[0] - proud, y0, lo[2] - proud, 1];
+            gl.uniformMatrix4fv(gl.getUniformLocation(solids, 'uMVP'), false, multiply(multiply(B.mvp, model), block));
+            gl.uniform3f(gl.getUniformLocation(solids, 'uColor'), c[0], c[1], c[2]);
+            gl.drawArrays(gl.TRIANGLES, 0, 36);
+          }
+        }
       }
     }
     gl.disableVertexAttribArray(aNor);
@@ -472,8 +522,20 @@ export function createBuilder() {
         const pos = gl.createBuffer(), nor = gl.createBuffer();
         gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, part.positions, gl.STATIC_DRAW);
         gl.bindBuffer(gl.ARRAY_BUFFER, nor); gl.bufferData(gl.ARRAY_BUFFER, part.normals, gl.STATIC_DRAW);
-        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit, name: part.name };
+        // The box round each piece of a part that is drawn as a strip of sections (models.js).
+        const boxes = {};
+        for (const s of MODELS[name].strips || []) {
+          if (s.part !== part.name) { continue; }
+          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], v = part.positions;
+          for (let i = 0; i < v.length; i += 3) {
+            if (Math.sign(v[i]) !== s.side) { continue; }
+            for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], v[i + c]); hi[c] = Math.max(hi[c], v[i + c]); }
+          }
+          if (lo[0] <= hi[0]) { boxes[s.side] = { lo, hi }; }
+        }
+        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit, name: part.name, boxes };
       });
+      refresh();
       redraw();
     }).catch(() => { meshes[name] = false; });
   }
