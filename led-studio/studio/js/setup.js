@@ -102,7 +102,7 @@ function welcome(w) {
     w.firstRun ? null : ['Close', () => close(w), 'quiet'],
     ['Add Govee lights', () => goveeFind(w)],
     ['Add Hue lights', () => hueFind(w)],
-    ['Find my lights', () => { w.back = w.again = null; find(w); }, 'primary']
+    ['Add Twinkly Lights', () => { w.back = w.again = null; find(w); }, 'primary']
   ].filter(Boolean));
 }
 
