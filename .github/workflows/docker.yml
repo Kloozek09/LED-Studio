@@ -28,6 +28,8 @@ jobs:
 
   build:
     needs: scan
+    # In a private copy the check is left out (see scan.yml), and the build still runs there.
+    if: ${{ !cancelled() && (needs.scan.result == 'success' || needs.scan.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

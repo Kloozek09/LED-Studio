@@ -31,6 +31,7 @@ permissions:
 
 jobs:
   scan:
+    if: github.repository == 'Kloozek09/LED-Studio'    # only the public repository is checked; a private copy does nothing
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

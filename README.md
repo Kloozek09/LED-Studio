@@ -1,7 +1,7 @@
 [![Latest release][release-badge]][release]
 [![Container image][image-badge]][image]
 [![Trivy scan][scan-badge]][scan]
-[![Licence: MIT][licence-badge]][licence]
+[![License: MIT][license-badge]][license]
 [![Reddit: r/LEDstudio][reddit-badge]][reddit]
 [![Support on Ko-fi][kofi-badge]][kofi]
 
@@ -79,8 +79,8 @@ In LED Studio, open **Advanced** and press **Download report**. That one file sa
 [image-badge]: https://github.com/Kloozek09/LED-Studio/actions/workflows/docker.yml/badge.svg?branch=main
 [scan]: https://github.com/Kloozek09/LED-Studio/actions/workflows/scan.yml
 [scan-badge]: https://github.com/Kloozek09/LED-Studio/actions/workflows/scan.yml/badge.svg?branch=main
-[licence]: LICENSE
-[licence-badge]: https://img.shields.io/badge/licence-MIT-blue
+[license]: LICENSE
+[license-badge]: https://img.shields.io/badge/license-MIT-blue
 [reddit]: https://www.reddit.com/r/LEDstudio/
 [reddit-badge]: https://img.shields.io/badge/reddit-r%2FLEDstudio-FF4500?logo=reddit&logoColor=white
 [kofi]: https://ko-fi.com/kloozek09
