@@ -96,7 +96,7 @@ const builder = createBuilder();
 const RETURN_KEY = 'led-return';
 async function switchScene(id) {
   if (ui.page === 'work' && state.current && state.current.id === 'tool:strays' && editorChanged()
-      && !await ask('Open another scene? The changes you have not saved to this map will be dropped.')) {
+      && !await ask('Open another scene? The changes you have not saved to this map will be dropped.', { save: saveMapNow })) {
     $('#scene-pick').value = scenes.current;
     return;
   }
@@ -955,7 +955,7 @@ async function savePorts(remote, studio) {
     return await res.json();
   };
   if (![remote, studio].every((p) => Number.isInteger(p) && p >= 1024 && p <= 65535)) { say('A port is a whole number from 1024 to 65535.', 'bad'); return; }
-  if (studio !== ports.studio && wizard.dirty() && !await ask('LED Studio will move to a new address, and the unsaved effect in the Effect Wizard will not come with it. Carry on?')) { return; }
+  if (studio !== ports.studio && wizard.dirty() && !await ask('LED Studio will move to a new address, and the unsaved effect in the Effect Wizard will not come with it. Carry on?', { save: wizard.save })) { return; }
   const was = ports.studio;
   $('#port-save').disabled = true;
   say('Trying the new port…');
@@ -1394,6 +1394,9 @@ function setHand(on) {
   $('#view').style.cursor = on ? 'crosshair' : '';
 }
 
+// For a question about leaving the editor: saves the map, and says whether that worked.
+const saveMapNow = async () => { await saveEdited(); return !editorChanged(); };
+
 async function saveEdited() {
   if (!editorChanged()) { return; }
   const coords = editedCoords().map((v) => +v.toFixed(5));
@@ -1448,7 +1451,7 @@ function runStrays() {
     pick.setAttribute('aria-label', 'Select Map');
     for (const s of maps) { pick.add(new Option(`${s.name} (${s.leds.toLocaleString()} lights)`, s.id, false, s.id === scenes.current)); }
     pick.addEventListener('change', async () => {
-      if (editorChanged() && !await ask('Open another map? The changes you have not saved to this one will be dropped.')) { pick.value = scenes.current; return; }
+      if (editorChanged() && !await ask('Open another map? The changes you have not saved to this one will be dropped.', { save: saveMapNow })) { pick.value = scenes.current; return; }
       try { sessionStorage.setItem('led-open-tool', 'tool:strays'); } catch (err) { /* it opens on the first page instead */ }
       useScene(pick.value);
       location.reload();
@@ -1655,8 +1658,8 @@ function runTool() {
 }
 
 async function selectEffect(entry) {
-  if (state.code !== state.original && !await ask('Discard your unsaved edits to "' + state.current.name + '"?')) { return; }
-  if (state.current && state.current.id === 'tool:strays' && editorChanged() && !await ask('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
+  if (state.code !== state.original && !await ask('Discard your unsaved edits to "' + state.current.name + '"?', { save: async () => { await save(); return state.code === state.original; } })) { return; }
+  if (state.current && state.current.id === 'tool:strays' && editorChanged() && !await ask('Leave the 3D map editor? The changes you have not saved will be dropped.', { save: saveMapNow })) { return; }
   closeEditor();
   const isTool = entry.kind === 'tool';
   let code = '';
@@ -1668,7 +1671,7 @@ async function selectEffect(entry) {
     const comp = compositionOf(code);
     if (comp) {
       const open = wizard.current();
-      if (wizard.dirty() && !(open && open.name === entry.name) && !await ask('Open "' + entry.name + '"? The effect in the Effect Wizard has changes that are not saved.')) { return; }
+      if (wizard.dirty() && !(open && open.name === entry.name) && !await ask('Open "' + entry.name + '"? The effect in the Effect Wizard has changes that are not saved.', { save: wizard.save })) { return; }
       if (!(open && open.name === entry.name)) { wizard.open(entry, comp); }
       showPage('wizard');
       return;
@@ -2129,7 +2132,7 @@ function bindUi() {
   $('#work-back').addEventListener('click', async () => {
     const tool = state.current && state.current.kind === 'tool';
     if (state.current && state.current.id === 'tool:strays') {
-      if (editorChanged() && !await ask('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
+      if (editorChanged() && !await ask('Leave the 3D map editor? The changes you have not saved will be dropped.', { save: saveMapNow })) { return; }
       closeEditor();
       state.current = null;
     }

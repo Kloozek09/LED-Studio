@@ -1,5 +1,5 @@
 // Questions and messages shown inside the page, in place of the browser's own pop-up boxes.
-//   ask(text)              a question with two buttons; resolves true or false
+//   ask(text)              a question with two buttons; resolves true or false. With { save }, a Save button too
 //   tell(text)             a message with one button
 //   askText(label, value)  a line of text to type; resolves the text, or null if it was cancelled
 // A text that opens with a question ("Leave this effect? It has changes...") has the question as its heading.
@@ -32,6 +32,7 @@ function show(text, build) {
     };
     const keys = build(box, done, head);
     const onKey = (e) => {
+      if (keys.busy) { return; }                    // it is saving, perhaps with a question of its own on screen
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); keys.no(); }
       else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); keys.yes(); }
       else if (e.key !== 'Tab') { e.stopPropagation(); }                    // the page's own shortcuts wait their turn
@@ -50,8 +51,17 @@ export function ask(text, opts) {
     const yes = make('button', { type: 'button', className: /^(Delete|Discard|Replace)$/.test(word) ? 'danger' : 'primary', textContent: word });
     no.addEventListener('click', () => done(false));
     yes.addEventListener('click', () => done(true));
-    box.append(make('div', { className: 'dialog-buttons' }, no, yes));
-    return { yes: () => done(true), no: () => done(false), focus: () => yes.focus() };
+    // A question about leaving unsaved work also offers to save it, at the left. opts.save does the saving and
+    // says whether it worked: if so the answer is yes (carry on), if not it is no (stay, and see what went wrong).
+    let keep = null;
+    if (opts && opts.save) {
+      keep = make('button', { type: 'button', className: 'primary dialog-save', textContent: 'Save' });
+      keep.addEventListener('click', async () => { if (keys.busy) { return; } keys.busy = true; box.parentElement.hidden = true; let ok = false; try { ok = !!(await opts.save()); } catch (err) { ok = false; } done(ok); });
+      yes.className = 'danger';
+    }
+    box.append(make('div', { className: 'dialog-buttons' }, keep, no, yes));
+    const keys = { busy: false, yes: () => (keep ? keep.click() : done(true)), no: () => done(false), focus: () => (keep || yes).focus() };
+    return keys;
   });
 }
 

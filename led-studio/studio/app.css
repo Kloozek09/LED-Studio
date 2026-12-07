@@ -645,3 +645,5 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .side-msg #lights-away { margin-top: 0; padding: 0 4px; }
 
 .dialog-card input.dialog-text { width: 100%; letter-spacing: normal; }
+.dialog-buttons .dialog-save { margin-right: auto; }
+.dialog[hidden] { display: none; }

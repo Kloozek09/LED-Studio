@@ -1019,7 +1019,7 @@ export function createWizard(host) {
   }
 
   async function leaveToStart() {
-    if (dirty() && !await ask('Leave this effect? It has changes that are not saved.')) { return; }
+    if (dirty() && !await ask('Leave this effect? It has changes that are not saved.', { save: async () => { await save(); return !dirty(); } })) { return; }
     wz.comp = null;
     saveDraft();
     showStart();
@@ -1118,6 +1118,7 @@ export function createWizard(host) {
     togglePlay() { if (wz.comp) { setPlaying(!wz.playing); } },
     liveAnim: () => (!wz.comp || !wz.anim ? null : wz.comp.room ? wz.live : wz.anim.real ? wz.anim : null),      // what to show on the real lights
     current: () => wz.entry,
+    save: async () => { await save(); return !dirty(); },         // for a question elsewhere about leaving this effect unsaved
     // Changing the scene to work on loads the page again. hold() is the effect being edited, to be handed back
     // to resume() afterwards so the work carries on where it was.
     hold: () => (wz.comp ? { comp: wz.comp, entry: wz.entry ? wz.entry.name : '', cats: wz.cats, dirty: dirty() } : null),
