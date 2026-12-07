@@ -458,7 +458,7 @@
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'lighter';
-    const r = Math.max(1, w / 110), base = frame * p.count * 3, xy = p.xy;
+    const r = Math.max(0.6, w / 190), base = frame * p.count * 3, xy = p.xy;       // small dots, as in LED Studio
     for (let i = 0; i < p.count; i++) {
       const o = base + i * 3, red = bytes[o], green = bytes[o + 1], blue = bytes[o + 2];
       if (red < 14 && green < 14 && blue < 14) { continue; }
