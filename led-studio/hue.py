@@ -48,6 +48,18 @@ def _direct():
     return _opener
 
 
+TRACE = None                                        # server.py puts the detailed log's writer here
+
+
+def said(text):
+    """A line for the detailed log. A bridge's keys are never part of one."""
+    if TRACE:
+        try:
+            TRACE(text)
+        except Exception:
+            pass
+
+
 class HueError(Exception):
     pass
 
@@ -62,7 +74,9 @@ def bridge_info(ip, timeout=4):
     except (OSError, ValueError, http.client.HTTPException):
         return None
     if not isinstance(d, dict) or not d.get("bridgeid"):
+        said("Asked %s whether it is a Hue bridge: it is not" % ip)
         return None
+    said("Asked %s whether it is a Hue bridge: %s, model %s, software %s" % (ip, str(d.get("name"))[:60], d.get("modelid"), d.get("swversion") or d.get("apiversion")))
     return {"ip": ip, "name": str(d.get("name") or "Hue bridge")[:60], "model": str(d.get("modelid") or ""), "id": str(d.get("bridgeid"))}
 
 
@@ -95,6 +109,7 @@ def find_bridges(seconds=2.5):
                 found.add(sender[0])
     finally:
         sock.close()
+    said("Looked for Hue bridges on the home network for %s s: %s" % (seconds, ", ".join(sorted(found)) or "none answered"))
     return found
 
 
@@ -110,6 +125,7 @@ def pair(ip, timeout=6):
         raise HueError("The bridge is not answering (%s)." % e.__class__.__name__)
     first = reply[0] if isinstance(reply, list) and reply and isinstance(reply[0], dict) else {}
     got = first.get("success") or {}
+    said("Asked the bridge at %s to let this program in: %s" % (ip, "it did" if got.get("username") else str(first.get("error", {}).get("description", "no answer that makes sense"))[:120]))
     if got.get("username") and got.get("clientkey"):
         return {"key": str(got["username"]), "client_key": str(got["clientkey"])}
     if first.get("error", {}).get("type") == 101:      # "link button not pressed"
@@ -129,28 +145,39 @@ class Bridge:
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request("https://%s:%d%s" % (self.ip, HTTPS_PORT, path), data=data, method=method,
                                      headers={"hue-application-key": self.key, "Content-Type": "application/json"})
+        began, asked = time.monotonic(), "Bridge %s: %s %s%s" % (self.ip, method, path, "" if body is None else " " + json.dumps(body)[:200])
+
+        def failed(why):
+            said("%s failed after %d ms: %s" % (asked, (time.monotonic() - began) * 1000, why))
         try:
             with _direct().open(req, timeout=self.timeout) as r:
                 raw = r.read()
                 if headers:
+                    said("%s took %d ms (its headers were wanted)" % (asked, (time.monotonic() - began) * 1000))
                     return {str(k).lower(): v for k, v in r.headers.items()}
         except urllib.error.HTTPError as e:
+            failed("HTTP %s" % e.code)
             if e.code in (401, 403):
                 raise HueError("The bridge no longer lets this program in. Set these lights up again.")
             raise HueError("The bridge refused that (%s)." % e.code)
         except (OSError, ValueError, http.client.HTTPException) as e:
+            failed("%s: %s" % (e.__class__.__name__, e))
             raise HueError("The bridge is not answering (%s)." % e.__class__.__name__)
         try:
             reply = json.loads(raw.decode() or "{}")
         except ValueError:
+            failed("an answer that is not JSON, %d bytes" % len(raw))
             raise HueError("The bridge's answer made no sense.")
         if not isinstance(reply, dict):
+            failed("an answer of the wrong shape")
             raise HueError("The bridge's answer made no sense.")
         errors = reply.get("errors")
         if errors:
             first = errors[0] if isinstance(errors, list) and isinstance(errors[0], dict) else {}
+            failed("the bridge said %s" % str(first.get("description", "no"))[:200])
             raise HueError("The bridge said: %s" % str(first.get("description", "no"))[:120])
         data = reply.get("data", [])
+        said("%s took %d ms and gave %d things, %d bytes" % (asked, (time.monotonic() - began) * 1000, len(data) if isinstance(data, list) else 0, len(raw)))
         return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
 
     def get(self, kind):
@@ -246,10 +273,13 @@ def release(bridge, area_id, before, app_id=None):
             except HueError:
                 app_id = None
         if who != app_id:
+            said("Bridge %s: area %s is being streamed to by something else, so it and its lights are left alone" % (bridge.ip, area_id))
             return []
     bridge.stop(area_id)
     time.sleep(0.3)                                 # the bridge needs a moment before the lights take orders again
-    return bridge.put_back(before)
+    failed = bridge.put_back(before)
+    said("Bridge %s: area %s released; %d lights put back, %d could not be%s" % (bridge.ip, area_id, len(before) - len(failed), len(failed), ": " + ", ".join(failed) if failed else ""))
+    return failed
 
 
 def state_of(light):
@@ -289,9 +319,12 @@ class Stream:
             raise HueError("Something else is streaming to these lights (a TV or music sync, perhaps). Stop it there first.")
         self.before = before if before is not None else bridge.light_states(area_id)
         bridge.start(area_id)
+        began = time.monotonic()
         try:
             self.link = dtls_psk.Connection(bridge.ip, STREAM_PORT, identity, bytes.fromhex(bridge.client_key))
+            said("Bridge %s: the stream to area %s opened in %d ms; %d lights' settings noted to put back" % (bridge.ip, area_id, (time.monotonic() - began) * 1000, len(self.before)))
         except Exception as e:
+            said("Bridge %s: the stream to area %s could not be opened after %d ms (%s: %s)" % (bridge.ip, area_id, (time.monotonic() - began) * 1000, e.__class__.__name__, e))
             try:
                 bridge.stop(area_id)
             except HueError:

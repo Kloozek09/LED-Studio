@@ -28,6 +28,7 @@ import hashlib
 import hmac
 import importlib.util
 import json
+import logbook
 import os
 import platform
 import re
@@ -157,6 +158,8 @@ def load_engine(scene):
                     "mirror": lambda path, body: mirror(scene, path, body)}
     spec.loader.exec_module(engine)
     scene["engine"] = engine
+    log('Scene "%s" (%s) loaded: %s' % (scene["name"], scene["id"], "; ".join(
+        "%s at %s, %s, %d lights%s" % (c.name, c.ip, c.kind, c.leds, (" (%s)" % c.sku) if getattr(c, "sku", "") else "") for c in engine.CONTROLLERS) or "no lights set up yet"))
     engine.start()
 
 
@@ -428,6 +431,7 @@ def mirror(scene, path, body):
     if path not in SYNCED_ACTIONS or not scene["engine"].CONTROLLERS:
         return
     for other in partners(scene):
+        log('In sync: "%s" repeats %s %s from "%s"' % (other["name"], path, logbook.safe(body), scene["name"]), True)
         threading.Thread(target=other["engine"].apply_action, args=(path, body), daemon=True).start()
 
 
@@ -506,17 +510,21 @@ def one_line(text, limit=600):
     return re.sub(r"[\x00-\x1f\x7f]+", " ", str(text))[:limit].strip()
 
 
-def log(text, detail=False):
-    """Adds to the log, with the time. detail=True is kept only while "Detailed logging" is switched on."""
+def log(text, detail=False, where=None):
+    """Adds to the log: the time, where in the program the line was written from (file.function:line, and the
+    thread if it is not the main one), then the words. detail=True is kept only while "Detailed logging" is on."""
     if LOG["file"] is None or (detail and not LOG["detail"]):
         return
+    now = time.time()
+    place, who = where or logbook.where(1), logbook.thread()
     lines = str(text).rstrip().split("\n")
-    entry = time.strftime("%Y-%m-%d %H:%M:%S ") + lines[0] + "".join("\n    " + more for more in lines[1:]) + "\n"
+    entry = "%s.%03d [%s%s] %s%s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)), int(now * 1000) % 1000, place, " " + who if who else "",
+                                    lines[0], "".join("\n    " + more for more in lines[1:]))
     with LOG_LOCK:
         try:
             LOG["file"].write(entry)
             LOG["size"] += len(entry.encode("utf-8", "replace"))
-            if LOG["size"] > LOG_LIMIT:                 # full: it becomes .1, the old .1 becomes .2, the old .2 goes
+            if LOG["size"] > LOG_LIMIT * (4 if LOG["detail"] else 1):      # full: it becomes .1, the old .1 becomes .2, the old .2 goes
                 LOG["file"].close()
                 for older, newer in ((".1.log", ".2.log"), (".log", ".1.log")):
                     if os.path.exists(LOG_FILE[:-4] + older):
@@ -542,7 +550,7 @@ class Printed:
             *whole, self.rest = (self.rest + text).split("\n")
         for line in whole:
             if line.strip():
-                log(line.rstrip())
+                log(line.rstrip(), where="printed")
         return len(text)
 
     def flush(self):
@@ -564,11 +572,30 @@ def open_log():
     except OSError:
         LOG["file"] = None                              # nowhere to write: carry on without one
         return
-    LOG["detail"] = settings().get("detail") is True
+    set_detail(settings().get("detail") is True)
     sys.stdout, sys.stderr = Printed(sys.stdout), Printed(sys.stderr)
     log("---------- LED Studio %s starting ----------" % VERSION)
-    log("System: %s; Python %s; %s" % (platform.platform(), sys.version.split()[0], "started without a window" if NO_WINDOW else "started with somewhere to print"))
+    log("System: %s; Python %s (%s); %s" % (platform.platform(), sys.version.split()[0], sys.executable, "started without a window" if NO_WINDOW else "started with somewhere to print"))
     log("Program folder: %s; data folder: %s; detailed logging %s" % (HERE, os.path.abspath(MAIN_DATA), "on" if LOG["detail"] else "off"))
+    log("Started as: %s; time zone %s; process %d" % (" ".join(logbook.safe_path(a, 120) for a in sys.argv[1:]) or "(no options)", "/".join(time.tzname), os.getpid()))
+    # An error in a thread of its own that nothing caught: into the log in full, with the thread it was in.
+    def uncaught(kind, value, trace, thread=None):
+        log("An error nothing dealt with%s:\n%s" % (" in thread %s" % thread.name if thread is not None else "", "".join(traceback.format_exception(kind, value, trace)).rstrip()),
+            where="uncaught")
+    sys.excepthook = uncaught
+    if hasattr(threading, "excepthook"):
+        threading.excepthook = lambda a: uncaught(a.exc_type, a.exc_value, a.exc_traceback, a.thread)
+    # What goes to and from a Hue bridge or a Govee light is written down by those modules through these, in detail.
+    for name in ("hue", "govee"):
+        try:
+            __import__(name).TRACE = (lambda label: lambda text: log(text, True, label))(name)
+        except Exception:
+            pass
+
+
+def set_detail(on):
+    """Switches "Detailed logging": the function-by-function account, and every message to and from the lights."""
+    LOG["detail"] = logbook.STATE["detail"] = bool(on)
 
 
 def note_page(handler, body, studio):
@@ -582,9 +609,15 @@ def note_page(handler, body, studio):
             began, count = now, 0
         PAGE_NOTES[ip] = (began, count + 1)
     if count < 20:
-        log("Page error in %s, on %s: %s: %s%s | browser: %s" % (
-            "LED Studio" if studio else "the Remote", ip, one_line(body.get("kind") or "error", 40), one_line(body.get("message") or "", 600),
-            (" | at " + one_line(body["where"], 200)) if body.get("where") else "", one_line(handler.headers.get("User-Agent") or "?", 160)))
+        text = "Page %s in %s, on %s: %s%s%s | browser: %s" % (
+            one_line(body.get("kind") or "error", 40), "LED Studio" if studio else "the Remote", ip, one_line(body.get("message") or "", 600),
+            (" | at " + one_line(body["where"], 400)) if body.get("where") else "",
+            (" | on its %s page" % one_line(body["page"], 40)) if body.get("page") else "", one_line(handler.headers.get("User-Agent") or "?", 160))
+        if body.get("stack"):
+            text += "\n" + "\n".join(one_line(line, 300) for line in str(body["stack"]).split("\n")[:12])
+        if body.get("trail"):                           # what was pressed and asked for just before, oldest first
+            text += "\nbefore that: " + one_line(body["trail"], 1500)
+        log(text, where="page")
 
 
 def tail(path, most):
@@ -629,10 +662,19 @@ def report():
             lines += s["engine"].report() + ["sync group: %s" % (group_of(s) or "none"), ""]
         except Exception as e:
             lines += ['"%s" (%s): could not be described (%s: %s)' % (s["name"], s["id"], e.__class__.__name__, e), ""]
+    for title, part in (("Server settings", report_settings), ("The Scene Builder", report_builder), ("This computer", report_machine),
+                        ("Files in the data folder", report_files)):
+        try:
+            lines += ["== %s ==" % title] + part() + [""]
+        except Exception as e:
+            lines += ["== %s ==" % title, "could not be described (%s: %s)" % (e.__class__.__name__, e), ""]
     setup = tail(os.path.join(LOG_DIR, "setup.log"), 60000)
     if setup:
         lines += ["== The Windows setup program (logs/setup.log) ==", setup.rstrip(), ""]
-    lines.append("== The log, oldest first ==")
+    lines += ["== The log, oldest first ==",
+              "Each line: the time, [where in the program it was written from, and the thread if not the main one], then what happened.",
+              "With Detailed logging on there is also: every request (and how long it took), each function as it starts (->) and",
+              "ends (<-), and every message to and from the lights."]
     room = 1500000
     kept = []
     for name in (".log", ".1.log", ".2.log"):           # newest file first, until there is enough
@@ -643,6 +685,91 @@ def report():
         if room <= 0:
             break
     return "\n".join(lines + (kept or ["(nothing has been written yet)"])) + "\n"
+
+
+def report_settings():
+    """What is kept for the whole server, with anything secret left out."""
+    stored = settings()
+    out = ["%s: %s" % (k, "(set)" if k in ("pin", "protect") and stored[k] else "%d devices remembered" % len(stored[k]) if k == "sessions" and isinstance(stored[k], dict)
+                       else logbook.safe(stored[k], 200)) for k in sorted(stored)]
+    registry = read_dict(REGISTRY)
+    out.append("scenes: %s" % ", ".join('"%s" (%s)' % (s["name"], s["id"]) for s in SCENES))
+    out.append("sync groups: %s" % (logbook.safe(registry.get("sync") or {}, 300)))
+    kept = categories()
+    out.append("categories: %s; effects sorted into them: %d" % (", ".join(kept["categories"]) or "none", len(kept["effects"])))
+    return out
+
+
+def report_builder():
+    built = builder()
+    out = ["scene in use: %s%s; kept scenes: %s; grid %s, snap %s" % (built["current"] or "(not kept under a name)", ", with changes not kept" if built["unsaved"] else "",
+                                                                     ", ".join(built["saved"]) or "none", built["grid"], "on" if built["snap"] else "off")]
+    for s in SCENES:
+        place, bend = built["objects"].get(s["id"]), built["bends"].get(s["id"])
+        out.append('"%s" (%s): %s%s%s' % (s["name"], s["id"], logbook.safe(place, 300) if place else "where it starts (never moved)",
+                                         "; bent, %d points" % len(bend) if bend else "", "; taken out of the scene" if s["id"] in built["out"] else ""))
+    return out
+
+
+def report_machine():
+    out = ["Python: %s at %s" % (sys.version.replace("\n", " "), sys.executable)]
+    try:
+        import ssl
+        out.append("Secure connections: %s" % ssl.OPENSSL_VERSION)
+    except ImportError:
+        out.append("Secure connections: this Python has none (Hue bridges cannot be used)")
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("10.255.255.255", 1))            # nothing is sent: this only asks which address would be used
+        out.append("This computer's address on the home network: %s" % probe.getsockname()[0])
+        probe.close()
+    except OSError as e:
+        out.append("This computer's address on the home network: not known (%s)" % e.__class__.__name__)
+    try:
+        import shutil
+        free = shutil.disk_usage(os.path.abspath(MAIN_DATA)).free
+        out.append("Free space where the data is kept: %.1f GB" % (free / 1e9))
+    except OSError:
+        pass
+    out.append("Time here: %s, time zone %s" % (time.strftime("%Y-%m-%d %H:%M:%S"), "/".join(time.tzname)))
+    try:
+        import catalog
+        data = catalog.load()
+        out.append("Model info database: %d models, %d families" % (len(data["models"]), len(data["families"])))
+    except Exception as e:
+        out.append("Model info database: could not be read (%s)" % e.__class__.__name__)
+    alive = sorted(t.name for t in threading.enumerate())
+    out.append("Threads running: %d (%s)" % (len(alive), ", ".join(alive[:40]) + (", ..." if len(alive) > 40 else "")))
+    return out
+
+
+def report_files(most=260):
+    """What is in the data folder, with sizes and when each was last changed (never what is inside)."""
+    root, out = os.path.abspath(MAIN_DATA), []
+    for folder, folders, files in os.walk(root):
+        depth = os.path.relpath(folder, root).count(os.sep) + (0 if folder == root else 1)
+        folders[:] = sorted(d for d in folders if depth < 3 and d not in ("__pycache__", "studio", "runtime", "node_modules", ".git"))
+        shown = sorted(files)
+        if os.path.basename(folder) in ("library", "previews", "layout-backups", "setup-backups") or folder == os.path.join(HERE, "studio"):
+            size = 0
+            for name in shown:
+                try:
+                    size += os.path.getsize(os.path.join(folder, name))
+                except OSError:
+                    pass
+            out.append("%s%s: %d files, %.1f MB in all" % (os.path.relpath(folder, root), os.sep, len(shown), size / 1e6))
+            continue
+        for name in shown:
+            if len(out) >= most:
+                return out + ["... and more"]
+            if name.endswith((".py", ".pyc", ".html", ".exe")) and folder == root:
+                continue                                # the program itself, when it lives in the same folder
+            try:
+                info = os.stat(os.path.join(folder, name))
+                out.append("%s: %d bytes, changed %s" % (os.path.relpath(os.path.join(folder, name), root), info.st_size, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(info.st_mtime))))
+            except OSError:
+                pass
+    return out or ["(nothing yet)"]
 
 
 # ---------- categories: sorting effects into groups such as "Christmas" or "Halloween" ----------
@@ -735,6 +862,7 @@ def settings():
 
 
 def keep_settings(**changes):
+    log("Server settings changed: %s" % ", ".join(sorted(changes)), True)        # which, never what
     with LOCK:
         stored = settings()
         stored.update(changes)
@@ -1102,7 +1230,7 @@ class Front(BaseHTTPRequestHandler):
                 self._send(200, {"ok": True}, session=new_session() if pin_record() else None)
             return
         if path in ("/api/clientlog", "/studio/api/clientlog"):    # a page reporting an error it ran into
-            body = self._json(4000) if self.command == "POST" else None
+            body = self._json(8000) if self.command == "POST" else None
             if body is not None:
                 note_page(self, body, studio)
             self._send(200 if body is not None else 400, {"ok": body is not None})
@@ -1114,9 +1242,8 @@ class Front(BaseHTTPRequestHandler):
                     self._send(400, b"Bad request.", "text/plain; charset=utf-8")
                     return
                 keep_settings(detail=body["detail"])
-                LOG["detail"] = True                    # so that the line below is written either way
-                log("Detailed logging switched %s" % ("on" if body["detail"] else "off"))
-                LOG["detail"] = body["detail"]
+                log("Detailed logging switched %s by %s" % ("on" if body["detail"] else "off", self.client_address[0]))
+                set_detail(body["detail"])
             self._send(200, {"detail": LOG["detail"], "folder": LOG_DIR, "version": VERSION, "working": LOG["file"] is not None})
             return
         if path == "/studio/api/report" and self.command == "GET":
@@ -1235,12 +1362,19 @@ class Front(BaseHTTPRequestHandler):
     def route(self):
         """Every request comes through here. An error that nothing further in dealt with is written to the log in
         full, and the page is told in plain words instead of being left waiting."""
+        began, asked = time.monotonic(), (self.command, self.path)
         try:
             self._route()
+            if LOG["detail"] and not asked[1].endswith("/api/clientlog"):
+                sent = getattr(self, "body_read", b"")
+                # what came with it is only written for requests that carry no PIN
+                with_it = "" if not sent or re.search(r"/(pin|protect|unlock|lock)\b", asked[1]) else " with " + logbook.safe_text(sent)
+                log("%s %s %s%s -> %s in %d ms" % (self.client_address[0], asked[0], logbook.safe_path(asked[1]), with_it, getattr(self, "status_sent", "?"),
+                                                 (time.monotonic() - began) * 1000), True, "request")
         except (ConnectionError, TimeoutError):
-            pass                                        # the browser went away before the answer was sent
+            log("%s went away before %s %s was answered (%d ms)" % (self.client_address[0], asked[0], logbook.safe_path(asked[1]), (time.monotonic() - began) * 1000), True, "request")
         except Exception:
-            log("A request failed: %s %s from %s\n%s" % (self.command, one_line(self.path, 200), self.client_address[0], traceback.format_exc()))
+            log("A request failed: %s %s from %s, %d ms in\n%s" % (self.command, logbook.safe_path(self.path, 200), self.client_address[0], (time.monotonic() - began) * 1000, traceback.format_exc()))
             try:
                 self.__class__ = Front
                 self._send(500, b"Something went wrong on the server. The details are in its log (LED Studio > Advanced > Problem report).", "text/plain; charset=utf-8")
@@ -1249,10 +1383,15 @@ class Front(BaseHTTPRequestHandler):
 
     do_GET = do_POST = do_PUT = do_DELETE = route
 
+    def send_response(self, code, message=None):
+        self.status_sent = code                         # for the request's line in the detailed log
+        BaseHTTPRequestHandler.send_response(self, code, message)
+
     def log_message(self, fmt, *args):
-        # Every change asked of the server is noted (never what was sent with it); plain reads only in detail.
-        log("%s %s" % (self.client_address[0], one_line(fmt % args, 300)),
-            detail=self.command not in ("POST", "PUT", "DELETE") or self.path.endswith("/api/clientlog"))
+        # Every change asked of the server is noted (never what was sent with it). Plain reads are left to the
+        # detailed log, which has a fuller line for every request (see route()).
+        if not LOG["detail"] and self.command in ("POST", "PUT", "DELETE") and not self.path.endswith("/api/clientlog"):
+            log("%s %s" % (self.client_address[0], one_line(logbook.safe_path(fmt % args), 300)), where="request")
 
 
 def hand_back_all(seconds=15):

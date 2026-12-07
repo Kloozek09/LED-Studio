@@ -32,6 +32,7 @@ import hashlib
 import io
 import ipaddress
 import json
+import logbook
 import math
 import os
 import random
@@ -56,12 +57,15 @@ import hue
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-def note(text, detail=False):
-    """Adds to the server's log (log() in server.py), marked with this scene's name. detail=True is only kept
-    while "Detailed logging" is switched on in LED Studio."""
+def note(text, detail=False, where=None):
+    """Adds to the server's log (log() in server.py), marked with this scene's name and with where in the program
+    it was written from. detail=True is only kept while "Detailed logging" is switched on in LED Studio."""
     write = SCENE.get("log")                        # noqa: F821
-    if write:
-        write("[%s] %s" % (SCENE["name"](), text), detail)       # noqa: F821
+    if write and (not detail or logbook.STATE["detail"]):
+        try:
+            write("[%s] %s" % (SCENE["name"](), text), detail, where or logbook.where(1))       # noqa: F821
+        except TypeError:                           # a server from before the log said where each line came from
+            write("[%s] %s" % (SCENE["name"](), text), detail)       # noqa: F821
 
 
 CONFIG_PATH = SCENE["config"]                      # noqa: F821  (SCENE is put here by server.py)
@@ -190,7 +194,8 @@ class Controller:
                 if self.down:
                     note("%s (%s) is answering again" % (self.name, self.ip))
                 self.down = False
-                note("%s (%s): %s %s took %d ms" % (self.name, self.ip, method, path, (time.monotonic() - began) * 1000), detail=True)
+                note("%s (%s): %s %s%s took %d ms and said %s" % (self.name, self.ip, method, path, "" if body is None else " " + logbook.safe(body), (time.monotonic() - began) * 1000,
+                                                                 logbook.safe(reply, 300)), detail=True)
                 return reply
             except ControllerError:
                 self.down = False                       # it answered, even if it said no (noted in _http)
@@ -926,6 +931,7 @@ def number(value, default, low, high):
 
 
 def remember(**changes):
+    note("Kept in this scene's memory: %s" % logbook.safe(changes, 300), detail=True)
     with MEMORY_LOCK:
         memory = recall()
         memory.update(changes)
@@ -1072,6 +1078,9 @@ class Streamer:
         nxt, nxt_pos, fade_from = None, 0.0, 0.0
         fade_mode, fade_len = "fade", self.FADE
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        tally = {"since": time.monotonic(), "frames": 0, "late": 0, "longest": 0.0, "last": time.monotonic()}       # for the detailed log
+        note("The feed begins with design %s: %d frames at %s a second, %d bytes; speed %s; transition %s; playlist %s" % (
+            cur["id"], cur["frames"], cur["fps"], len(cur["data"]), self.speed, self.transition, logbook.safe(self.playlist)), detail=True)
         try:
             def go_live(c):
                 c.go_live()
@@ -1081,8 +1090,11 @@ class Streamer:
                     c.go_live()
                 except ControllerError:
                     pass
+            took = time.monotonic()
             with self.gate:                             # an earlier feed may still be handing these lights back
                 _, errors = on_all(go_live)
+            note("Taking the lights into the feed took %d ms; in it: %s; not in it: %s" % (
+                (time.monotonic() - took) * 1000, ", ".join(c.name for c in CONTROLLERS if c.ready()) or "none", "; ".join(errors) or "none"), detail=True)
             if len(errors) == len(CONTROLLERS):
                 raise ControllerError(errors[0])
             started.set()
@@ -1106,6 +1118,7 @@ class Streamer:
                         try:
                             nxt, nxt_pos, fade_from = self.load(want), 0.0, now
                             self.current = want
+                            note("Changing from design %s to %s (%d frames at %s a second), by %s" % (cur["id"], want, nxt["frames"], nxt["fps"], self.transition), detail=True)
                             fade_mode = self.transition
                             if fade_mode == "random":
                                 dice = random.Random("%s %d" % (want, time.time() // 10)) if synced else random    # synced scenes roll the same
@@ -1113,7 +1126,8 @@ class Streamer:
                             fade_len = self.FADE if fade_mode in ("fade", "sparkle") or fade_mode not in QUEUES else 3.6
                             if PREVIEW_ID in (want, cur["id"]):
                                 fade_mode, fade_len = "fade", 0.5               # the studio's preview switches at once, no show
-                        except (OSError, ValueError, KeyError):
+                        except (OSError, ValueError, KeyError) as e:
+                            note("Design %s could not be read to change to it (%s: %s)" % (want, e.__class__.__name__, e))
                             scene_from = now            # that design has gone; try the next one after another interval
                     elif want:
                         scene_from = now
@@ -1149,10 +1163,12 @@ class Streamer:
                 # Asked in the background every few seconds, so a slow or missing leader never stalls the feed.
                 if check is not None and check.done():
                     try:
-                        if check.result() != "rt":
+                        said = check.result()
+                        if said != "rt":
+                            note("Playing ends: %s is no longer in live mode (it says \"%s\"), so something else has taken the lights" % (CONTROLLERS[0].name, said))
                             break
-                    except ControllerError:
-                        pass
+                    except ControllerError as e:
+                        note("The leader could not be asked whether it is still in live mode: %s" % e, detail=True)
                     check = None
                 if check is None and now - last_check > 5:
                     last_check = now
@@ -1165,9 +1181,19 @@ class Streamer:
                         POOL.submit(renew, c)
                 due += 1.0 / fps
                 wait = due - time.monotonic()
+                tally["frames"] += 1
+                tally["longest"], tally["last"] = max(tally["longest"], time.monotonic() - tally["last"]), time.monotonic()
+                if wait < 0:
+                    tally["late"] += 1
+                if now - tally["since"] >= 30:          # twice a minute, how the feed is doing
+                    note("The feed: design %s%s, %d frames in %d s (aiming at %s a second), %d of them late, longest gap %d ms; in it: %s; away: %s" % (
+                        cur["id"], " changing to %s" % nxt["id"] if nxt is not None else "", tally["frames"], now - tally["since"], round(fps * 1.0, 1), tally["late"], tally["longest"] * 1000,
+                        ", ".join(c.name for c in CONTROLLERS if c.ready()) or "none", ", ".join(c.name for c in CONTROLLERS if c.down) or "none"), detail=True)
+                    tally.update(since=now, frames=0, late=0, longest=0.0)
                 if wait > 0:
                     stop_flag.wait(wait)
                 elif wait < -0.25:                  # fell behind: carry on from now, not in a burst to catch up
+                    note("The feed fell %d ms behind and carries on from now" % (-wait * 1000), detail=True)
                     due = time.monotonic()
         except Exception as e:
             self.error = str(e) if isinstance(e, ControllerError) else "Streaming stopped (%s)" % e.__class__.__name__
@@ -1184,12 +1210,16 @@ class Streamer:
                     c.end_live()
                 except Exception as e:
                     note("%s could not be handed back cleanly (%s: %s)" % (c.name, e.__class__.__name__, e))
+            took = time.monotonic()
             with self.gate:
                 # Lights that were borrowed for the feed go back to their owner, all at once so that one slow
                 # light does not keep the rest waiting. Not if another feed has started since: they are its now.
                 if self.thread is me or not self.alive():
                     for waiting in [POOL.submit(hand_back, c) for c in list(CONTROLLERS)]:
                         waiting.result()
+                    note("The feed has ended (%s) and the lights were handed back in %d ms" % ("it was stopped" if stop_flag.is_set() else "by itself", (time.monotonic() - took) * 1000), detail=True)
+                else:
+                    note("An earlier feed has ended; its lights are in a newer feed already, so nothing is handed back", detail=True)
             if self.thread is me and not stop_flag.is_set():        # it ended by itself: the lights' owner took them back
                 self.current = None
                 self.playlist = None
@@ -1469,9 +1499,10 @@ def health():
                 if STREAMER.feeding():
                     c.go_live()
             again.pop(c.ip, None)
-        except ControllerError:
+        except ControllerError as e:
             wait = min(600, again.get(c.ip, (0, HEALTH_EVERY))[1] * 2)
             again[c.ip] = (time.monotonic() + wait, wait)
+            note("%s could not be brought into the feed (%s); it will be tried again in %d s" % (c.name, e, wait), detail=True)
             raise
 
     while SCENE.get("alive", True):                 # noqa: F821
@@ -1496,6 +1527,7 @@ def health():
                         if not lead.down and lead.mode() != "rt":
                             continue                # the lights are being run from their own app: the feed is about to step aside
                         if c.kind == "hue" and c.ready() and c.lost():
+                            note("%s: its bridge has ended the stream by itself; opening it again" % c.name)
                             c.let_go()              # its bridge ended the stream by itself: open it again
                         if not c.ready() or c.mode() != "rt":
                             join(c)
@@ -2455,7 +2487,76 @@ def report():
         except Exception as e:
             said = "could not be asked (%s)" % e.__class__.__name__
         lines.append("  - %s at %s, set up as %d lights of %d bytes: %s" % (c.name, c.ip, c.leds, c.bytes_per_led, said))
+        extra = ["kind %s" % c.kind, "marked as %s" % ("away" if c.down else "answering"), "in the feed" if c.ready() else "not in the feed"]
+        if getattr(c, "sku", ""):
+            extra.append("model %s" % c.sku)
+        if spacing_of(c):
+            extra.append("lights %s cm apart" % spacing_of(c))
+        if c.kind == "hue":
+            extra.append("channels %s" % logbook.safe(c.channels, 200))
+            extra.append("settings kept to put back: %s" % ("yes" if os.path.exists(c._kept()) else "none"))
+        lines.append("      " + "; ".join(extra))
+    for part in (report_feed, report_memory, report_map, report_library):
+        try:
+            lines += ["  " + line for line in part()]
+        except Exception as e:
+            lines.append("  (%s could not be described: %s: %s)" % (part.__name__, e.__class__.__name__, e))
     return lines
+
+
+def report_feed():
+    s = STREAMER
+    return ["feed: %s; design %s; asked to change to %s; playlist %s every %s s; speed %s; transition %s; ending %s; last problem: %s" % (
+        "running" if s.alive() else "not running", s.current, s.request, logbook.safe(s.playlist), s.seconds, s.speed, s.transition, s.ending, s.error or "none")]
+
+
+def report_memory():
+    """What this scene remembers between runs (never a PIN: those are the server's, not a scene's)."""
+    memory = recall()
+    out = ["remembered: " + "; ".join("%s: %s" % (k, logbook.safe(memory[k], 200)) for k in sorted(memory) if k not in ("pin", "sessions", "favorites", "hidden", "schedule", "playlist"))]
+    out.append("favorites: %d; hidden: %d; playlist: %s; timers: %s" % (
+        len(memory.get("favorites") or []), len(memory.get("hidden") or []), logbook.safe(memory.get("playlist"), 300), logbook.safe(memory.get("schedule"), 400)))
+    return out
+
+
+def report_map():
+    try:
+        with open(LAYOUT, encoding="utf-8") as f:
+            layout = json.load(f)
+    except (OSError, ValueError) as e:
+        return ["3D map: could not be read (%s)" % e.__class__.__name__]
+    coords = layout.get("coords") or []
+    out = ["3D map: %s lights, %d numbers (3 a light), %d strands%s" % (layout.get("ledCount"), len(coords), len(layout.get("strings") or []),
+                                                                      "; made flat, height kept %s" % layout["tall"] if "tall" in layout else "")]
+    if coords and len(coords) % 3 == 0:
+        for axis, name in enumerate(("across", "up", "deep")):
+            values = coords[axis::3]
+            out.append("    %s: from %.3f to %.3f" % (name, min(values), max(values)))
+    for d in layout.get("devices") or []:
+        out.append("    map device: %s" % logbook.safe(d, 400))
+    return out
+
+
+def report_library(most=40):
+    """The designs on this scene's mobile view: how many were drawn for which map, and the first of them."""
+    designs = library_designs()
+    out = ["designs on the mobile view: %d" % len(designs)]
+    marks = {}
+    for d in designs:
+        mark = "map %s, whole scene %s" % (d.get("map", "?"), d.get("scene", "-"))
+        marks[mark] = marks.get(mark, 0) + 1
+    for mark, count in sorted(marks.items(), key=lambda kv: -kv[1]):
+        out.append("    %d drawn for %s" % (count, mark))
+    out.append("    as it is now: map %s, whole scene %s" % (map_mark(), scene_mark()))
+    for d in designs[:most]:
+        try:
+            size = os.path.getsize(os.path.join(LIBRARY, d["id"] + ".bin"))
+        except OSError:
+            size = -1
+        out.append("    %s: %s frames at %s a second, %d bytes, id %s" % (str(d.get("name"))[:60], d.get("frames"), d.get("fps"), size, d.get("id")))
+    if len(designs) > most:
+        out.append("    ... and %d more" % (len(designs) - most))
+    return out
 
 
 def setup_status():
@@ -2834,9 +2935,15 @@ class Handler(BaseHTTPRequestHandler):
         state["problems"] = problems + [p for p in state["problems"] if p not in problems]
         self._send(200, state)
 
+    def send_response(self, code, message=None):
+        self.status_sent = code                         # for the request's line in the detailed log (server.py, route())
+        BaseHTTPRequestHandler.send_response(self, code, message)
+
     def log_message(self, fmt, *args):
-        # Every change asked of the scene is noted (never what was sent with it); plain reads only in detail.
-        note("%s %s" % (self.client_address[0], re.sub(r"[^ -~]+", " ", fmt % args)[:300]), detail=self.command not in ("POST", "PUT", "DELETE"))
+        # Every change asked of the scene is noted (never what was sent with it). With detailed logging on, the
+        # front server writes a fuller line for every request instead.
+        if not logbook.STATE["detail"] and self.command in ("POST", "PUT", "DELETE"):
+            note("%s %s" % (self.client_address[0], logbook.safe_path(fmt % args)), where="request")
 
 
 def resume():
@@ -2964,3 +3071,19 @@ def stop():
         if STREAMER.alive():
             STREAMER.stop()
             on_all(lambda c: c.set_mode("movie"))
+
+
+# ---------- the detailed log: each of these functions is written down as it starts and as it ends ----------
+# (Only while "Detailed logging" is on; otherwise they run exactly as they are.) Left out on purpose: whatever runs
+# for every frame or every time a page asks how things are, which would bury everything else.
+TRACE = logbook.tracer(lambda text, detail, where: note(text, detail, where), expected=(ControllerError, StudioError))
+logbook.trace_all(globals(), (
+    "apply_action", "play", "power", "set_brightness", "set_speed", "set_playlist", "set_transition", "set_sleep", "set_schedule", "run_scheduled",
+    "find_ends", "set_hidden", "set_favorite", "borrow_tree", "return_tree", "save_design", "make_backup", "restore_backup",
+    "studio_preview", "studio_stop", "studio_send_design", "studio_remove_design", "studio_save_layout", "store_preview",
+    "setup_find", "setup_read", "setup_describe", "setup_hue_find", "setup_hue_pair", "setup_hue_areas", "setup_hue_read", "setup_govee_find",
+    "setup_govee_read", "setup_save", "rename_device", "device_spacing", "resume", "tidy_renamed", "move_design", "start", "stop", "shutdown"), TRACE)
+for _kind in (Controller, HueArea, GoveeLight):
+    logbook.trace_all(_kind, ("go_live", "end_live", "set_mode", "set_brightness", "probe", "check", "play_stored", "live_mode", "lost", "let_go",
+                              "put_back_after_a_crash"), TRACE)
+logbook.trace_all(Streamer, ("play", "stop"), TRACE)

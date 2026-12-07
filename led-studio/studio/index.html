@@ -5,23 +5,68 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LED Studio</title>
 <script>
-  // Tells the server when this page runs into an error, so that it is in the log if someone asks for help.
-  // Only the error's own words and where in the page it happened are sent; at most 20 from one visit.
+  // Tells the server when this page runs into an error, or shows someone a message that something went wrong, so
+  // that it is in the log if they ask for help. Sent with it: the error's own words and where in the page it
+  // happened, which page was open, and the last things pressed and asked of the server (a button's label, a
+  // request's address and answer; never anything typed, and never what a request carried). At most 20 a visit.
   (function () {
-    var sent = 0;
-    function tell(kind, message, where) {
-      if (sent++ >= 20) { return; }
+    var sent = 0, trail = [], last = '', plain = window.fetch ? window.fetch.bind(window) : null;
+    function mark(text) { trail.push(text); if (trail.length > 30) { trail.shift(); } }
+    function open() {
+      try { var on = document.querySelector('.nav-item.on'); return (on ? on.textContent : document.title || '').replace(/\s+/g, ' ').replace(/\s*\d+$/, '').trim().slice(0, 40); } catch (e) { return ''; }
+    }
+    function tell(kind, message, where, stack) {
+      if (!plain || sent++ >= 20) { return; }
       try {
-        fetch('api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-          body: JSON.stringify({ kind: String(kind), message: String(message).slice(0, 600), where: String(where || '').slice(0, 200) }) }).catch(function () {});
+        plain('api/clientlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
+          body: JSON.stringify({ kind: String(kind), message: String(message).slice(0, 600), where: String(where || '').slice(0, 400), page: open(),
+            stack: String(stack || '').slice(0, 1500), trail: trail.join(' > ').slice(-1500) }) }).catch(function () {});
       } catch (e) { /* nothing more can be done about it here */ }
     }
     window.addEventListener('error', function (e) {
-      tell('error', e.message || 'a file did not load', (String(e.filename || (e.target && (e.target.src || e.target.href)) || '').split('/').pop() || '') + (e.lineno ? ':' + e.lineno + ':' + e.colno : ''));
+      tell('error', e.message || 'a file did not load', (String(e.filename || (e.target && (e.target.src || e.target.href)) || '').split('/').pop() || '') + (e.lineno ? ':' + e.lineno + ':' + e.colno : ''),
+        e.error && e.error.stack);
     }, true);
     window.addEventListener('unhandledrejection', function (e) {
       var r = e.reason;
-      tell('unfinished job', r && r.message ? r.message : r, r && r.stack ? String(r.stack).split('\n').slice(1, 3).join(' ').replace(/^\s*at\s+/, '').trim() : '');
+      tell('unfinished job', r && r.message ? r.message : r, r && r.stack ? String(r.stack).split('\n').slice(1, 3).join(' ').replace(/^\s*at\s+/, '').trim() : '', r && r.stack);
+    });
+    // What was pressed: the control's own label.
+    document.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target.closest('button, a, summary, label, select, [role=tab], input[type=checkbox], input[type=range]') : null;
+      if (!t) { return; }
+      var name = t.id ? '#' + t.id : String(t.getAttribute('aria-label') || t.textContent || t.tagName).replace(/\s+/g, ' ').trim().slice(0, 30);
+      mark('pressed ' + name);
+    }, true);
+    // What was asked of the server: every change, and anything that was refused or never arrived.
+    if (plain) {
+      window.fetch = function (input, init) {
+        var url = String(input && input.url ? input.url : input), method = (init && init.method) || 'GET', began = Date.now();
+        var short = url.replace(/^https?:\/\/[^/]+/, '').split('?')[0].slice(0, 80);
+        return plain(input, init).then(function (res) {
+          if (short.indexOf('clientlog') < 0 && (method !== 'GET' || !res.ok)) { mark(method + ' ' + short + ' -> ' + res.status + ' in ' + (Date.now() - began) + ' ms'); }
+          return res;
+        }, function (err) {
+          mark(method + ' ' + short + ' -> no answer (' + (err && err.name) + ') after ' + (Date.now() - began) + ' ms');
+          throw err;
+        });
+      };
+    }
+    // A message that something went wrong, as the page shows it to the person using it.
+    function shown(node) {
+      var at = node && node.nodeType === 1 ? node : node && node.parentElement;
+      if (!at || !at.classList || !(at.classList.contains('error') || at.classList.contains('bad'))) { return; }
+      var text = String(at.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text || text === last || text.length > 400) { return; }
+      last = text;
+      mark('shown: ' + text.slice(0, 80));
+      tell('message shown', text, at.id ? '#' + at.id : at.className);
+    }
+    document.addEventListener('DOMContentLoaded', function () {
+      try {
+        new MutationObserver(function (list) { for (var i = 0; i < list.length; i++) { shown(list[i].target); } })
+          .observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+      } catch (e) { /* an old browser: errors are still reported */ }
     });
     window.reportProblem = tell;
   })();
@@ -57,10 +102,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7"/><circle cx="17" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg>
         <span>Effect Wizard</span>
       </button>
-      <button type="button" class="nav-item" data-nav="devices">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 4h-4z"/><path d="M10 7v2.5a5 5 0 1 0 4 0V7"/><path d="M12 12.5v3"/></svg>
-        <span>Devices</span>
-      </button>
       <button type="button" class="nav-item" data-nav="builder">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 20 8v8l-8 4.5L4 16V8z"/><path d="M4 8l8 4.5L20 8M12 12.5V20.5"/></svg>
         <span>Scene Builder</span>
@@ -69,13 +110,17 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="11" height="11" rx="2.5"/><path d="M17.5 9.5h1a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-1"/></svg>
         <span>Transitions</span>
       </button>
+      <button type="button" class="nav-item" data-nav="sync">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/></svg>
+        <span>Sync</span>
+      </button>
       <button type="button" class="nav-item" data-nav="tools">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>
         <span>Tools</span>
       </button>
-      <button type="button" class="nav-item" data-nav="sync">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/></svg>
-        <span>Sync</span>
+      <button type="button" class="nav-item" data-nav="devices">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6l-1 4h-4z"/><path d="M10 7v2.5a5 5 0 1 0 4 0V7"/><path d="M12 12.5v3"/></svg>
+        <span>Devices</span>
       </button>
       <button type="button" class="nav-item" data-nav="mobile">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 17.5h2"/></svg>
@@ -392,7 +437,7 @@
               <button type="button" id="report-get" class="primary">Download report</button>
             </div>
             <label class="check"><input type="checkbox" id="log-detail"> <span>Detailed logging</span></label>
-            <p class="note" id="log-note" aria-live="polite">Detailed logging also writes down every message to and from the lights. Switch it on, make the problem happen again, then download the report.</p>
+            <p class="note" id="log-note" aria-live="polite">Detailed logging also writes down every request, each step the server takes and how long it took, and every message to and from the lights. Switch it on, make the problem happen again, then download the report.</p>
             <p class="note" id="log-folder"></p>
           </div>
 

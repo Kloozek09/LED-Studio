@@ -72,6 +72,7 @@ def _listen():
             except OSError:
                 pass
         _listener = sock
+        said("Listening for Govee lights' answers on port %d; this computer's address is %s" % (ANSWER_PORT, mine or "not known"))
         _send = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         if mine:                                    # the search leaves by the home network, whatever else this machine is on
             try:
@@ -79,6 +80,32 @@ def _listen():
             except OSError:
                 pass
         threading.Thread(target=_receive, daemon=True).start()
+
+
+TRACE = None                                        # server.py puts the detailed log's writer here
+
+
+def said(text):
+    """A line for the detailed log."""
+    if TRACE:
+        try:
+            TRACE(text)
+        except Exception:
+            pass
+
+
+def _packet_words(pt):
+    """What a frame-by-frame message says, for the log."""
+    try:
+        raw = base64.b64decode(str(pt or ""))
+    except ValueError:
+        return "?"
+    if len(raw) >= 5 and raw[0] == 0xBB:
+        kind = {0xB0: "a frame of %d sections" % (raw[5] if len(raw) > 5 else 0), 0xB1: "frame-by-frame mode %s" % ("on" if raw[4] else "off"),
+                0xB2: "frame-by-frame mode is %s" % ("on" if raw[4] else "off")}.get(raw[3])
+        if kind:
+            return kind
+    return "%d bytes" % len(raw)
 
 
 def _receive():
@@ -95,6 +122,7 @@ def _receive():
             continue
         if not isinstance(body, dict):
             continue
+        said("Light %s answered %s: %s" % (sender[0], command, _packet_words(body.get("pt")) if command == "status" else json.dumps(body)[:240]))
         with _lock:
             for address, wanted, answers in _waiting:
                 if wanted == command and address in (None, sender[0]):
@@ -120,15 +148,19 @@ def _collect(address, command, send, seconds, first=True):
     finally:
         with _lock:
             _waiting.remove(entry)
+    if not answers and address:
+        said("Light %s gave no answer to %s in %s s" % (address, command, seconds))
     return answers
 
 
 def command(ip, name, data=None):
     """Sends one command to a light. Nothing comes back for most of them."""
     _listen()
+    said("Light %s is sent %s: %s" % (ip, name, _packet_words((data or {}).get("pt")) if name == "razer" else json.dumps(data or {})[:200]))
     try:
         _send.sendto(json.dumps({"msg": {"cmd": name, "data": data or {}}}).encode(), (ip, COMMAND_PORT))
     except OSError as e:
+        said("Light %s could not be sent %s (%s: %s)" % (ip, name, e.__class__.__name__, e))
         raise GoveeError("That light cannot be reached (%s)." % e.__class__.__name__)
 
 
@@ -146,6 +178,8 @@ def search(seconds=3.0, also=()):
     for sender, d in _collect(None, "scan", send, seconds, first=False):
         found[sender] = {"sku": str(d.get("sku") or "")[:20], "id": str(d.get("device") or "")[:40],
                          "hard": str(d.get("wifiVersionHard") or "")[:20], "soft": str(d.get("wifiVersionSoft") or "")[:20]}
+    said("Searched for Govee lights for %s s (also asked: %s): %s" % (seconds, ", ".join(also) or "nobody directly",
+                                                                     "; ".join("%s is a %s" % (ip, f["sku"] or "light") for ip, f in sorted(found.items())) or "none answered"))
     return found
 
 
