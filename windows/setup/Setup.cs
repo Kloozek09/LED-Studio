@@ -22,6 +22,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.ServiceProcess;
 using System.Threading;
 using System.Windows.Forms;
@@ -39,6 +40,7 @@ class Options
 {
     public string Dir = Core.DefaultDir;
     public bool Startup = true, Service = true, Firewall = true, Desktop = false, Shortcuts = true, Launch = true;
+    public bool Clean = false;      // a clean install: the program's own files are taken away first; what the person made is kept
 }
 
 static class Core
@@ -188,6 +190,21 @@ static class Core
         catch { return false; }
     }
 
+    // True if the Windows service runs the copy in this folder (or if that cannot be told).
+    static bool ServiceIsFor(string dir)
+    {
+        try
+        {
+            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name))
+            {
+                string path = key == null ? null : key.GetValue("ImagePath") as string;
+                if (path == null) { return true; }
+                return path.Trim().Trim('"').StartsWith(Path.GetFullPath(dir).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+            }
+        }
+        catch { return true; }
+    }
+
     static bool ServiceStop()
     {
         try
@@ -303,7 +320,9 @@ static class Core
     public static bool StopServer(string dir)
     {
         string pidFile = Path.Combine(dir, "server.pid");
-        bool stopped = ServiceInstalled() && ServiceStop();
+        // The service is only stopped if it is this folder's: setting up a second copy somewhere else (as a test
+        // does) must not stop the one already running.
+        bool stopped = ServiceInstalled() && ServiceIsFor(dir) && ServiceStop();
         try
         {
             int id;
@@ -405,6 +424,49 @@ static class Core
         finally { try { File.Delete(file); } catch { } }
     }
 
+    // The program's own files and folders. Everything else in the folder is the owner's: their lights' setup and
+    // map, scenes, effects (studio\my-effects), what is on the mobile view, timers, PINs, bridge keys and backups.
+    static readonly string[] OwnFiles = { "server.py", "engine.py", "dtls_psk.py", "hue.py", "govee.py", "catalog.py", "catalog.json", "logbook.py", "index.html", "lock.html",
+        "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "server.stop", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json" };
+    static readonly string[] OwnFolders = { "runtime", "__pycache__", "studio\\js", "studio\\models" };
+
+    // Which version the copy in a folder is, as its server.py says, or null if it cannot be told.
+    public static string InstalledVersion(string dir)
+    {
+        try
+        {
+            Match m = Regex.Match(File.ReadAllText(Path.Combine(dir, "server.py")), "VERSION = \"([0-9.]+)\"");
+            return m.Success ? m.Groups[1].Value : null;
+        }
+        catch { return null; }
+    }
+
+    // 1 if version a is newer than b, -1 if older, 0 if the same (or either cannot be read).
+    public static int CompareVersions(string a, string b)
+    {
+        System.Version x, y;
+        if (a == null || b == null || !System.Version.TryParse(a, out x) || !System.Version.TryParse(b, out y)) { return 0; }
+        return x.CompareTo(y);
+    }
+
+    // A clean install's first step: the program's own files go, so that nothing of an earlier version is left
+    // behind. What the owner made is not touched. Returns how many files and folders were removed.
+    public static int RemoveOwnFiles(string dir)
+    {
+        int gone = 0;
+        foreach (string name in OwnFiles)
+        {
+            string file = Path.Combine(dir, name);
+            try { if (File.Exists(file)) { File.Delete(file); gone++; } } catch { }
+        }
+        foreach (string name in OwnFolders)
+        {
+            string folder = Path.Combine(dir, name);
+            try { if (Directory.Exists(folder)) { Directory.Delete(folder, true); gone++; } } catch { }
+        }
+        return gone;
+    }
+
     public static bool IsInstalled(string dir) { return File.Exists(Path.Combine(dir, "server.py")) && File.Exists(Path.Combine(dir, InstalledExe)); }
 
     public static string InstalledDir()
@@ -427,6 +489,7 @@ static class Core
     {
         Log(o.Dir, "---------- LED Studio Setup " + Version + " ----------");
         Log(o.Dir, "Windows " + Environment.OSVersion.Version + (Environment.Is64BitOperatingSystem ? ", 64-bit" : ", 32-bit") + "; installing into " + o.Dir + "; Python: " + python);
+        Log(o.Dir, "Was here before: " + (IsInstalled(o.Dir) ? "version " + (InstalledVersion(o.Dir) ?? "unknown") : "nothing") + "; this is " + (o.Clean ? "a clean install" : "an ordinary one"));
         Log(o.Dir, "Chosen: service " + o.Service + ", start at sign-in " + o.Startup + ", firewall rule " + o.Firewall + ", shortcuts " + o.Shortcuts + ", desktop shortcut " + o.Desktop + ", start it afterwards " + o.Launch);
         try
         {
@@ -446,6 +509,11 @@ static class Core
         string dir = o.Dir, exe = Path.Combine(dir, InstalledExe);
         say("Stopping the copy that is running...", 5);
         StopServer(dir);
+        if (o.Clean && Directory.Exists(dir))
+        {
+            say("Taking away the old program files...", 10);
+            Log(dir, "Clean install: " + RemoveOwnFiles(dir) + " of the program's own files and folders were removed; everything the owner made was left as it is.");
+        }
         say("Copying the program...", 15);
         Directory.CreateDirectory(dir);
         int added = CopyProgram(dir);
@@ -546,11 +614,9 @@ static class Core
         else
         {
             after = "";
-            foreach (string name in new[] { "server.py", "engine.py", "dtls_psk.py", "hue.py", "govee.py", "catalog.py", "catalog.json", "logbook.py", "index.html", "lock.html", "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json", InstalledExe })
-            {
-                after += "del /f /q \"" + Path.Combine(dir, name) + "\" & ";
-            }
-            foreach (string name in new[] { "runtime", "__pycache__", "studio\\js", "studio\\models" }) { after += "rmdir /s /q \"" + Path.Combine(dir, name) + "\" & "; }
+            foreach (string name in OwnFiles) { after += "del /f /q \"" + Path.Combine(dir, name) + "\" & "; }
+            after += "del /f /q \"" + Path.Combine(dir, InstalledExe) + "\" & ";
+            foreach (string name in OwnFolders) { after += "rmdir /s /q \"" + Path.Combine(dir, name) + "\" & "; }
             after += "rem";
         }
         string wait = "(for /l %i in (1,1,30) do @if exist " + q + exe + q + " (del /f /q " + q + exe + q + " >nul 2>&1 & ping -n 3 127.0.0.1 >nul))";
@@ -626,7 +692,10 @@ class Wizard : Form
     readonly Panel body = new Panel();
     readonly Button back = new Button(), next = new Button(), cancel = new Button();
     readonly Options options = new Options();
-    readonly string existing = Core.InstalledDir();
+    // (For trying the update screens without touching a real installation: a folder to treat as the one found.)
+    readonly string existing = Environment.GetEnvironmentVariable("LED_STUDIO_SETUP_SEES") ?? Core.InstalledDir();
+    readonly string was;
+    RadioButton update, clean;
     string python, note = "";
     int step;
     bool busy;
@@ -647,7 +716,7 @@ class Wizard : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Core.ExePath); } catch { }
-        if (existing != null) { options.Dir = existing; }
+        if (existing != null) { options.Dir = existing; was = Core.InstalledVersion(existing); }
 
         Panel head = new Panel();
         head.BackColor = Color.White; Place(head, 0, 0, 600, 76);
@@ -709,14 +778,26 @@ class Wizard : Form
         back.Enabled = which == Python || which == Choices;
         back.Visible = cancel.Visible = which != Done;
         next.Enabled = true;
-        next.Text = which == Choices ? (existing != null ? "Update" : "Install") : which == Done ? "Finish" : "Next >";
+        next.Text = which == Choices ? (existing == null ? "Install" : options.Clean ? "Clean install" : Verb()) : which == Done ? "Finish" : "Next >";
         if (which == Welcome)
         {
-            title.Text = existing != null ? "Update LED Studio" : "Welcome to LED Studio";
+            int newer = Core.CompareVersions(Core.Version, was);
+            title.Text = existing == null ? "Welcome to LED Studio" : newer > 0 ? "Update LED Studio" : newer < 0 ? "An older version of LED Studio" : "LED Studio is already installed";
             subtitle.Text = "Make light effects on this PC, play them from a phone.";
             if (existing != null)
             {
-                Words("LED Studio is already on this PC. This will bring it up to date.\n\nEverything you have made is kept: your lights' setup, your effects, scenes, timers and PINs.", 4, 130);
+                string have = was != null ? "LED Studio " + was + " is on this PC." : "LED Studio is already on this PC.";
+                Words(have + " This is version " + Core.Version + (newer > 0 ? ", which is newer." : newer < 0 ? ", which is OLDER than the one you have." : ", the same one.")
+                    + "\n\nEither way, everything you have made is kept: your lights' setup, your effects, scenes, timers and PINs.", 4, 76);
+                update = new RadioButton(); update.Text = Verb() + ": " + (newer > 0 ? "bring it up to date" : newer < 0 ? "go back to this older version" : "put this version's files in again");
+                Place(update, 2, 92, 548, 24); update.Checked = !options.Clean;
+                Label first = Words("The usual choice. The program's files are replaced; nothing else changes.", 116, 20);
+                first.Left = (int)(22 * scale); first.ForeColor = Color.FromArgb(90, 96, 104);
+                clean = new RadioButton(); clean.Text = "Clean install";
+                Place(clean, 2, 148, 548, 24); clean.Checked = options.Clean;
+                Label second = Words("For when something is not working. The program's own files are taken away first, so that nothing from an earlier version is left behind, and fresh ones are put in. What you have made is still kept.", 172, 54);
+                second.Left = (int)(22 * scale); second.Width = (int)(528 * scale); second.ForeColor = Color.FromArgb(90, 96, 104);
+                body.Controls.Add(update); body.Controls.Add(clean);
             }
             else
             {
@@ -742,7 +823,7 @@ class Wizard : Form
         }
         else if (which == Choices)
         {
-            title.Text = existing != null ? "Ready to update" : "Choose how it is set up";
+            title.Text = existing == null ? "Choose how it is set up" : options.Clean ? "Ready for a clean install" : "Ready to " + Verb().ToLowerInvariant();
             subtitle.Text = "These can all be changed later by running Setup again.";
             Words("Install in this folder:", 4, 20);
             folder = new TextBox(); folder.Text = options.Dir; Place(folder, 0, 28, 452, 24); folder.ReadOnly = existing != null;
@@ -764,7 +845,7 @@ class Wizard : Form
         }
         else if (which == Working)
         {
-            title.Text = existing != null ? "Updating" : "Installing";
+            title.Text = existing == null ? "Installing" : options.Clean ? "Installing afresh" : Core.CompareVersions(Core.Version, was) > 0 ? "Updating" : "Installing";
             subtitle.Text = "This takes a few seconds.";
             doing = Words("Getting ready...", 30, 40);
             bar = new ProgressBar(); Place(bar, 0, 76, 552, 22);
@@ -774,7 +855,7 @@ class Wizard : Form
         else
         {
             int[] ports = Core.Ports(options.Dir);
-            title.Text = existing != null ? "LED Studio is up to date" : "LED Studio is installed";
+            title.Text = existing != null && Core.CompareVersions(Core.Version, was) >= 0 ? "LED Studio " + Core.Version + " is installed" + (options.Clean ? ", afresh" : "") : "LED Studio is installed";
             subtitle.Text = "You will find it in the Start menu.";
             Words("On this PC, LED Studio is at:", 4, 20);
             Address("http://localhost:" + ports[1] + "/studio/", 26);
@@ -783,6 +864,13 @@ class Wizard : Form
             Words(note.Length > 0 ? note : "The first time, LED Studio walks you through finding your lights.", 130, 56).ForeColor = note.Length > 0 ? Color.FromArgb(160, 90, 0) : Color.FromArgb(90, 96, 104);
             openNow = Tick("Open LED Studio now", 200, options.Launch);
         }
+    }
+
+    // What putting this version over the one that is there is called.
+    string Verb()
+    {
+        int newer = Core.CompareVersions(Core.Version, was);
+        return newer > 0 ? "Update" : newer < 0 ? "Go back" : "Reinstall";
     }
 
     void Address(string text, int y)
@@ -818,6 +906,7 @@ class Wizard : Form
     {
         if (step == Welcome)
         {
+            if (clean != null) { options.Clean = clean.Checked; }
             next.Enabled = false; Cursor = Cursors.WaitCursor;
             python = Core.FindPython();
             Cursor = Cursors.Default;
@@ -945,9 +1034,10 @@ static class Program
         if (Has(args, "--pictures")) { new Wizard().SavePictures(After(args, "--pictures")); return 0; }
         if (Has(args, "--silent"))
         {
-            // Installs without the window, for testing: --dir <folder> --no-startup --no-firewall --no-shortcuts --no-launch
+            // Installs without the window, for testing: --dir <folder> --no-startup --no-firewall --no-shortcuts --no-launch --clean
             Options o = new Options();
             o.Dir = After(args, "--dir") ?? o.Dir;
+            o.Clean = Has(args, "--clean");
             o.Startup = !Has(args, "--no-startup"); o.Service = !Has(args, "--no-service") && !Has(args, "--no-startup"); o.Firewall = !Has(args, "--no-firewall"); o.Shortcuts = !Has(args, "--no-shortcuts"); o.Launch = !Has(args, "--no-launch");
             string log = "";
             int result = 0;
