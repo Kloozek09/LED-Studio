@@ -16,6 +16,7 @@
 import { TreeViewer } from './viewer.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { ask } from './dialogs.js';
+import { createSolids } from './solid.js';
 
 const Compose = window.Compose;
 const DRAFT = 'led-wizard-draft';
@@ -191,8 +192,17 @@ export function createWizard(host) {
           Object.assign(wz.viewer.opts, { zScale: 1, yScale: 1, size: main.size, halo: 0.5, closest: 0.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
           wz.viewer.setLayout(room.view, room.strings);
           wz.viewer.setScales(room.scales);
+          // Lights there is a 3D model of are drawn as the thing itself, filled with their sections' colors.
+          const models = room.parts.filter((p) => p.solid);
+          if (models.length && !wz.solids) { wz.solids = createSolids(wz.viewer.gl); }
+          for (const p of models) { wz.solids.want(p.solid.name); }
+          wz.viewer.solids = !models.length ? null : (mvp) => wz.solids.draw(mvp, models.map((p) => ({
+            name: p.solid.name, world: p.solid.world, turn: p.solid.turn, body: 2.1,
+            shade: (section) => { const at = 3 * (p.first + section), c = wz.rgb; return c && at + 2 < c.length ? [Math.max(0.05, c[at] / 255), Math.max(0.05, c[at + 1] / 255), Math.max(0.05, c[at + 2] / 255)] : [0.05, 0.05, 0.05]; }
+          })));
         } else {
           Object.assign(wz.viewer.opts, { zScale: model ? 1 : main.zScale || 1, yScale: model ? 2.6 : main.yScale, size: main.size * (model ? 2.2 : 1), halo: 0.5, closest: 0, exposure: main.exposure, hideFar: round, autoRotate: wz.rotate === null ? round : wz.rotate, showOff: true, showWire: !!model && !round });
+          wz.viewer.solids = null;
           wz.viewer.setLayout(coords, model ? model.strings : layout.strings);
         }
         wz.rgb = new Uint8Array(a.ledCount * 3);

@@ -3,6 +3,9 @@
 // part of the result.
 
 import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep } from './builder.js';
+import { standing, fillsItself } from './solid.js';
+import { MODELS } from './models.js';
+import { multiply } from './viewer.js';
 
 // What kind of shape a set of lights makes, so that a layer given "its own copy on each set" is laid out to suit:
 // one long run, something flat (a wall, a curtain, a window), or something upright with lights all round it.
@@ -44,7 +47,9 @@ export async function loadRoom() {
       world.push(x, m[3] * lx + m[4] * ly + m[5] * lz + p.y, m[6] * lx + m[7] * ly + m[8] * lz + p.z);
       cx += x / count;
     }
-    parts.push({ id: s.id, name: s.name, first, count, lay: layOf(own), own, layout, cx, group: s.group || 0,
+    // One light of a kind there is a 3D model of: the model is drawn with it, standing as the light does.
+    const model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
+    parts.push({ id: s.id, name: s.name, first, count, lay: layOf(own), own, layout, cx, group: s.group || 0, model, stands: model ? standing(model, p, shape.norm, m) : null,
       capacity: layout ? Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)) : 2000 });
     first += count;
   }
@@ -62,6 +67,10 @@ export async function loadRoom() {
     view[3 * i + 1] = (world[3 * i + 1] - lo[1]) / scale;
     view[3 * i + 2] = -(world[3 * i + 2] - (lo[2] + hi[2]) / 2) / scale;
   }
+  // A model stands in the picture as its lights do: the room -> picture step above, as a matrix (the viewer turns
+  // depth round again as it draws, so here depth is not turned).
+  const into = [1 / scale, 0, 0, 0, 0, 1 / scale, 0, 0, 0, 0, 1 / scale, 0, -(lo[0] + hi[0]) / 2 / scale, -lo[1] / scale, -(lo[2] + hi[2]) / 2 / scale, 1];
+  for (const p of parts) { if (p.stands) { p.solid = { name: p.model, world: multiply(into, p.stands.world), turn: p.stands.turn }; } }
   // How big to draw each light. The viewer's usual size suits a tree filling the picture, where a light's nearest
   // neighbour is about 0.035 away. Here each set gets a size to match how closely its own lights are packed in
   // this picture: a tree that is a small part of it gets small dots, a roofline's well-spaced lights bigger ones.
@@ -79,7 +88,8 @@ export async function loadRoom() {
     }
     gaps.sort((x, y) => x - y);
     const typical = gaps.length ? gaps[gaps.length >> 1] : 0.035;
-    scales.fill(Math.max(0.07, Math.min(1.2, typical / 0.035)), p.first, p.first + p.count);
+    // No dots for a light whose model is filled in with its sections' colors.
+    scales.fill(p.model && fillsItself(p.model) ? 0 : Math.max(0.07, Math.min(1.2, typical / 0.035)), p.first, p.first + p.count);
   }
   const groups = new Set(parts.map((p) => p.group));
   return {

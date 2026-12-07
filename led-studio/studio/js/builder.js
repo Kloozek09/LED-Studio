@@ -2,7 +2,7 @@
 // picture matches what you see in person. It is only a picture: nothing here is sent to the lights.
 
 import { compile, perspective, lookAt, multiply } from './viewer.js';
-import { loadGlb } from './glb.js';
+import { createSolids, standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
@@ -53,25 +53,6 @@ const LINE_FS = `
 precision mediump float;
 uniform vec3 uColor;
 void main() { gl_FragColor = vec4(uColor, 1.0); }`;
-
-// A solid shape (the 3D model of a light), shaded by which way each face looks.
-const MESH_VS = `
-attribute vec3 aPos;
-attribute vec3 aNor;
-uniform mat4 uMVP;
-uniform mat3 uTurn;
-varying vec3 vNor;
-void main() { gl_Position = uMVP * vec4(aPos, 1.0); vNor = uTurn * aNor; }`;
-
-const MESH_FS = `
-precision mediump float;
-varying vec3 vNor;
-uniform vec3 uColor;
-uniform float uLit;
-void main() {
-  float facing = max(dot(normalize(vNor), normalize(vec3(0.35, 0.8, 0.5))), 0.0);
-  gl_FragColor = vec4(uColor * mix(0.4 + 0.6 * facing, 1.0, uLit), 1.0);
-}`;
 
 const FOV = 0.7, DEG = Math.PI / 180;
 const AXIS_COLOR = ['#ff6b6b', '#5fd38d', '#6aa8ff'], AXIS_NAME = ['X', 'Y', 'Z'];
@@ -175,8 +156,7 @@ export function createBuilder() {
     cam: { t: [0, 1, 0], yaw: 0.5, pitch: 0.32, dist: 9 }, mvp: null, floor: 6, loaded: false, visible: false, bound: false
   };
   let gl = null, points = null, lines = null, solids = null, posBuf = null, colBuf = null, sizeBuf = null, gridBuf = null, gridParts = null;
-  const meshes = {};          // model name -> its parts as buffers, once loaded (or false if it could not be)
-  let total = 0, raf = 0, saveTimer = 0, last = 0, cubeBuf = null, cubeNor = null;
+  let total = 0, raf = 0, saveTimer = 0, last = 0;
 
   const glCanvas = () => $('#sb-gl');
   const size = () => { const c = glCanvas(); return [Math.max(1, c.clientWidth), Math.max(1, c.clientHeight)]; };
@@ -257,7 +237,7 @@ export function createBuilder() {
 
   function refresh() {
     const twinsOf = (o) => (o.model && MODELS[o.model] && MODELS[o.model].twins) || [];
-    const filled = (o) => !!(o.model && meshes[o.model] && (MODELS[o.model].strips || MODELS[o.model].panels));
+    const filled = (o) => !!(o.model && solids && solids.ready(o.model) && fillsItself(o.model));
     total = B.objects.reduce((n, o) => n + o.shape.n + twinsOf(o).length, 0);
     const pos = new Float32Array(total * 3), col = new Uint8Array(total * 3), big = new Float32Array(total);
     let at = 0;
@@ -454,90 +434,18 @@ export function createBuilder() {
   // The 3D models of the lights that have one, each standing where its object stands. They are solid, so they are
   // drawn with depth; the lights themselves are then drawn over them as glowing dots.
   function drawModels() {
-    const having = B.objects.filter((o) => o.model && meshes[o.model]);
-    if (!having.length) { return; }
-    gl.enable(gl.DEPTH_TEST); gl.depthMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); gl.disable(gl.BLEND);
-    gl.useProgram(solids);
-    const aPos = gl.getAttribLocation(solids, 'aPos'), aNor = gl.getAttribLocation(solids, 'aNor');
-    gl.enableVertexAttribArray(aPos); gl.enableVertexAttribArray(aNor);
-    for (const o of having) {
-      // model -> the object's map (divide by the model's height, depth turned round) -> the shape about 1 across
-      // that shapeOf() makes of the map -> sized, turned and stood in the room, exactly as the lights are.
-      const p = o.place, m = turnOf(p), k = o.shape.norm, h = MODELS[o.model].height, a = 1 / (h * k.across);
-      const s = [p.size * a, p.size * p.tall * a, p.size * a], b = [-k.cx / k.across * p.size, -k.y0 / k.across * p.size * p.tall, k.cz / k.across * p.size];
-      const model = [m[0] * s[0], m[3] * s[0], m[6] * s[0], 0, m[1] * s[1], m[4] * s[1], m[7] * s[1], 0, m[2] * s[2], m[5] * s[2], m[8] * s[2], 0,
-        m[0] * b[0] + m[1] * b[1] + m[2] * b[2] + p.x, m[3] * b[0] + m[4] * b[1] + m[5] * b[2] + p.y, m[6] * b[0] + m[7] * b[1] + m[8] * b[2] + p.z, 1];
-      gl.uniformMatrix4fv(gl.getUniformLocation(solids, 'uMVP'), false, multiply(B.mvp, model));
-      gl.uniformMatrix3fv(gl.getUniformLocation(solids, 'uTurn'), false, [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]]);
-      // The lit parts are filled with their sections' colors: what is playing, or a warm glow when nothing is.
-      const known = MODELS[o.model], idle = o.away ? [0.42, 0.46, 0.53] : o.id === B.selected ? [1, 0.89, 0.72] : [0.8, 0.66, 0.5];
-      const shade = (section) => (o.live && 3 * section + 2 < o.live.length ? [o.live[3 * section] / 255, o.live[3 * section + 1] / 255, o.live[3 * section + 2] / 255] : idle);
-      for (const part of meshes[o.model]) {
-        const strips = (known.strips || []).filter((s) => s.part === part.name && part.boxes[s.side]);
-        if (strips.length) { continue; }                 // drawn below, a section at a time
-        const panel = (known.panels || []).find((q) => q.part === part.name);
-        const on = o.id === B.selected, c = panel ? shade(panel.section) : part.lit ? [0.34, 0.31, 0.27] : part.color.map((v) => v * (on ? 2.6 : 2.1) + 0.06);
-        gl.uniform3f(gl.getUniformLocation(solids, 'uColor'), c[0], c[1], c[2]);
-        gl.uniform1f(gl.getUniformLocation(solids, 'uLit'), part.lit ? 1 : 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, part.pos); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
-        gl.bindBuffer(gl.ARRAY_BUFFER, part.nor); gl.vertexAttribPointer(aNor, 3, gl.FLOAT, false, 0, 0);
-        gl.drawArrays(gl.TRIANGLES, 0, part.count);
-      }
-      // Strips: one small block for every section, standing where that stretch of the strip is, a hair proud of it
-      // and with a sliver of a gap to the next, as the maker's own app draws them.
-      if (!cubeBuf) {
-        const f = [[0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 1], [1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0], [0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 1, 0],
-          [1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1], [0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0], [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1]];
-        const facing = [[0, 0, 1], [0, 0, -1], [-1, 0, 0], [1, 0, 0], [0, 1, 0], [0, -1, 0]];
-        cubeBuf = gl.createBuffer(); cubeNor = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, cubeBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(f.flat()), gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, cubeNor); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(facing.flatMap((n) => [n, n, n, n, n, n]).flat()), gl.STATIC_DRAW);
-      }
-      gl.uniform1f(gl.getUniformLocation(solids, 'uLit'), 1);
-      gl.bindBuffer(gl.ARRAY_BUFFER, cubeBuf); gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, cubeNor); gl.vertexAttribPointer(aNor, 3, gl.FLOAT, false, 0, 0);
-      for (const part of meshes[o.model]) {
-        for (const st of (known.strips || []).filter((q) => q.part === part.name && part.boxes[q.side])) {
-          const { lo, hi } = part.boxes[st.side], step = (hi[1] - lo[1]) / st.count, proud = 0.0004;
-          for (let k = 0; k < st.count; k++) {
-            const c = shade(st.first + k), y0 = lo[1] + step * (k + 0.07), high = step * 0.86;
-            const block = [hi[0] - lo[0] + 2 * proud, 0, 0, 0, 0, high, 0, 0, 0, 0, hi[2] - lo[2] + 2 * proud, 0, lo[0] - proud, y0, lo[2] - proud, 1];
-            gl.uniformMatrix4fv(gl.getUniformLocation(solids, 'uMVP'), false, multiply(multiply(B.mvp, model), block));
-            gl.uniform3f(gl.getUniformLocation(solids, 'uColor'), c[0], c[1], c[2]);
-            gl.drawArrays(gl.TRIANGLES, 0, 36);
-          }
-        }
-      }
-    }
-    gl.disableVertexAttribArray(aNor);
-    gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    const items = B.objects.filter((o) => o.model && solids.ready(o.model)).map((o) => {
+      // The lit parts take their sections' colors: what is playing, or a warm glow when nothing is.
+      const idle = o.away ? [0.42, 0.46, 0.53] : o.id === B.selected ? [1, 0.89, 0.72] : [0.8, 0.66, 0.5];
+      const at = standing(o.model, o.place, o.shape.norm, turnOf(o.place));
+      return { name: o.model, world: at.world, turn: at.turn, body: o.id === B.selected ? 2.6 : 2.1,
+        shade: (section) => (o.live && 3 * section + 2 < o.live.length ? [o.live[3 * section] / 255, o.live[3 * section + 1] / 255, o.live[3 * section + 2] / 255] : idle) };
+    });
+    if (solids.draw(B.mvp, items)) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
   }
 
-  // Fetches a model the first time an object needs it.
   function wantModel(name) {
-    if (!gl || meshes[name] !== undefined) { return; }
-    meshes[name] = null;
-    loadGlb(MODELS[name].file).then((parts) => {
-      meshes[name] = parts.map((part) => {
-        const pos = gl.createBuffer(), nor = gl.createBuffer();
-        gl.bindBuffer(gl.ARRAY_BUFFER, pos); gl.bufferData(gl.ARRAY_BUFFER, part.positions, gl.STATIC_DRAW);
-        gl.bindBuffer(gl.ARRAY_BUFFER, nor); gl.bufferData(gl.ARRAY_BUFFER, part.normals, gl.STATIC_DRAW);
-        // The box round each piece of a part that is drawn as a strip of sections (models.js).
-        const boxes = {};
-        for (const s of MODELS[name].strips || []) {
-          if (s.part !== part.name) { continue; }
-          const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], v = part.positions;
-          for (let i = 0; i < v.length; i += 3) {
-            if (Math.sign(v[i]) !== s.side) { continue; }
-            for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], v[i + c]); hi[c] = Math.max(hi[c], v[i + c]); }
-          }
-          if (lo[0] <= hi[0]) { boxes[s.side] = { lo, hi }; }
-        }
-        return { pos, nor, count: part.positions.length / 3, color: part.color, lit: part.lit, name: part.name, boxes };
-      });
-      refresh();
-      redraw();
-    }).catch(() => { meshes[name] = false; });
+    if (gl) { solids.want(name, () => { refresh(); redraw(); }); }
   }
 
   // How long the arrows and how wide the rings are: the same on screen however far the camera is.
@@ -1156,7 +1064,7 @@ export function createBuilder() {
         if (!gl) { throw new Error('no WebGL'); }
         points = compile(gl, POINT_VS, POINT_FS);
         lines = compile(gl, LINE_VS, LINE_FS);
-        solids = compile(gl, MESH_VS, MESH_FS);
+        solids = createSolids(gl);
         posBuf = gl.createBuffer(); colBuf = gl.createBuffer(); sizeBuf = gl.createBuffer(); gridBuf = gl.createBuffer();
       } catch (err) {
         gl = null;

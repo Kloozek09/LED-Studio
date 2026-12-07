@@ -200,6 +200,8 @@ export class TreeViewer {
     gl.viewport(0, 0, w, h);
     gl.clearColor(0.016, 0.02, 0.028, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
+    // Solid things to draw behind the lights (the 3D models of lights, in the Effect Wizard's picture of a scene).
+    if (this.solids) { this.solids(this.mvp); }
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE);
