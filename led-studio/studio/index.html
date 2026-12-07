@@ -112,13 +112,17 @@
 
   <div id="content">
     <!-- The scene being worked on, on every page -->
-    <div class="lights" id="scene-bar">
-      <span class="dot" id="lights-dot"></span>
-      <div class="scene-now">
-        <strong id="lights-count">No lights yet</strong>
-        <span id="tree-summary"></span>
+    <div id="scene-bar">
+      <div class="lights scene-pill">
+        <span class="dot" id="lights-dot"></span>
+        <div class="scene-now">
+          <strong id="lights-count">No lights yet</strong>
+          <span id="tree-summary"></span>
+        </div>
+        <!-- Laid over the whole pill, unseen: clicking anywhere on it opens the list of scenes. -->
+        <select id="scene-pick" aria-label="Scene to work on" hidden></select>
+        <svg class="scene-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
       </div>
-      <select id="scene-pick" aria-label="Scene to work on" hidden></select>
     </div>
     <!-- My effects: every saved effect as a card with a moving preview -->
     <section class="page" id="page-effects">
