@@ -1518,7 +1518,7 @@ function runStrays() {
     back.addEventListener('click', restoreLayout);
     actions.append(back);
   }).catch(() => {});
-  $('#tool-note').textContent = 'Nothing changes until you press Save map. The map as it was first read is kept, and so is a copy of every map you replace.';
+  $('#tool-note').textContent = '';
   paintEditor();
 }
 
