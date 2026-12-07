@@ -90,7 +90,7 @@ function welcome(w) {
     ...scenes.map((s) => el('div', { className: 'setup-scene' }, el('strong', { textContent: s.name }),
       ...s.devices.map((c) => el('span', { className: 'setup-device' }, el('b', { textContent: c.name }), ` · ${lights(c.leds)} · ${where(c.ip)}`))))) : null;
   const todo = el('ol', { className: 'setup-list' },
-    el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi.' }), ' Each set should show up in that app and change when you pick a color there.'),
+    el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi using their default app.' })),
     el('li', {}, el('b', { textContent: 'Group them, if you have more than one set.' }), ' Sets that make up one display should be joined into one group in that app.'),
     el('li', {}, el('b', { textContent: 'Map them in 3D.' }), ' Use the app\'s 3D mapping on the group. The effects here are drawn in 3D, so the better the map, the better they look.'));
   show(w, 1, 'Set up your lights', [

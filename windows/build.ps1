@@ -1,6 +1,6 @@
 # Builds the Windows setup program, dist\LED-Studio-Windows-Setup.exe, from setup\Setup.cs, with the program from
 # ..\led-studio packed inside it. The download people get is this file inside a zip.
-# It uses the C# compiler that comes with Windows, so nothing has to be installed to build it:
+# It uses the C# compiler that comes with Windows, and git to list the files that go in:
 #   powershell -ExecutionPolicy Bypass -File build.ps1
 # Run it again whenever anything in led-studio changes, so the setup program carries the current version.
 $ErrorActionPreference = 'Stop'
@@ -20,10 +20,12 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $payload = Join-Path $here 'setup\payload.zip'
 if (Test-Path $payload) { Remove-Item $payload -Force }
 $wanted = @('server.py', 'engine.py', 'dtls_psk.py', 'hue.py', 'govee.py', 'catalog.py', 'catalog.json', 'index.html', 'lock.html', 'effect-worker.js', 'studio/index.html', 'studio/app.css', 'studio/categories-default.json')
-$wanted += Get-ChildItem (Join-Path $source 'runtime') -File | ForEach-Object { 'runtime/' + $_.Name }
-$wanted += Get-ChildItem (Join-Path $source 'studio\js') -File | ForEach-Object { 'studio/js/' + $_.Name }
-$wanted += Get-ChildItem (Join-Path $source 'studio\models') -File | ForEach-Object { 'studio/models/' + $_.Name }
-$wanted += Get-ChildItem (Join-Path $source 'studio\my-effects') -Filter *.js | ForEach-Object { 'studio/my-effects/' + $_.Name }
+# From these folders only what is committed goes in: an effect made while trying things out, or any other file
+# that is only on this PC, stays here.
+$root = Split-Path $here -Parent
+$tracked = & git -C $root -c core.quotepath=off ls-files -- 'led-studio/runtime' 'led-studio/studio/js' 'led-studio/studio/models' 'led-studio/studio/my-effects'
+if ($LASTEXITCODE -ne 0 -or -not $tracked) { throw 'git could not list the files to pack.' }
+$wanted += $tracked | Where-Object { $_ -notlike 'led-studio/studio/my-effects/*' -or $_ -like '*.js' } | ForEach-Object { $_.Substring('led-studio/'.Length) }
 $zip = [System.IO.Compression.ZipFile]::Open($payload, 'Create')
 try {
   foreach ($name in $wanted) {
