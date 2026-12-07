@@ -1133,12 +1133,18 @@ function toolSettings() {
 // they are. And each light is also compared with the point half way between the lights either side of it, which
 // catches one that is out of line even where the strand around it was never cut.
 const LED_SPACING_CM = 8, STRAY_MAX_RUN = 6;
+// Lights that are not a string to be laid out: the star for the top of a tree (its model tag starts TWTT) is
+// one rigid piece, and a Hue area or a Govee light is not a string at all. Their lights are where they are, so
+// they are never called strays.
+const FIXED_SHAPE = /^(TWTT|Hue |Govee )/i;
 
 function findStrays(L, coords, cm) {
   const dist = (i, j) => Math.hypot(coords[3 * i] - coords[3 * j], coords[3 * i + 1] - coords[3 * j + 1], coords[3 * i + 2] - coords[3 * j + 2]);
   const found = [];
   for (const [a, n] of L.strings) {
     if (n < 12) { continue; }
+    const device = (L.devices || []).find((x) => a >= x.offset && a < x.offset + x.leds);
+    if (device && FIXED_SHAPE.test(device.product || '')) { continue; }
     const d = [];
     for (let k = 0; k < n - 1; k++) { d.push(dist(a + k, a + k + 1)); }
     const middle = (list) => list.slice().sort((x, y) => x - y)[list.length >> 1];
