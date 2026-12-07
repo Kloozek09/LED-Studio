@@ -605,18 +605,31 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .sb-pop .empty-note { margin: 4px 6px; }
 
 /* ---------- the scene being worked on: a pill in the middle of the top of every page ---------- */
-#scene-bar { flex: 0 1 400px; min-width: 190px; margin: 0 auto; display: flex; justify-content: center; }
+#scene-bar { flex: 0 1 300px; min-width: 170px; margin: 0 auto; display: flex; justify-content: center; }
 #scene-bar[hidden] { display: none; }
 .page-head > #scene-bar { align-self: flex-start; margin-top: -2px; }
 /* On a wide window it sits in the very middle of a page's title line, whatever stands either side of it. */
 @media (min-width: 1200px) {
   .page-head { position: relative; }
-  .page-head > #scene-bar { position: absolute; left: 50%; top: 28px; width: 400px; margin: 0; transform: translateX(-50%); }
+  .page-head > #scene-bar { position: absolute; left: 50%; top: 28px; width: 300px; margin: 0; transform: translateX(-50%); }
   /* The work screens (an effect, a tool, Transitions) too; their title and status keep to the left of it. */
   #work-bar { position: relative; }
-  #work-bar > #scene-bar { position: absolute; left: 50%; top: 50%; width: 360px; margin: 0; transform: translate(-50%, -50%); }
-  #work-bar > .work-title { max-width: calc(50% - 330px); }
+  #work-bar > #scene-bar { position: absolute; left: 50%; top: 50%; width: 300px; margin: 0; transform: translate(-50%, -50%); }
+  #work-bar > .work-title { max-width: calc(50% - 300px); }
   #work-bar > .work-actions { margin-left: auto; }
+}
+/* The Effect Wizard while editing: its header is full, so the pill is centred only where there is room either
+   side of it. The name box gives up a little width, and the status line keeps to the right of the pill (a fault
+   takes a row of its own, so that it can be read in full). */
+@media (min-width: 1400px) {
+  #wz-bar { position: relative; }
+  #wz-bar > #scene-bar { position: absolute; left: 50%; top: 13px; width: 240px; margin: 0; transform: translateX(-50%); }
+  #wz-bar > #scene-bar #tree-summary { display: none; }
+  #wz-bar #wz-name { width: 190px; }
+  #wz-bar #wz-status:not(.error) { flex: 0 1 auto; min-width: 0; max-width: calc(50% - 450px); margin-left: auto; text-align: right; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; }
+  #wz-bar #wz-status.error { flex-basis: 100%; order: 9; }
+  #wz-bar > .work-actions { margin-left: 0; }
+  #wz-bar #wz-status.error ~ .work-actions { margin-left: auto; }
 }
 #wz-bar > #scene-bar { flex: 0 1 220px; min-width: 130px; margin: 0; }
 #wz-bar > #scene-bar #tree-summary { display: none; }

@@ -141,12 +141,11 @@ export function createWizard(host) {
     wz.held = !!kind;
     if (kind === 'good') { wz.noteTimer = setTimeout(() => { wz.held = false; summary(); }, 5000); }
   }
+  // The line beside the name is for messages only (a fault, "Saved"); once the effect draws again it is cleared.
   function summary() {
-    const a = wz.anim;
-    if (!wz.comp || !a || wz.held) { return; }
-    const n = wz.comp.layers.length, s = $('#wz-status');
-    const whole = wz.comp.room && wz.room ? `Whole scene: ${wz.room.parts.length} set${wz.room.parts.length === 1 ? '' : 's'} of lights · ` : '';
-    s.textContent = `${whole}${(a.frameCount / a.fps).toFixed(1)} s loop · ${n} layer${n === 1 ? '' : 's'}${dirty() ? ' · not saved yet' : wz.entry ? ' · saved' : ''}`;
+    if (!wz.comp || !wz.anim || wz.held) { return; }
+    const s = $('#wz-status');
+    s.textContent = '';
     s.className = '';
   }
 
