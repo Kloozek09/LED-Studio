@@ -15,7 +15,9 @@
   "sections": "how many sections LED Studio drives it in, where that is known for certain",
   "source": "where the facts came from",
   "confidence": "owner, official, retailer or community",
-  "note": "anything else worth knowing"
+  "note": "anything else worth knowing",
+  "zones": "how many separate colors it shows at once along its length; LED Studio reads the real number from the bridge at setup",
+  "lights": "how many lamps or globes it has, where each is one light"
  },
  "models": [
   {
@@ -675,7 +677,9 @@
    "lights": 100,
    "spacing_cm": 8,
    "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-string-lights-26ft-100-leds/046677585334",
-   "confidence": "official"
+   "confidence": "official",
+   "zones": 3,
+   "zones_source": "the maker's page (three points along the string)"
   },
   {
    "make": "hue",
@@ -686,7 +690,9 @@
    "lights": 250,
    "spacing_cm": 8,
    "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-string-lights-656ft-250-leds/046677585303",
-   "confidence": "official"
+   "confidence": "official",
+   "zones": 3,
+   "zones_source": "the maker's page (three points along the string)"
   },
   {
    "make": "hue",
@@ -698,7 +704,9 @@
    "spacing_cm": 8,
    "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-string-lights-1312ft-500-leds/046677585365",
    "confidence": "official",
-   "note": "Two strings of 250 with the connection box in the middle."
+   "note": "Two strings of 250 with the connection box in the middle.",
+   "zones": 3,
+   "zones_source": "the maker's page (three points along the string)"
   },
   {
    "make": "hue",
@@ -708,7 +716,9 @@
    "length_m": 2.164,
    "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambience-play-gradient-lightstrip-55-inch/8718699784751",
    "confidence": "official",
-   "note": "Length from the maker. How many separate colors it shows is read from the bridge when it is set up."
+   "note": "Length from the maker. How many separate colors it shows is read from the bridge when it is set up.",
+   "zones": 7,
+   "zones_source": "community (hueblog.com)"
   },
   {
    "make": "hue",
@@ -717,7 +727,9 @@
    "kind": "strip",
    "length_m": 2.54,
    "source": "https://www.philips-hue.com/en-sg/p/hue-white-and-color-ambiance-play-gradient-lightstrip-65/8718699784775",
-   "confidence": "official"
+   "confidence": "official",
+   "zones": 7,
+   "zones_source": "community (hueblog.com)"
   },
   {
    "make": "hue",
@@ -726,7 +738,9 @@
    "kind": "strip",
    "length_m": 3.023,
    "source": "https://www.philips-hue.com/en-au/p/hue-white-and-color-ambiance-play-gradient-lightstrip-75--and-larger/8718699784850",
-   "confidence": "official"
+   "confidence": "official",
+   "zones": 7,
+   "zones_source": "community (hueblog.com)"
   },
   {
    "make": "hue",
@@ -736,7 +750,9 @@
    "length_m": 2.0,
    "source": "https://philips-hue.com/en-sg/p/hue-white-and-color-ambiance-gradient-lightstrip-2-meter/8719514340022",
    "confidence": "official",
-   "note": "Takes 1 m extensions, up to 10 m."
+   "note": "Takes 1 m extensions, up to 10 m.",
+   "zones": 3,
+   "zones_source": "community (hueblog.com)"
   },
   {
    "make": "hue",
@@ -755,18 +771,125 @@
    "length_m": 0.878,
    "source": "https://philips-hue.com/en-us/p/hue-white-and-color-ambiance-play-gradient-light-tube-compact/046677803537",
    "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 7 m",
+   "name": "Festavia globe outdoor string lights, 7 m (North America)",
+   "kind": "string",
+   "length_m": 7,
+   "lights": 8,
+   "spacing_cm": 88,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-7-m-22-ft/046677591380",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 14 m",
+   "name": "Festavia globe outdoor string lights, 14 m (North America)",
+   "kind": "string",
+   "length_m": 14,
+   "lights": 16,
+   "spacing_cm": 88,
+   "source": "https://www.philips-hue.com/en-ca/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-14-m-45-ft/046677591410",
+   "note": "The 14 m sold in Australia and Europe has 20 globes, 70 cm apart.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 28 m",
+   "name": "Festavia globe outdoor string lights, 28 m (North America)",
+   "kind": "string",
+   "length_m": 28,
+   "lights": 32,
+   "spacing_cm": 88,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-91-ft/046677591441",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia globe 21 m",
+   "name": "Festavia globe outdoor string lights, 21 m (Australia and Europe)",
+   "kind": "string",
+   "length_m": 21,
+   "lights": 30,
+   "spacing_cm": 70,
+   "source": "https://www.philips-hue.com/en-au/p/hue-white-and-color-ambiance-hue-festavia-globe-outdoor-string-lights-21-m/8721103062871",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia permanent 90 ft",
+   "name": "Festavia permanent outdoor lights, 90 ft",
+   "kind": "permanent lights",
+   "length_m": 27.43,
+   "lights": 48,
+   "spacing_cm": 57,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-permanent-outdoor-lights-90-ft-white-string/046677607654",
+   "note": "The maker gives 22.4 inches between lights. Can be cut; a cut string cannot be made longer again.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Festavia permanent 150 ft",
+   "name": "Festavia permanent outdoor lights, 150 ft",
+   "kind": "permanent lights",
+   "length_m": 45.72,
+   "lights": 80,
+   "spacing_cm": 57,
+   "source": "https://www.philips-hue.com/en-us/p/hue-white-and-color-ambiance-festavia-permanent-outdoor-lights-150-ft-white-string/046677607647",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Signe gradient table lamp",
+   "name": "Signe gradient table lamp",
+   "kind": "lamp",
+   "length_m": 0.553,
+   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambiance-gradient-signe-table-lamp/8718696176238",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Lightstrip Plus 2 m",
+   "name": "Lightstrip Plus, 2 m",
+   "kind": "strip",
+   "length_m": 2.0,
+   "source": "https://philips-hue.com/en-my/p/hue-white-and-color-ambiance-lightstrip-plus-base-v4-2-meter/8718699703585",
+   "note": "One color along its whole length. Takes 1 m extensions, up to 10 m.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Flux strip light 3 m",
+   "name": "Flux strip light, 3 m",
+   "kind": "strip",
+   "length_m": 3.0,
+   "source": "https://www.philips-hue.com/en-gb/p/lightstrips-flux-strip-light-3-m/8721103087836",
+   "note": "Can be cut and extended; the maker gives no figure for either.",
+   "confidence": "official"
+  },
+  {
+   "make": "hue",
+   "model": "Play light bar",
+   "name": "Play light bar",
+   "kind": "bar",
+   "length_m": 0.253,
+   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambience-play-light-bar-single-pack/7820131P7",
+   "note": "One color.",
+   "confidence": "official"
   }
  ],
  "families": [
   {
    "make": "twinkly",
-   "code": "TWS",
-   "name": "Strings",
-   "kind": "string",
-   "spacing_cm": 8,
-   "source": "https://twinkly.com/products/strings-multicolor",
-   "confidence": "official",
-   "note": "100 lights are 8 m, 250 are 20 m, 400 are 32 m, 600 are 48 m, 750 are 60 m: 8 cm apart throughout, in RGB (STP) and RGB+W (SPP)."
+   "code": "TWB",
+   "name": "Spritzer",
+   "kind": "fixed shape",
+   "spacing_cm": 6.1,
+   "source": "https://www.1000bulbs.com/product/226688/TWK-00017.html",
+   "confidence": "retailer",
+   "note": "A starburst 40 cm across with 200 lights, 2.4 inches apart along its branches."
   },
   {
    "make": "twinkly",
@@ -780,6 +903,37 @@
   },
   {
    "make": "twinkly",
+   "code": "TWD",
+   "name": "Dots",
+   "kind": "string",
+   "spacing_cm": 5,
+   "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWD200STP-BUK_Product-sheet.pdf",
+   "confidence": "official",
+   "note": "60 lights are 3 m, 200 are 10 m, 400 are 20 m (two strands of 200): 5 cm apart throughout."
+  },
+  {
+   "make": "twinkly",
+   "code": "TWF",
+   "name": "Festoon",
+   "kind": "string",
+   "spacing_cm": 50,
+   "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWF020STP-BUK_Product-Sheet_1.pdf",
+   "confidence": "official",
+   "note": "20 lamps are 10 m, 40 are 20 m: 50 cm apart."
+  },
+  {
+   "make": "twinkly",
+   "code": "TWFL",
+   "name": "Flex",
+   "kind": "strip",
+   "length_m": 2,
+   "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWFL200STW-WUK_Datasheet.pdf",
+   "confidence": "official",
+   "note": "2 m (the TWFL200; a 3 m one exists). The maker's sheet gives no number of lights; a shop gives 192. The distance is worked out from the number the device itself gives.",
+   "leds": 192
+  },
+  {
+   "make": "twinkly",
    "code": "TWI",
    "name": "Icicle",
    "kind": "icicle",
@@ -788,32 +942,9 @@
     "across": 10,
     "down": 8
    },
-   "source": "https://1000bulbs.com/product/226678/TWK-00013.html",
-   "confidence": "retailer",
-   "note": "190 lights along 5 m, hanging in drops: 8 cm between lights down a drop, 10 cm between drops."
-  },
-  {
-   "make": "twinkly",
-   "code": "TWW",
-   "name": "Curtain",
-   "kind": "curtain",
-   "spacing_cm": 10,
-   "grid_cm": {
-    "across": 15,
-    "down": 10
-   },
-   "source": "https://www.1000bulbs.com/product/226684/TWK-00016.html",
-   "confidence": "retailer",
-   "note": "210 lights as 10 drops of 21, 1.5 m wide and 2.1 m high: 10 cm between lights down a drop, 15 cm between drops. A newer maker's page is said to give 8 cm; 2.1 m over 21 lights fits 10."
-  },
-  {
-   "make": "twinkly",
-   "code": "TWTT",
-   "name": "Tree topper",
-   "kind": "fixed shape",
-   "source": "https://www.toolstation.com/twinkly-3d-shape-tree-topper-28-cm-rgb-usb-type-c/pAM816",
-   "confidence": "retailer",
-   "note": "A rigid star, 28 cm: its lights are where they are, and it is not a string to be laid out or bent."
+   "source": "https://res.cloudinary.com/evoleska/image/upload/v1669203784/je6u4ejwipetx651woo7.pdf",
+   "confidence": "official",
+   "note": "190 lights along 5 m as two cables of 95, hanging in drops of 2, 4, 6, 2 and 5 lights, ten times over: 8 cm between lights down a drop, 10 cm between drops."
   },
   {
    "make": "twinkly",
@@ -827,13 +958,58 @@
   },
   {
    "make": "twinkly",
-   "code": "TWFL",
-   "name": "Flex",
-   "kind": "strip",
-   "length_m": 2,
-   "source": "https://www.toolstation.com/twinkly-flex-led-flex-lights-white-wire-plug-type-g/pAM854",
+   "code": "TWP",
+   "name": "Light tree",
+   "kind": "fixed shape",
+   "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWP300SPP-BUK_Product-Sheet_1.pdf",
+   "confidence": "official",
+   "note": "A tree made of the lights themselves: 300 lights, 2 m tall and 1 m across; or 450 lights, 3 m tall and 1.5 m across (its code says 500)."
+  },
+  {
+   "make": "twinkly",
+   "code": "TWQ",
+   "name": "Squares",
+   "kind": "panel",
+   "grid_cm": {
+    "across": 2,
+    "down": 2
+   },
+   "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWQ064STW-07-BUK_Product-sheet.pdf",
+   "confidence": "official",
+   "note": "Panels of 64 lights, 8 by 8, each 16 cm square: 2 cm from one light to the next (worked out from those two figures). Not a string to be laid out or bent."
+  },
+  {
+   "make": "twinkly",
+   "code": "TWS",
+   "name": "Strings",
+   "kind": "string",
+   "spacing_cm": 8,
+   "source": "https://twinkly.com/products/strings-multicolor",
+   "confidence": "official",
+   "note": "100 lights are 8 m, 250 are 20 m, 400 are 32 m, 600 are 48 m, 750 are 60 m: 8 cm apart throughout, in RGB (STP) and RGB+W (SPP)."
+  },
+  {
+   "make": "twinkly",
+   "code": "TWTT",
+   "name": "Tree topper",
+   "kind": "fixed shape",
+   "source": "https://www.toolstation.com/twinkly-3d-shape-tree-topper-28-cm-rgb-usb-type-c/pAM816",
    "confidence": "retailer",
-   "note": "2 m (the TWFL200; a 3 m one exists). Sources give 192 or 200 lights, so the distance is worked out from the number the device itself gives."
+   "note": "A rigid star, 28 cm: its lights are where they are, and it is not a string to be laid out or bent."
+  },
+  {
+   "make": "twinkly",
+   "code": "TWW",
+   "name": "Curtain",
+   "kind": "curtain",
+   "spacing_cm": 10,
+   "grid_cm": {
+    "across": 15,
+    "down": 10
+   },
+   "source": "https://cdn.shopify.com/s/files/1/0947/8606/0669/files/TWW210SPP-TUK_Product-Sheet_1.pdf",
+   "confidence": "official",
+   "note": "210 lights are 10 drops of 21 (1.5 m wide, 2.1 m high); 400 are 20 drops of 20 (3 m wide, 2 m high). 10 cm between lights down a drop, 15 cm between drops."
   }
  ]
 }

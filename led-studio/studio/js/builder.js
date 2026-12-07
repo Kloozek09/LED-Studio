@@ -1044,6 +1044,7 @@ export function createBuilder() {
       await load();
       note.textContent = done;
       note.classList.remove('bad');
+      setTimeout(() => { if (note.textContent === done) { note.textContent = ''; } }, 3500);       // said, then gone
       return true;
     } catch (err) {
       note.textContent = err.message || 'The server did not answer.';
@@ -1393,6 +1394,9 @@ export function createBuilder() {
       const o = chosen();
       if (!o) { return; }
       const k = ledNow();
+      // Pressed again with the same light still in hand, it switches Bend off; with a new number typed in, it takes
+      // that light in hand.
+      if (B.mode === 'bend' && B.joint === k) { setMode('move'); showFields(); return; }
       if (B.mode !== 'bend') { setMode('bend'); }
       B.joint = k;
       showFields(); redraw();
