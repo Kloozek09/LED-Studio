@@ -1,5 +1,4 @@
 // 3D view of the tree: every LED is a glowing point, drawn with plain WebGL (no libraries).
-import { noGlow } from './glow.js';
 
 const POINT_VS = `
 attribute vec3 aPos;
@@ -31,17 +30,9 @@ varying float vFace;
 uniform float uExposure;
 uniform float uOff;
 uniform float uHalo;      // how much glow there is round each light
-uniform float uFlat;      // 1 = no glow at all: each light a plain flat dot of its color
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  if (uFlat > 0.5) {
-    if (d > 0.36) discard;
-    vec3 flatLit = vCol * uExposure * vFace;
-    float any = step(0.004, max(max(flatLit.r, flatLit.g), flatLit.b));
-    gl_FragColor = vec4(mix(vec3(0.085, 0.09, 0.10) * uOff * vFace, flatLit, any), 1.0);
-    return;
-  }
   float core = smoothstep(0.34, 0.20, d);
   float halo = pow(1.0 - d, 2.6) * uHalo;
   vec3 c = vCol * uExposure * vFace;
@@ -228,18 +219,12 @@ export class TreeViewer {
     }
 
     // Lights behind a solid are hidden by it: tested against the depth it left, writing none of their own.
-    // Without their glow, lights are solid dots: the nearer covers the farther, as solid things do.
-    const flat = noGlow();
-    if (flat) {
-      gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true);
-      if (!behind) { gl.clear(gl.DEPTH_BUFFER_BIT); }
-    } else if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
+    if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
     gl.useProgram(this.points);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.points, 'uMVP'), false, this.mvp);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * (this.few || 1) * h);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uExposure'), this.opts.exposure);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uHalo'), this.opts.halo);
-    gl.uniform1f(gl.getUniformLocation(this.points, 'uFlat'), flat ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uOff'), this.opts.showOff ? 1 : 0);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uTrunk'), this.trunk[0], this.trunk[1]);
     gl.uniform2f(gl.getUniformLocation(this.points, 'uEye'), eye[0], eye[2]);
@@ -255,7 +240,7 @@ export class TreeViewer {
     gl.enableVertexAttribArray(aCol);
     gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
     gl.drawArrays(gl.POINTS, 0, this.count);
-    if (behind || flat) { gl.disable(gl.DEPTH_TEST); gl.depthMask(true); }
+    if (behind) { gl.disable(gl.DEPTH_TEST); gl.depthMask(true); }
     gl.disableVertexAttribArray(aScale);
   }
 

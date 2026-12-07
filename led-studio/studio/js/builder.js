@@ -7,7 +7,6 @@ import { MODELS } from './models.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
 import { ask, askText, tell } from './dialogs.js';
-import { noGlow, onGlow } from './glow.js';
 
 const $ = (s) => document.querySelector(s);
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
@@ -37,11 +36,9 @@ void main() {
 const POINT_FS = `
 precision mediump float;
 varying vec3 vCol;
-uniform float uFlat;      // 1 = no glow: each light a plain flat dot of its color
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  if (uFlat > 0.5) { if (d > 0.4) discard; gl_FragColor = vec4(vCol, 1.0); return; }
   float core = smoothstep(0.38, 0.2, d);
   float halo = pow(1.0 - d, 2.6) * 0.45;
   gl_FragColor = vec4(vCol * (core + halo), 1.0);
@@ -404,11 +401,8 @@ export function createBuilder() {
     if (total) {
       // Lights behind a model are hidden by it: they are tested against the depth the models left, without
       // writing any of their own (they are glows, and add up).
-      const flat = noGlow();              // without their glow, lights are solid dots: the nearer covers the farther
-      if (flat) { gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true); if (!behind) { gl.clear(gl.DEPTH_BUFFER_BIT); } }
-      else if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
+      if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
       gl.useProgram(points);
-      gl.uniform1f(gl.getUniformLocation(points, 'uFlat'), flat ? 1 : 0);
       gl.uniformMatrix4fv(gl.getUniformLocation(points, 'uMVP'), false, B.mvp);
       gl.uniform1f(gl.getUniformLocation(points, 'uSize'), 0.03 * h);        // small, as lights are in every other picture
       const aPos = gl.getAttribLocation(points, 'aPos'), aCol = gl.getAttribLocation(points, 'aCol'), aSize = gl.getAttribLocation(points, 'aSize');
@@ -416,7 +410,7 @@ export function createBuilder() {
       gl.bindBuffer(gl.ARRAY_BUFFER, colBuf); gl.enableVertexAttribArray(aCol); gl.vertexAttribPointer(aCol, 3, gl.UNSIGNED_BYTE, true, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, sizeBuf); gl.enableVertexAttribArray(aSize); gl.vertexAttribPointer(aSize, 1, gl.FLOAT, false, 0, 0);
       gl.drawArrays(gl.POINTS, 0, total);
-      if (behind || flat) { gl.disable(gl.DEPTH_TEST); gl.depthMask(true); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); }
+      if (behind) { gl.disable(gl.DEPTH_TEST); gl.depthMask(true); }
       gl.disableVertexAttribArray(aCol); gl.disableVertexAttribArray(aSize);
     }
     drawOver(over, dpr);
@@ -1362,7 +1356,6 @@ export function createBuilder() {
     $('#sb-keep').addEventListener('click', (e) => keepMenu(e.currentTarget));
     $('#sb-load').addEventListener('click', (e) => loadMenu(e.currentTarget));
     $('#sb-names').checked = namesOn();
-    onGlow(() => redraw());
     $('#sb-names').addEventListener('change', (e) => { try { localStorage.setItem('led-studio-builder-names', e.target.checked ? '1' : '0'); } catch (err) { /* private browsing */ } redraw(); });
     $('#sb-snap').addEventListener('change', (e) => { B.snap = e.target.checked; clearTimeout(saveTimer); saveTimer = setTimeout(save, 500); });
     $('#sb-grid').addEventListener('change', (e) => {

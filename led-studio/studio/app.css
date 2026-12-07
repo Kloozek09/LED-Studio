@@ -664,9 +664,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 @media (min-width: 1200px) { #work-bar:has(#work-back[hidden]) > #scene-bar { top: 28px; transform: translateX(-50%); } }
 @media (max-width: 1180px) { #work-bar:has(#work-back[hidden]) { padding: 24px 24px 16px 2px; } }
 .sb-hint[hidden] { display: none; }
-.glow-toggle { flex: none; height: 32px; padding: 0 12px; border-radius: 10px; font-size: 12px; white-space: nowrap; }
-.glow-toggle.sb-opt { height: 38px; font-size: 12.5px; }
-.glow-toggle[aria-pressed="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
 .sb-bend { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
 .sb-bend label { display: grid; gap: 4px; color: var(--muted); font-size: 12px; }
 .sb-bend input { width: 92px; height: 36px; }
@@ -682,5 +679,3 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .pill-tab.on { background: var(--fill); color: var(--text); }
 .pill-list .sb-pop-open { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
 .pill-list .sb-pop-open small { color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
-.glow-toggle.on-stage { position: absolute; left: 12px; top: 12px; z-index: 3; background: rgba(17, 19, 22, .88); border: 1px solid var(--line); color: #c9cdd3; }
-.glow-toggle.on-stage:hover { color: #f4f5f6; }
