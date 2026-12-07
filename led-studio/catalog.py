@@ -79,6 +79,18 @@ def spacing_cm(make, model, lights=0):
     return round(own, 2) if own > 0 else (round(length * 100.0 / lights, 2) if length > 0 and lights > 1 else 0)
 
 
+def usual_sections(make, model, most=255):
+    """How many sections to offer for a model at setup, or 0 if nothing is known: the number it is known to take,
+    or else one for each of its LEDs, as far as one message to the light can carry. However many are chosen, the
+    lights stay where they are along the strip; more only means finer steps of color."""
+    entry = find(make, model) or {}
+    try:
+        sure, leds = int(entry.get("sections") or 0), int(entry.get("leds") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return sure or (min(leds, most) if entry.get("driven") == "sections" else 0)
+
+
 def knows_spacing(make, model):
     """Is there enough about this model to work its spacing out once the number of lights is known?"""
     entry = find(make, model) or {}

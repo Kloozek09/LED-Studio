@@ -2115,7 +2115,7 @@ def setup_govee_find(extra):
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
                         "spacing": catalog.spacing_cm("govee", d["sku"], mine.leds if mine else 0) or (getattr(mine, "spacing", 0) if mine else 0),
                         "gapKnown": catalog.knows_spacing("govee", d["sku"]),      # nothing to ask: it follows from the strip's length
-                        "sections": int((catalog.find("govee", d["sku"]) or {}).get("sections") or 0),
+                        "sections": catalog.usual_sections("govee", d["sku"], govee.MOST),
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
     note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
     return {"devices": devices}

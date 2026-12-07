@@ -289,7 +289,7 @@ function goveeShape(w, problem) {
   if (!d) { return; }
   w.at = 'govee-shape';
   const nameInput = el('input', { type: 'text', value: g.name || d.name, maxLength: 40, id: 'govee-name' });
-  const sections = el('input', { type: 'number', min: 1, max: 255, step: 1, value: g.sections || d.leds || d.sections || 20, id: 'govee-sections', inputMode: 'numeric' });
+  const sections = el('input', { type: 'number', min: 1, max: 255, step: 1, value: g.sections || d.sections || d.leds || 20, id: 'govee-sections', inputMode: 'numeric' });
   const shape = el('select', { id: 'govee-shape' });
   for (const [id, label] of GOVEE_SHAPES) { shape.append(new Option(label, id, false, id === g.shape)); }
   if (d.known) {
