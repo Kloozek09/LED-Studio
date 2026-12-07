@@ -148,13 +148,14 @@ class Controller:
         self.wait = TIMEOUT
 
     def _http(self, method, path, body=None):
-        data = None if body is None else json.dumps(body).encode()
+        raw = isinstance(body, bytes)                   # a design's frames, rather than a question
+        data = body if raw or body is None else json.dumps(body).encode()
         req = urllib.request.Request("http://%s/xled/v1/%s" % (self.ip, path), data=data, method=method)
         if data is not None:
-            req.add_header("Content-Type", "application/json")
+            req.add_header("Content-Type", "application/octet-stream" if raw else "application/json")
         if self.token:
             req.add_header("X-Auth-Token", self.token)
-        with OPENER.open(req, timeout=self.wait) as resp:
+        with OPENER.open(req, timeout=90 if raw else self.wait) as resp:
             reply = json.loads(resp.read().decode() or "{}")
         if reply.get("code") != 1000:
             note("%s (%s) answered %s %s with code %s" % (self.name, self.ip, method, path, reply.get("code")))
@@ -1350,7 +1351,8 @@ def get_state():
                 "editable": os.path.exists(os.path.join(LIBRARY, m["id"] + ".js")),
                 "cats": sorted_into["effects"].get(m.get("name") or "", [])}
                for m in library_designs()]
-    current, is_on, brightness = None, False, 100
+    current, is_on, brightness, kept = None, False, 100, None
+    library_ids = {m["id"] for m in library_designs()}
     hidden, on_lights = {h for h in recall().get("hidden", []) if isinstance(h, str)}, []
     if lead:
         mode = lead["mode"]
@@ -1363,7 +1365,10 @@ def get_state():
         elif mode.get("mode") == "movie":
             current = mode.get("unique_id")
         stored = [{"id": m.get("unique_id"), "name": m.get("name") or "Unnamed", "preview": preview_version(m.get("unique_id"))}
-                  for m in lead["movies"]]
+                  for m in lead["movies"] if not kept_design(m.get("unique_id"), library_ids)]     # our copies are listed once, as the design
+        kept = kept_design(current, library_ids)
+        if kept:
+            current = kept
         effects += [e for e in stored if e["id"] not in hidden]       # ones hidden on the remote stay on the lights, unlisted
         on_lights = [{"id": e["id"], "name": e["name"], "hidden": e["id"] in hidden} for e in stored]
     finding, previewing = current == ENDS_ID, current == PREVIEW_ID
@@ -1374,7 +1379,6 @@ def get_state():
                for d in TREE]
     if STREAMER.error:
         errors.append(STREAMER.error)
-    library_ids = {m["id"] for m in library_designs()}
     playlist = saved_playlist()
     playlist["on"] = bool(STREAMER.playlist) and STREAMER.alive() and current in library_ids
     memory = recall()
@@ -1391,6 +1395,7 @@ def get_state():
             "previewing": previewing,                     # LED Studio is trying a design out on the tree
             "stored": on_lights,                          # effects the Twinkly app put on the lights, and which are hidden here
             "brightness": brightness, "speed": round(STREAMER.speed * 100),
+            "kept": bool(kept),                           # True while a design plays from the lights' own memory
             "can_speed": current in library_ids,          # speed only applies to designs this program streams
             "favorites": [f for f in recall().get("favorites", []) if isinstance(f, str)]}
 
@@ -1449,9 +1454,21 @@ def set_brightness(value):
 
 
 def set_speed(percent):
-    STREAMER.speed = percent / 100.0
-    remember(speed=STREAMER.speed)
-    return []
+    with ACTION:
+        changed = STREAMER.speed != percent / 100.0
+        STREAMER.speed = percent / 100.0
+        remember(speed=STREAMER.speed)
+        if changed and CONTROLLERS and not STREAMER.alive():
+            # A design playing from the lights' own memory has its speed built in: at another speed it plays live.
+            try:
+                now = CONTROLLERS[0].call("GET", "led/mode")
+            except ControllerError:
+                return []
+            uid = kept_design(now.get("unique_id"), {m["id"] for m in library_designs()}) if now.get("mode") == "movie" else None
+            if uid:
+                remember(library=uid)
+                return STREAMER.play(uid)
+        return []
 
 
 def set_playlist(ids, seconds, on):
@@ -1802,6 +1819,9 @@ def play(uid):
         pl = saved_playlist()
         pl["on"] = False                        # choosing a single design ends the playlist
         if os.path.exists(os.path.join(LIBRARY, uid + ".bin")):
+            if play_kept(uid):
+                remember(library=None, playlist=pl)
+                return []
             remember(library=uid, playlist=pl)
             return STREAMER.play(uid)
 
@@ -1814,6 +1834,162 @@ def play(uid):
         _, errors = on_all(start, CONTROLLERS[1:])
         _, lead_errors = on_all(start, CONTROLLERS[:1])
         return errors + lead_errors
+
+
+# ---------- keeping a design on the lights themselves ----------
+# A design is normally sent to the lights live, frame by frame, so the server has to stay on. It can also be stored
+# in the controller's own memory, as the Twinkly app does, and then plays with the server off. The id it is stored
+# under starts with KEPT, then two characters of its own, then the rest of the design's own id: that is how our
+# copies are told from the ones made in the Twinkly app, which are never touched.
+# A controller can only remove its newest effect. Storing a design first removes our older copies, newest first,
+# stopping at the first effect that is not ours. LED_STUDIO_TIDY_LIGHTS=0 turns that off: then nothing is ever removed.
+KEPT = "1ED57D"
+TIDY = os.environ.get("LED_STUDIO_TIDY_LIGHTS") != "0"
+
+
+def is_kept(uid):
+    return isinstance(uid, str) and len(uid) == 36 and uid.upper().startswith(KEPT)
+
+
+def kept_design(uid, library_ids):
+    """The library design that an effect on the lights is our copy of, or None."""
+    return next((i for i in library_ids if i[8:].upper() == uid[8:].upper()), None) if is_kept(uid) else None
+
+
+def kept_mark(uid):
+    """Changes when a design, or the speed it plays at, does: tells whether the copy on the lights is still the same."""
+    try:
+        with open(os.path.join(LIBRARY, uid + ".bin"), "rb") as f, open(os.path.join(LIBRARY, uid + ".json"), encoding="utf-8") as g:
+            return hashlib.sha1(f.read() + ("%s %s" % (json.load(g).get("fps"), STREAMER.speed)).encode()).hexdigest()
+    except (OSError, ValueError):
+        return None
+
+
+def play_kept(uid):
+    """Plays a design from the lights' own memory, if every controller has it there just as it is now. Returns
+    whether it did. Call with ACTION held."""
+    kept = recall().get("kept")
+    if (not isinstance(kept, dict) or kept.get("design") != uid or not kept.get("mark") or kept["mark"] != kept_mark(uid)
+            or SCENE["synced"]()):                      # noqa: F821
+        return False
+
+    def find(c):
+        return next((m["id"] for m in c.call("GET", "movies").get("movies", []) if m.get("unique_id", "").upper() == kept.get("as")), None)
+
+    ids, errors = on_all(find)
+    if errors or None in ids.values():
+        return False
+    STREAMER.stop()
+    _, errors = on_all(lambda c: start_kept(c, ids[c.name]))
+    return not errors
+
+
+def start_kept(c, movie):
+    c.call("POST", "movies/current", {"id": movie})
+    c.call("POST", "led/mode", {"mode": "movie"})
+
+
+def newest_kept(movies):
+    """Our copies that can be removed without touching anything else, newest first."""
+    out = []
+    for m in sorted(movies, key=lambda m: m["id"], reverse=True):
+        if not is_kept(m.get("unique_id")):
+            break
+        out.append(m)
+    return out
+
+
+def remove_kept(c):
+    """Removes our removable copies from one controller, checking after each that nothing else went with it."""
+    movies = c.call("GET", "movies").get("movies", [])
+    ours = newest_kept(movies)
+    others = [m for m in movies if m not in ours]
+    if not ours:
+        return
+    if others:
+        c.call("POST", "movies/current", {"id": others[0]["id"]})        # never remove what is playing
+    c.call("POST", "led/mode", {"mode": "movie"})
+    for m in ours:
+        # Removing everything at once is refused in this mode, so a controller that misreads the request does no harm.
+        if c.call("GET", "led/mode").get("mode") != "movie":
+            raise ControllerError("%s would not get ready to make room" % c.name)
+        before = {x.get("unique_id") for x in movies}
+        try:
+            c.call("DELETE", "movies/%d" % m["id"])
+        except ControllerError:
+            if {x.get("unique_id") for x in c.call("GET", "movies").get("movies", [])} == before:
+                return                                  # a model that will not: the older copy stays, which does no harm
+        movies = c.call("GET", "movies").get("movies", [])
+        if {x.get("unique_id") for x in movies} != before - {m.get("unique_id")}:
+            raise ControllerError("%s did not remove the older copy as expected, so nothing more was changed" % c.name)
+
+
+def keep_on_lights(uid):
+    """Stores a design on every controller and plays it from there."""
+    uid = uid.upper()
+    with ACTION:
+        meta = next((m for m in library_designs() if m["id"].upper() == uid), None)
+        if meta is None or len(uid) != 36:
+            return ["Only LED Studio's own designs can be saved to the lights."]
+        if SCENE["synced"]():                           # noqa: F821
+            return ["These lights play in step with another scene, which needs the server."]
+        try:
+            design = Streamer.load(meta["id"])
+        except (OSError, ValueError, KeyError):
+            return ["That design could not be read."]
+        # Faster: fewer frames. Slower: the same frames, shown for longer, so that it takes no more room.
+        speed, frames = STREAMER.speed, design["frames"]
+        fps = max(1, round(design["fps"] * min(1.0, speed)))
+        if speed > 1:
+            frames = max(1, round(frames / speed))
+        results, errors = on_all(lambda c: c.call("GET", "movies"))
+        if errors:
+            return errors
+        for c in CONTROLLERS:                           # is there room everywhere? Asked before anything is changed
+            r = results[c.name]
+            room = int(r.get("available_frames") or 0)
+            if TIDY:
+                room += sum(int(m.get("frames_number") or 0) for m in newest_kept(r.get("movies", [])))
+            if room < frames:
+                return ["%s has no room for this design: it needs %d frames and %d are free." % (c.name, frames, room)]
+        taken = {m.get("unique_id", "").upper() for r in results.values() for m in r.get("movies", [])}
+        stored_as = next((i for i in ("%s%02X%s" % (KEPT, n, uid[8:]) for n in range(256)) if i not in taken), None)
+        if stored_as is None:
+            return ["There are too many copies of this design on the lights."]
+        playing, scenes, seconds = STREAMER.current if STREAMER.alive() else None, STREAMER.playlist, STREAMER.seconds
+        errors = []
+        if TIDY and any(newest_kept(r.get("movies", [])) for r in results.values()):
+            STREAMER.stop()
+            _, errors = on_all(remove_kept)
+
+        def send(c):
+            ci = CONTROLLERS.index(c)
+            if int(c.call("GET", "movies").get("available_frames") or 0) < frames:
+                raise ControllerError("%s has no room for this design. Delete an effect in the Twinkly app first." % c.name)
+            data = b"".join(Streamer.block(design, ci, i * design["frames"] / frames) for i in range(frames))
+            c.call("POST", "movies/new", {"name": (meta.get("name") or "Design")[:15].strip(), "unique_id": stored_as,
+                                          "descriptor_type": "rgbw_raw" if c.bytes_per_led == 4 else "rgb_raw",
+                                          "leds_per_frame": c.leds, "frames_number": frames, "fps": fps})
+            c.call("POST", "movies/full", data)
+            movie = next((m for m in c.call("GET", "movies").get("movies", []) if m.get("unique_id", "").upper() == stored_as), None)
+            if movie is None:
+                raise ControllerError("%s did not keep the design" % c.name)
+            return movie["id"]
+
+        if not errors:
+            ids, errors = on_all(send)                  # a design that is playing live carries on meanwhile
+        if errors:
+            if playing and not STREAMER.alive() and playing not in TOOLS:
+                STREAMER.play(playing, scenes, seconds)
+            return errors
+        STREAMER.stop()
+        pl = saved_playlist()
+        pl["on"] = False
+        remember(kept={"design": meta["id"], "as": stored_as, "mark": kept_mark(meta["id"])})
+        remember(library=None, playlist=pl)             # switching on, or a restart, leaves the lights to play their own copy
+        note("Design %s is now stored on the lights as %s (%d frames)" % (meta["id"], stored_as, frames))
+        _, errors = on_all(lambda c: start_kept(c, ids[c.name]))
+        return errors
 
 
 def power(turn_on):
@@ -2880,6 +3056,8 @@ def apply_action(path, body):
     the request makes no sense. Timers use it too, and server.py calls it to repeat an action on synced scenes."""
     if path == "/api/play" and isinstance(body.get("id"), str) and DESIGN_ID.match(body["id"]):
         return play(body["id"])
+    if path == "/api/keep" and isinstance(body.get("id"), str) and DESIGN_ID.match(body["id"]):
+        return keep_on_lights(body["id"])
     if path == "/api/power" and isinstance(body.get("on"), bool):
         return power(body["on"])
     if path == "/api/brightness" and isinstance(body.get("value"), (int, float)) and 1 <= body["value"] <= 100:
