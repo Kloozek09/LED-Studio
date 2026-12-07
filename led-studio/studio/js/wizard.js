@@ -572,8 +572,40 @@ export function createWizard(host) {
     every.focus();
   }
 
+  // "Category": a small window of tick boxes by the button, one for every category the effect can be in. They are
+  // kept with the effect once it is saved.
+  function catMenu(button) {
+    const old = document.querySelector('.wz-pop');
+    if (old) { old.remove(); if (old.dataset.k === 'cats') { return; } }
+    const pop = el('div', { className: 'wz-pop' });
+    pop.dataset.k = 'cats';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Category');
+    for (const c of host.cats.categories) {
+      const input = el('input', { type: 'checkbox', checked: wz.cats.includes(c) });
+      input.addEventListener('change', () => {
+        wz.cats = input.checked ? wz.cats.filter((x) => x !== c).concat(c) : wz.cats.filter((x) => x !== c);
+        if (wz.entry) { host.setCats(wz.entry.name, wz.cats); } else { saveDraft(); }
+      });
+      pop.append(el('label', { className: 'wz-pop-row' }, input, el('span', { textContent: c })));
+    }
+    if (!host.cats.categories.length) { pop.append(el('p', { className: 'empty-note', textContent: 'No categories yet. Make one on the My effects page.' })); }
+    document.body.append(pop);
+    const at = button.getBoundingClientRect(), high = pop.offsetHeight;
+    pop.style.left = Math.max(8, Math.min(window.innerWidth - pop.offsetWidth - 8, at.left)) + 'px';
+    pop.style.top = (at.top - high - 6 > 8 ? at.top - high - 6 : Math.min(window.innerHeight - high - 8, at.bottom + 6)) + 'px';
+    const away = (e) => { if (!pop.contains(e.target) && e.target !== button) { shut(); } };
+    const onKey = (e) => { if (e.key === 'Escape') { shut(); button.focus(); } };
+    const shut = () => { pop.remove(); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', onKey); };
+    document.addEventListener('pointerdown', away, true);
+    document.addEventListener('keydown', onKey);
+    const first = pop.querySelector('input');
+    if (first) { first.focus(); }
+  }
+
   function drawInspector() {
     const box = $('#wz-inspector'), comp = wz.comp, L = comp.layers[wz.sel];
+    $('#wz-dup').disabled = !L;
     box.textContent = '';
     wz.timing = null;
     if (!L) {
@@ -629,27 +661,7 @@ export function createWizard(host) {
       };
       wz.timing();
       box.append(fadeBox);
-
-      const copy = el('button', { type: 'button', textContent: 'Duplicate' }), drop = el('button', { type: 'button', textContent: 'Remove layer' });
-      copy.addEventListener('click', () => copyLayer(wz.sel));
-      drop.addEventListener('click', () => dropLayer(wz.sel));
-      box.append(el('section', { className: 'wz-buttons' }, copy, drop));
     }
-
-    // which categories the effect is in (kept with the effect once it is saved)
-    const chips = el('div', { className: 'chip-row' });
-    for (const c of host.cats.categories) {
-      const b = el('button', { type: 'button', className: 'chip' + (wz.cats.includes(c) ? ' on' : ''), textContent: c });
-      b.setAttribute('aria-pressed', String(wz.cats.includes(c)));
-      b.addEventListener('click', () => {
-        wz.cats = wz.cats.includes(c) ? wz.cats.filter((x) => x !== c) : wz.cats.concat(c);
-        if (wz.entry) { host.setCats(wz.entry.name, wz.cats); } else { saveDraft(); }
-        drawInspector();
-      });
-      chips.append(b);
-    }
-    if (!host.cats.categories.length) { chips.append(el('p', { className: 'empty-note', textContent: 'No categories yet. Make one on the My effects page.' })); }
-    box.append(section('Categories', chips));
   }
 
   // ---------- adding a layer ----------
@@ -1031,6 +1043,8 @@ export function createWizard(host) {
       if (wz.viewer) { wz.viewer.setOption('autoRotate', wz.rotate); }
     });
     $('#wz-add').addEventListener('click', addLayer);
+    $('#wz-dup').addEventListener('click', () => { if (wz.comp.layers[wz.sel]) { copyLayer(wz.sel); } });
+    $('#wz-cat').addEventListener('click', (e) => catMenu(e.currentTarget));
 
     // The bar along the top of the timeline is dragged to make the timeline taller (more layers in view) or
     // shorter (more room for the picture). The height is remembered on this device.
