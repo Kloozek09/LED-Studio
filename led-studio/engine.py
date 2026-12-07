@@ -25,6 +25,7 @@ SCENE, set by server.py before this file runs:
   the scenes in sync with this one, categories() -> {"categories": [names], "effects": {effect name: [names]}}.
 """
 import base64
+import catalog
 import hashlib
 import io
 import ipaddress
@@ -629,10 +630,10 @@ class GoveeLight:
             self.sku or "light", "on" if how["on"] else "off", how["brightness"], {True: "on", False: "off", None: "it does not say"}[mode])
 
 
-# How far apart the lights of a string or strip are, in centimetres, for the kinds LED Studio knows. The Scene Builder
-# needs it to draw a string at its real length and to bend it without stretching it. A kind that is not here is
-# asked about in the Setup Wizard, and the answer is kept with the device ("spacing" in config.json).
-GOVEE_SPACING = {"H619C": 4.17}
+# How far apart the lights of a string or strip are, in centimetres: the Scene Builder needs it to draw a string at
+# its real length and to bend it without stretching it. It comes from the model info database (catalog.json) for the
+# kinds that are in it; for the rest it is asked in the Setup Wizard and kept with the device ("spacing" in
+# config.json).
 SPACING_RANGE = (0.2, 200.0)
 
 
@@ -2037,7 +2038,21 @@ GOVEE_KNOWN = {
 
 def spacing_of(c):
     """How far apart a device's lights are, in centimetres: known for its kind, or as it was told; 0 if neither."""
-    return GOVEE_SPACING.get(getattr(c, "sku", "") or "") or getattr(c, "spacing", 0) or 0
+    make, model = model_of(c)
+    return catalog.spacing_cm(make, model, c.leds) or getattr(c, "spacing", 0) or 0
+
+
+def model_of(c):
+    """A device's make and model, as the model info database files them: a Govee light's model number, a string of
+    fairy lights' product code (as its controller gave it when it was set up)."""
+    if c.kind == "govee":
+        return "govee", getattr(c, "sku", "") or ""
+    if c.kind == "hue":
+        return "hue", ""
+    try:
+        return "twinkly", str(TREE[CONTROLLERS.index(c)].get("product") or "")
+    except (ValueError, IndexError, NameError, AttributeError):
+        return "twinkly", ""
 
 
 def device_spacing(body):
@@ -2098,7 +2113,9 @@ def setup_govee_find(extra):
         known = GOVEE_KNOWN.get(d["sku"])
         devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
-                        "spacing": GOVEE_SPACING.get(d["sku"]) or (getattr(mine, "spacing", 0) if mine else 0),
+                        "spacing": catalog.spacing_cm("govee", d["sku"], mine.leds if mine else 0) or (getattr(mine, "spacing", 0) if mine else 0),
+                        "gapKnown": catalog.knows_spacing("govee", d["sku"]),      # nothing to ask: it follows from the strip's length
+                        "sections": int((catalog.find("govee", d["sku"]) or {}).get("sections") or 0),
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
     note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
     return {"devices": devices}
@@ -2130,8 +2147,8 @@ def setup_govee_read(body):
     name = " ".join(str(body.get("name") or "").split())[:60] or ("Govee " + sku).strip()
     # How far apart its lights are: known for its kind, else as the wizard was told (a light with a shape of its
     # own, such as the wall light, has no use for it).
-    spacing = GOVEE_SPACING.get(sku) or tidy_spacing(body.get("spacing")) or 0
-    if not known and not spacing:
+    spacing = catalog.spacing_cm("govee", sku, n) or tidy_spacing(body.get("spacing")) or 0
+    if not known and not spacing and not catalog.knows_spacing("govee", sku):
         raise StudioError("Give the distance between its lights in centimetres, from %s to %s." % SPACING_RANGE)
     return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}],
             "report": [{"name": name, "leds": n, "strands": 1, "source": "govee", "mapped3d": True}],

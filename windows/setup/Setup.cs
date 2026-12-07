@@ -537,11 +537,11 @@ static class Core
         else
         {
             after = "";
-            foreach (string name in new[] { "server.py", "engine.py", "dtls_psk.py", "hue.py", "govee.py", "index.html", "lock.html", "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json", InstalledExe })
+            foreach (string name in new[] { "server.py", "engine.py", "dtls_psk.py", "hue.py", "govee.py", "catalog.py", "catalog.json", "index.html", "lock.html", "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json", InstalledExe })
             {
                 after += "del /f /q \"" + Path.Combine(dir, name) + "\" & ";
             }
-            foreach (string name in new[] { "runtime", "__pycache__", "studio\\js" }) { after += "rmdir /s /q \"" + Path.Combine(dir, name) + "\" & "; }
+            foreach (string name in new[] { "runtime", "__pycache__", "studio\\js", "studio\\models" }) { after += "rmdir /s /q \"" + Path.Combine(dir, name) + "\" & "; }
             after += "rem";
         }
         string wait = "(for /l %i in (1,1,30) do @if exist " + q + exe + q + " (del /f /q " + q + exe + q + " >nul 2>&1 & ping -n 3 127.0.0.1 >nul))";
