@@ -305,13 +305,17 @@ function goveeShape(w, problem) {
     ]);
     return;
   }
-  const keep = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = shape.value; };
+  // How far apart its lights are: LED Studio knows it for some kinds; for the rest it has to be told, so that the
+  // Scene Builder can draw the light at its real length and bend it without stretching it.
+  const gap = el('input', { type: 'number', min: 0.2, max: 200, step: 0.01, value: g.spacing || '', id: 'govee-gap', inputMode: 'decimal', placeholder: 'cm' });
+  const keep = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = shape.value; g.spacing = d.spacing ? 0 : Number(gap.value) || 0; };
   show(w, 2, 'Describe this light', [
     el('p', { textContent: 'A Govee light does not say how it is made or how it is hung, so tell LED Studio here. Both can be changed later by running this setup again.' }),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Sections' }), sections),
     el('p', { className: 'setup-hint', textContent: 'How many stretches of the light can each show their own color. The Govee app shows them when you color the light by section. If you are not sure, 20 is a good start: the light shades smoothly from one to the next.' }),
     el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-shape', textContent: 'How it is hung' }), shape),
+    d.spacing ? null : el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-gap', textContent: 'Distance between lights (cm)' }), gap),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', () => { keep(); goveeDevices(w); }, 'quiet'],
@@ -322,10 +326,11 @@ function goveeShape(w, problem) {
 async function goveeRead(w) {
   const g = w.govee, d = g.device;
   if (!(g.sections >= 1 && g.sections <= 255)) { goveeShape(w, 'The number of sections must be between 1 and 255.'); return; }
+  if (!d.known && !d.spacing && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimetres: measure from the middle of one to the middle of the next.'); return; }
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
   try {
-    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name });
+    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0 });
   } catch (err) {
     if (!w.alive || w.at !== 'govee-read') { return; }
     goveeShape(w, err.message);

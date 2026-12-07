@@ -629,10 +629,28 @@ class GoveeLight:
             self.sku or "light", "on" if how["on"] else "off", how["brightness"], {True: "on", False: "off", None: "it does not say"}[mode])
 
 
+# How far apart the lights of a string or strip are, in centimetres, for the kinds LED Studio knows. The Scene Builder
+# needs it to draw a string at its real length and to bend it without stretching it. A kind that is not here is
+# asked about in the Setup Wizard, and the answer is kept with the device ("spacing" in config.json).
+GOVEE_SPACING = {"H619C": 4.17}
+SPACING_RANGE = (0.2, 200.0)
+
+
+def tidy_spacing(value):
+    """A distance between lights in centimetres, or None if it is not a sensible one."""
+    try:
+        cm = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(cm, 2) if SPACING_RANGE[0] <= cm <= SPACING_RANGE[1] else None
+
+
 def make_controller(entry):
     """The device a line of the controllers file describes."""
     if entry.get("kind") == "govee":
-        return GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
+        light = GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
+        light.spacing = tidy_spacing(entry.get("spacing")) or 0
+        return light
     if is_hue(str(entry["ip"])):
         return HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
     return Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
@@ -2017,6 +2035,32 @@ GOVEE_KNOWN = {
 }
 
 
+def spacing_of(c):
+    """How far apart a device's lights are, in centimetres: known for its kind, or as it was told; 0 if neither."""
+    return GOVEE_SPACING.get(getattr(c, "sku", "") or "") or getattr(c, "spacing", 0) or 0
+
+
+def device_spacing(body):
+    """Keeps how far apart one device's lights are (asked in the Scene Builder for a string set up before this
+    was asked). Only config.json changes; nothing is sent to the device."""
+    global CONFIG
+    ip, cm = str(body.get("ip") or ""), tidy_spacing(body.get("spacing"))
+    if cm is None:
+        raise StudioError("Give the distance between lights in centimetres, from %s to %s." % SPACING_RANGE)
+    with ACTION:
+        target = next((c for c in CONTROLLERS if c.ip == ip), None)
+        if target is None:
+            raise StudioError("That device is not part of this scene any more.")
+        config = dict(CONFIG)
+        config["controllers"] = [dict(c, spacing=cm) if c.get("ip") == ip else c for c in CONFIG.get("controllers", [])]
+        with open(CONFIG_PATH + ".tmp", "w", encoding="utf-8") as f:
+            f.write(json.dumps(config, indent=2))
+        swap_in(CONFIG_PATH + ".tmp", CONFIG_PATH)
+        CONFIG = config
+        target.spacing = cm
+    return {"ip": ip, "spacing": cm}
+
+
 def govee_places(shape, n):
     """Where each of n sections sits for a shape: [x, up, z, ...], inside a box one unit high."""
     coords = []
@@ -2054,6 +2098,7 @@ def setup_govee_find(extra):
         known = GOVEE_KNOWN.get(d["sku"])
         devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
+                        "spacing": GOVEE_SPACING.get(d["sku"]) or (getattr(mine, "spacing", 0) if mine else 0),
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
     note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
     return {"devices": devices}
@@ -2083,7 +2128,12 @@ def setup_govee_read(body):
     if how is None:
         raise StudioError("That light is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
     name = " ".join(str(body.get("name") or "").split())[:60] or ("Govee " + sku).strip()
-    return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku}],
+    # How far apart its lights are: known for its kind, else as the wizard was told (a light with a shape of its
+    # own, such as the wall light, has no use for it).
+    spacing = GOVEE_SPACING.get(sku) or tidy_spacing(body.get("spacing")) or 0
+    if not known and not spacing:
+        raise StudioError("Give the distance between its lights in centimetres, from %s to %s." % SPACING_RANGE)
+    return {"controllers": [{"name": name, "ip": ip, "leds": n, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}],
             "report": [{"name": name, "leds": n, "strands": 1, "source": "govee", "mapped3d": True}],
             "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": n, "offset": 0,
                                     "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
@@ -2111,6 +2161,9 @@ def setup_parts(body):
                     if not 1 <= item["leds"] <= govee.MOST:
                         return None
                     item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
+                    spacing = tidy_spacing(c.get("spacing")) or (getattr(known, "spacing", 0) if known is not None else 0)
+                    if spacing:
+                        item["spacing"] = spacing
             controllers.append(item)
         total = sum(c["leds"] for c in controllers)
         ok = (1 <= len(controllers) <= 16 and len({c["ip"] for c in controllers}) == len(controllers)
@@ -2453,6 +2506,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 self._send(200, rename_device(body))
+            elif sub == "api/device/spacing":
+                try:
+                    body = json.loads((self._upload(4000) or b"").decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    body = None
+                if not isinstance(body, dict):
+                    raise StudioError("Bad request.")
+                self._send(200, device_spacing(body))
             elif sub == "api/layout/save":
                 self._send(200, studio_save_layout(self._upload(2 * 1024 * 1024) or b""))
             elif sub == "api/layout/restore":

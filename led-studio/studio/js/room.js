@@ -2,7 +2,7 @@
 // The Effect Wizard draws a whole-scene effect over this list in one go, and each scene is then given its own
 // part of the result.
 
-import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, bentShape } from './builder.js';
+import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, stringGap, stringShape } from './builder.js';
 import { standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { multiply } from './viewer.js';
@@ -40,8 +40,9 @@ export async function loadRoom() {
     const count = own.length / 3;
     // A string bent in the Scene Builder runs along its bend here too.
     const known = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
-    const bend = saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 && canBend(s, !!layout, known) ? saved.bends[s.id] : null;
-    const shape = bend ? bentShape(count, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
+    const gap = canBend(s, !!layout, known) ? stringGap(s, !!layout) : 0;         // a string that can be bent is drawn at its real length
+    const bend = gap && saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
+    const shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
     const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires) }, i, ready.length), m = turnOf(p);
     let cx = 0;

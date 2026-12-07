@@ -6,7 +6,7 @@ import { createSolids, standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
-import { ask } from './dialogs.js';
+import { ask, askText, tell } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
@@ -144,12 +144,34 @@ export function bentShape(n, path) {
   return { unit, n, lo, hi, norm: { cx: 0, y0: 0, cz: 0, across: 1 } };
 }
 
-// The path a string runs along before anyone has bent it: straight from its first light to its last.
-export function straightPath(shape) {
-  const u = shape.unit, n = shape.n, end = 3 * (n - 1);
-  const a = [u[0], u[1], u[2]], b = n > 1 ? [u[end], u[end + 1], u[end + 2]] : [u[0] + 0.5, u[1], u[2]];
-  if (Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) < 1e-4) { b[0] += 0.5; }
-  return [a, b];
+// How far apart a scene's lights are, in metres, when it is a string that can be bent: what its device says (a
+// kind LED Studio knows, or what the Setup Wizard was told), or 8 cm for a string of the usual fairy lights that
+// has no map. 0 when it is not known yet, and then it has to be asked for.
+export function stringGap(scene, mapped) {
+  const devices = scene.devices || [], told = devices.length ? Number(devices[0].spacing) || 0 : 0;
+  if (told > 0) { return told / 100; }
+  return !mapped && devices.every((d) => !d.type || d.type === 'twinkly') ? 0.08 : 0;
+}
+
+// A string of n lights, `gap` apart, lying straight: the path it runs along before anyone has bent it. One unit
+// of a string's own space is a metre, so the string is drawn at its real length.
+export const straightPath = (n, gap) => { const half = Math.max(1, n - 1) * gap / 2; return [[-half, 0, 0], [half, 0, 0]]; };
+
+// A path made the string's real length: each stretch keeps its direction and its share of the whole. A string
+// does not stretch, so a path that is too long or too short (one drawn before the gap was known) is put right.
+export function fitPath(path, n, gap) {
+  const want = Math.max(1, n - 1) * gap;
+  let total = 0;
+  for (let i = 1; i < path.length; i++) { total += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]); }
+  if (!(total > 1e-6) || Math.abs(total - want) < 1e-4) { return path; }
+  const k = want / total, out = [path[0].slice()];
+  for (let i = 1; i < path.length; i++) { out.push([0, 1, 2].map((a) => out[i - 1][a] + (path[i][a] - path[i - 1][a]) * k)); }
+  return out;
+}
+
+// The shape of a bendable string: along its bend if it has one, else straight; always at its real length.
+export function stringShape(n, gap, bend) {
+  return bentShape(n, bend && bend.length > 1 ? fitPath(bend, n, gap) : straightPath(n, gap));
 }
 
 function nearSegment(px, py, a, b) {
@@ -565,6 +587,16 @@ export function createBuilder() {
         g.fillStyle = hot ? '#ffffff' : end ? '#6fe3a5' : '#f4f5f6'; g.fill();
         g.lineWidth = 2; g.strokeStyle = 'rgba(8, 9, 10, .85)'; g.stroke();
       });
+      // Beside the handle under the mouse (or being dragged): how far along the string it is.
+      const live = B.drag && B.drag.kind === 'bend' ? B.drag.i : B.hot && B.hot.kind === 'bend' && B.hot.add === undefined ? B.hot.i : -1;
+      if (live >= 0 && pts[live]) {
+        const path = pathOf(o);
+        let far = 0;
+        for (let i = 1; i <= live; i++) { far += Math.hypot(path[i][0] - path[i - 1][0], path[i][1] - path[i - 1][1], path[i][2] - path[i - 1][2]); }
+        const text = far.toFixed(2) + ' m', wide = g.measureText(text).width + 12;
+        g.fillStyle = 'rgba(8, 9, 10, .8)'; g.beginPath(); g.roundRect(pts[live][0] - wide / 2, pts[live][1] - 32, wide, 19, 9); g.fill();
+        g.fillStyle = '#f4f5f6'; g.fillText(text, pts[live][0], pts[live][1] - 18);
+      }
     }
     if (o && B.mode === 'move') {
       arrowEnds(o).forEach(([from, to], a) => {
@@ -679,9 +711,10 @@ export function createBuilder() {
 
   function setBend(o, path) {
     o.bend = path && path.length > 1 ? path.map((q) => q.map((v) => +Number(v).toFixed(4))) : null;
-    o.shape = o.bend ? bentShape(o.straight.n, o.bend) : o.straight;
+    if (o.bend) { o.bend = fitPath(o.bend, o.straight.n, o.gap).map((q) => q.map((v) => +v.toFixed(4))); }
+    o.shape = o.bendable ? stringShape(o.straight.n, o.gap, o.bend) : o.straight;
   }
-  const pathOf = (o) => o.bend || straightPath(o.shape);
+  const pathOf = (o) => o.bend || straightPath(o.straight.n, o.gap);
   // A point in the room, in the string's own space: worldOf() undone.
   function localOf(o, w) {
     const p = o.place, m = turnOf(p), d = [w[0] - p.x, w[1] - p.y, w[2] - p.z];
@@ -717,6 +750,28 @@ export function createBuilder() {
       }
     }
     return best;
+  }
+
+  // A string set up before LED Studio asked how far apart its lights are cannot be drawn at its real length, or
+  // bent, until that is known: it is asked for the first time the string is chosen in Bend, and kept with the
+  // device.
+  let askingGap = false;
+  async function wantGap() {
+    const o = chosen();
+    if (askingGap || B.mode !== 'bend' || !o || !o.needsGap) { return; }
+    askingGap = true;
+    try {
+      const said = await askText(`Distance between lights on "${o.name}", in centimetres:`, '', { max: 6, yes: 'Save' });
+      const cm = Number(String(said || '').replace(',', '.'));
+      if (said === null) { return; }
+      if (!(cm >= 0.2 && cm <= 200)) { await tell('Give the distance in centimetres, from the middle of one light to the middle of the next: a number from 0.2 to 200.'); return; }
+      const res = await fetch('api/device/spacing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': o.id }, body: JSON.stringify({ ip: o.needsGap.ip, spacing: cm }) });
+      if (!res.ok) { await tell('That could not be saved. ' + (await res.text())); return; }
+      B.all = [];
+      await load();
+    } catch (err) {
+      await tell('That could not be saved: the server did not answer.');
+    } finally { askingGap = false; }
   }
 
   // ---------- changing things ----------
@@ -776,7 +831,8 @@ export function createBuilder() {
 
   function select(id) {
     B.selected = id;
-    $('#sb-bend-note').hidden = !(B.mode === 'bend' && chosen() && !chosen().bendable);
+    $('#sb-bend-note').hidden = !(B.mode === 'bend' && chosen() && !chosen().bendable && !chosen().needsGap);
+    wantGap();
     refresh(); showList(); showFields(); redraw();
   }
 
@@ -785,8 +841,9 @@ export function createBuilder() {
     for (const b of document.querySelectorAll('#sb-modes button')) { b.classList.toggle('on', b.dataset.mode === mode); b.setAttribute('aria-pressed', b.dataset.mode === mode); }
     $('#sb-hint').textContent = '';
     glCanvas().style.cursor = mode === 'place' ? 'crosshair' : '';
-    $('#sb-bend-note').hidden = !(mode === 'bend' && chosen() && !chosen().bendable);
+    $('#sb-bend-note').hidden = !(mode === 'bend' && chosen() && !chosen().bendable && !chosen().needsGap);
     redraw();
+    wantGap();
   }
 
   // ---------- the panel ----------
@@ -944,13 +1001,25 @@ export function createBuilder() {
       if (bendHit) {
         const o = chosen(), path = pathOf(o).map((q) => q.slice());
         d.kind = 'bend'; d.was = JSON.stringify(places());
-        if (bendHit.add !== undefined && path.length < 16) {       // a click along the string puts a corner there, and drags it
-          const a = path[bendHit.i - 1], b = path[bendHit.i];
-          path.splice(bendHit.i, 0, [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * bendHit.add));
-          d.added = true;
+        if (bendHit.add !== undefined) {
+          // A click along the string puts a joint there, at the nearest light: a place for it to bend. Nothing
+          // moves yet; the handle after it is then dragged to swing that stretch round the joint.
+          d.kind = 'joint';
+          if (path.length < 16) {
+            const a = path[bendHit.i - 1], b = path[bendHit.i], len = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+            const along = clamp(Math.round(bendHit.add * len / o.gap) * o.gap, o.gap, len - o.gap);
+            if (len > 2 * o.gap - 1e-6) {
+              path.splice(bendHit.i, 0, [0, 1, 2].map((k) => a[k] + (b[k] - a[k]) * along / len));
+              B.undo.push(d.was); $('#sb-undo').disabled = false;
+              setBend(o, path);
+              changed();
+            }
+          }
+          return;
         }
+        // How long each stretch is: a string does not stretch, so these are kept as the handle is dragged.
         d.path = path; d.i = bendHit.i;
-        if (d.added) { setBend(o, path); refresh(); redraw(); }
+        d.lens = path.map((q, i) => (i ? Math.hypot(q[0] - path[i - 1][0], q[1] - path[i - 1][1], q[2] - path[i - 1][2]) : 0));
         return;
       }
       const handle = handleAt(mx, my), o = chosen();
@@ -1007,13 +1076,27 @@ export function createBuilder() {
         const v = view(), k = B.cam.dist * Math.tan(FOV / 2) * 2 / size()[1];
         B.cam.t = B.cam.t.map((t, a) => clamp(t - v.x[a] * dx * k + v.y[a] * dy * k, -60, 60));
       } else if (o && d.kind === 'bend') {
-        // The corner follows the mouse across the plane that faces the camera through where it was.
-        const hit = onFacing(mx, my, worldOf(o, d.path[d.i]));
-        if (hit) {
-          if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
-          d.path[d.i] = localOf(o, B.snap ? hit.map((v) => Math.round(v / (B.grid / 2)) * (B.grid / 2)) : hit).map((v) => clamp(v, -30, 30));
-          setBend(o, d.path);
-          changed();
+        // The stretch that ends at this handle swings about the joint at its other end, in the plane that faces
+        // the camera through that joint, keeping its length. Everything after the handle moves with it, as a
+        // wire does when it is bent at one place. (The first handle swings the first stretch about the second.)
+        const first = d.i === 0, pivot = d.path[first ? 1 : d.i - 1], len = d.lens[first ? 1 : d.i];
+        const pw = worldOf(o, pivot), hit = onFacing(mx, my, pw);
+        if (hit && len > 1e-6) {
+          const v = view();
+          let ax = (hit[0] - pw[0]) * v.x[0] + (hit[1] - pw[1]) * v.x[1] + (hit[2] - pw[2]) * v.x[2], ay = (hit[0] - pw[0]) * v.y[0] + (hit[1] - pw[1]) * v.y[1] + (hit[2] - pw[2]) * v.y[2];
+          if (Math.hypot(ax, ay) > 1e-6) {
+            let angle = Math.atan2(ay, ax);
+            if (B.snap) { angle = Math.round(angle / (15 * DEG)) * 15 * DEG; }       // with Snap on, by fifteen degrees: square corners are easy
+            ax = Math.cos(angle); ay = Math.sin(angle);
+            // That direction, in the string's own space, at the stretch's own length.
+            const tip = localOf(o, [0, 1, 2].map((a) => pw[a] + v.x[a] * ax + v.y[a] * ay)), dir = [tip[0] - pivot[0], tip[1] - pivot[1], tip[2] - pivot[2]];
+            const dl = Math.hypot(dir[0], dir[1], dir[2]) || 1, to = [0, 1, 2].map((a) => pivot[a] + dir[a] / dl * len);
+            if (!d.kept) { d.kept = true; B.undo.push(d.was); $('#sb-undo').disabled = false; }
+            const by = [0, 1, 2].map((a) => to[a] - d.path[d.i][a]);
+            for (let k = first ? 0 : d.i; k < (first ? 1 : d.path.length); k++) { d.path[k] = d.path[k].map((val, a) => clamp(val + by[a], -30, 30)); }
+            setBend(o, d.path.map((q) => q.slice()));
+            changed();
+          }
         }
         return;
       } else if (o && (d.kind === 'axis' || d.kind === 'ring' || d.kind === 'slide')) {
@@ -1055,8 +1138,7 @@ export function createBuilder() {
     const end = (e) => {
       const d = B.drag;
       B.drag = null;
-      if (d && d.kind === 'bend' && d.added && !d.moved) { B.undo.push(d.was); $('#sb-undo').disabled = false; changed(); return; }     // a corner added by a click alone
-      if (!d || d.moved || e.type === 'pointercancel' || d.kind === 'bend') { return; }
+      if (!d || d.moved || e.type === 'pointercancel' || d.kind === 'bend' || d.kind === 'joint') { return; }
       // A click that did not drag anything.
       const o = chosen();
       if (B.mode === 'place' && d.kind === 'orbit') {
@@ -1083,7 +1165,12 @@ export function createBuilder() {
       const [mx, my] = at(e), hit = bendAt(mx, my), o = chosen();
       if (hit && hit.add === undefined && o && o.bend && o.bend.length > 2 && hit.i > 0 && hit.i < o.bend.length - 1) {
         remember();                                   // a double-click on a corner takes it out
-        setBend(o, o.bend.filter((_, k) => k !== hit.i));
+        const path = o.bend.map((q) => q.slice()), a = path[hit.i - 1], b = path[hit.i], c = path[hit.i + 1];
+        const l1 = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) || 1, l2 = Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]);
+        const to = [0, 1, 2].map((k) => b[k] + (b[k] - a[k]) / l1 * l2), by = [0, 1, 2].map((k) => to[k] - c[k]);
+        for (let k = hit.i + 1; k < path.length; k++) { path[k] = path[k].map((val, q) => val + by[q]); }      // the rest of the string follows
+        path.splice(hit.i, 1);
+        setBend(o, path.length > 2 ? path : null);
         changed();
         return;
       }
@@ -1184,7 +1271,9 @@ export function createBuilder() {
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }
-      o.bendable = canBend(s, o.mapped, o.model);
+      o.gap = canBend(s, o.mapped, o.model) ? stringGap(s, o.mapped) : 0;
+      o.bendable = o.gap > 0;
+      o.needsGap = canBend(s, o.mapped, o.model) && !o.bendable ? (s.devices || [])[0] || null : null;      // a string whose gap has still to be asked for
       o.straight = o.shape;
       objects.push(o);
     }
@@ -1198,7 +1287,7 @@ export function createBuilder() {
       const bent = saved.bends && saved.bends[o.id], waiting = B.loaded && was && JSON.stringify(was.bend || null) !== was.keptBend;
       o.bend = !o.bendable ? null : waiting ? was.bend : Array.isArray(bent) && bent.length > 1 ? bent : null;
       o.keptBend = waiting ? was.keptBend : JSON.stringify(o.bend);
-      if (o.bend) { o.shape = bentShape(o.shape.n, o.bend); }
+      if (o.bendable) { if (o.bend) { o.bend = fitPath(o.bend, o.straight.n, o.gap); } o.shape = stringShape(o.straight.n, o.gap, o.bend); }
     });
     B.all = objects;
     B.objects = objects.filter((o) => !o.out);
