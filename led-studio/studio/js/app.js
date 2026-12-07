@@ -1109,7 +1109,7 @@ async function loadMine() {
 // the far end of every strand, one color per controller, so both ends of the same string can be spotted.
 
 const TOOLS = [
-  { id: 'tool:ends', name: 'Find strand ends', kind: 'tool',
+  { id: 'tool:ends', name: 'Find strand ends (Twinkly only for now)', kind: 'tool',
     about: 'Lights the far end of every strand in its own color, so you can see where each string stops. Handy when the lights come down.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-9 6 3 9-6s4-5 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>' },
   { id: 'tool:strays', name: '3D map editor', kind: 'tool',
