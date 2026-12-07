@@ -15,6 +15,7 @@
 
 import { TreeViewer } from './viewer.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
+import { ask } from './dialogs.js';
 
 const Compose = window.Compose;
 const DRAFT = 'led-wizard-draft';
@@ -757,7 +758,7 @@ export function createWizard(host) {
     const typed = $('#wz-name').value.trim(), hit = host.mine().find((e) => e.name.toLowerCase() === typed.toLowerCase());
     const name = hit ? hit.name : typed;
     const same = !!hit && !!wz.entry && wz.entry.name === hit.name;
-    if (hit && !same && !confirm('Replace your existing effect "' + name + '"?')) { return; }
+    if (hit && !same && !await ask('Replace your existing effect "' + name + '"?')) { return; }
     wz.comp.name = name;
     if (wz.comp.room) {                      // whole-scene effects have a category of their own
       if (!host.cats.categories.includes('Whole scene')) { host.cats.categories.push('Whole scene'); }
@@ -1017,8 +1018,8 @@ export function createWizard(host) {
     setStatus(`Imported${comp.name ? ' "' + comp.name + '"' : ''}. Press Save to keep it in My effects.`, 'good');
   }
 
-  function leaveToStart() {
-    if (dirty() && !confirm('Leave this effect? It has changes that are not saved.')) { return; }
+  async function leaveToStart() {
+    if (dirty() && !await ask('Leave this effect? It has changes that are not saved.')) { return; }
     wz.comp = null;
     saveDraft();
     showStart();

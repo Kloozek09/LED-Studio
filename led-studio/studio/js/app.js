@@ -4,6 +4,7 @@ import { createWizard, compositionOf } from './wizard.js';
 import { createBuilder } from './builder.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
+import { ask, tell, askText } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 function el(tag, props, ...kids) {
@@ -93,9 +94,9 @@ const builder = createBuilder();
 // was is kept for the moment in between, so they come back to the same screen: the page, the effect or tool that
 // was open, or the effect being built in the Effect Wizard (as it stood, saved or not).
 const RETURN_KEY = 'led-return';
-function switchScene(id) {
+async function switchScene(id) {
   if (ui.page === 'work' && state.current && state.current.id === 'tool:strays' && editorChanged()
-      && !confirm('Open another scene? The changes you have not saved to this map will be dropped.')) {
+      && !await ask('Open another scene? The changes you have not saved to this map will be dropped.')) {
     $('#scene-pick').value = scenes.current;
     return;
   }
@@ -330,7 +331,7 @@ async function saveMobile(change, note, done) {
     const send = (body) => fetch('api/mobile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     let res = await send(change);
     if (res.status === 403) {                     // this browser has not entered the PIN: changing it takes the current one
-      const current = (prompt('Enter the current PIN to change it:') || '').trim();
+      const current = ((await askText('Enter the current PIN to change it:', '', { secret: true, digits: true, max: 4 })) || '').trim();
       if (!current) { note.textContent = ''; return; }
       res = await send(Object.assign({ current }, change));
     }
@@ -770,9 +771,9 @@ function renderCatRow() {
   for (const c of cats.categories) { row.append(chip(c, c)); }
   const add = el('button', { type: 'button', className: 'chip plain', textContent: '+ New category' });
   add.addEventListener('click', async () => {
-    const name = (prompt('Name of the new category (for example Halloween):') || '').trim().slice(0, 24);
+    const name = ((await askText('Name of the new category (for example Halloween):', '', { max: 24 })) || '').trim().slice(0, 24);
     if (!name) { return; }
-    if (cats.categories.some((c) => c.toLowerCase() === name.toLowerCase())) { alert('There is already a category called "' + name + '".'); return; }
+    if (cats.categories.some((c) => c.toLowerCase() === name.toLowerCase())) { await tell('There is already a category called "' + name + '".'); return; }
     cats.categories.push(name);
     cats.filter = name;
     await saveCats();
@@ -782,9 +783,9 @@ function renderCatRow() {
   if (cats.filter) {
     const rename = el('button', { type: 'button', className: 'chip plain', textContent: 'Rename' });
     rename.addEventListener('click', async () => {
-      const old = cats.filter, name = (prompt('New name for "' + old + '":', old) || '').trim().slice(0, 24);
+      const old = cats.filter, name = ((await askText('New name for "' + old + '":', old, { max: 24 })) || '').trim().slice(0, 24);
       if (!name || name === old) { return; }
-      if (cats.categories.some((c) => c !== old && c.toLowerCase() === name.toLowerCase())) { alert('There is already a category called "' + name + '".'); return; }
+      if (cats.categories.some((c) => c !== old && c.toLowerCase() === name.toLowerCase())) { await tell('There is already a category called "' + name + '".'); return; }
       cats.categories = cats.categories.map((c) => (c === old ? name : c));
       for (const k of Object.keys(cats.effects)) { cats.effects[k] = cats.effects[k].map((c) => (c === old ? name : c)); }
       cats.filter = name;
@@ -799,7 +800,7 @@ function renderCatRow() {
       cats.filter = '';
       const problem = await saveCats(withPin(sure));
       renderGallery();
-      if (problem) { alert('Not deleted. ' + problem); }
+      if (problem) { await tell('Not deleted. ' + problem); }
     });
     row.append(el('span', { className: 'chip-gap' }), rename, drop);
   }
@@ -954,7 +955,7 @@ async function savePorts(remote, studio) {
     return await res.json();
   };
   if (![remote, studio].every((p) => Number.isInteger(p) && p >= 1024 && p <= 65535)) { say('A port is a whole number from 1024 to 65535.', 'bad'); return; }
-  if (studio !== ports.studio && wizard.dirty() && !confirm('LED Studio will move to a new address, and the unsaved effect in the Effect Wizard will not come with it. Carry on?')) { return; }
+  if (studio !== ports.studio && wizard.dirty() && !await ask('LED Studio will move to a new address, and the unsaved effect in the Effect Wizard will not come with it. Carry on?')) { return; }
   const was = ports.studio;
   $('#port-save').disabled = true;
   say('Trying the new port…');
@@ -1405,7 +1406,7 @@ async function saveEdited() {
 }
 
 async function restoreLayout() {
-  if (!confirm('Bring back the map as it was first read from the lights? Everything changed since then is undone.')) { return; }
+  if (!await ask('Bring back the map as it was first read from the lights? Everything changed since then is undone.')) { return; }
   try {
     await saveLayout('api/layout/restore');
     editor.moved.clear(); editor.flatten = editor.strays = false;
@@ -1446,8 +1447,8 @@ function runStrays() {
     const pick = el('select', { id: 'ed-map' });
     pick.setAttribute('aria-label', 'Select Map');
     for (const s of maps) { pick.add(new Option(`${s.name} (${s.leds.toLocaleString()} lights)`, s.id, false, s.id === scenes.current)); }
-    pick.addEventListener('change', () => {
-      if (editorChanged() && !confirm('Open another map? The changes you have not saved to this one will be dropped.')) { pick.value = scenes.current; return; }
+    pick.addEventListener('change', async () => {
+      if (editorChanged() && !await ask('Open another map? The changes you have not saved to this one will be dropped.')) { pick.value = scenes.current; return; }
       try { sessionStorage.setItem('led-open-tool', 'tool:strays'); } catch (err) { /* it opens on the first page instead */ }
       useScene(pick.value);
       location.reload();
@@ -1654,8 +1655,8 @@ function runTool() {
 }
 
 async function selectEffect(entry) {
-  if (state.code !== state.original && !confirm('Discard your unsaved edits to "' + state.current.name + '"?')) { return; }
-  if (state.current && state.current.id === 'tool:strays' && editorChanged() && !confirm('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
+  if (state.code !== state.original && !await ask('Discard your unsaved edits to "' + state.current.name + '"?')) { return; }
+  if (state.current && state.current.id === 'tool:strays' && editorChanged() && !await ask('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
   closeEditor();
   const isTool = entry.kind === 'tool';
   let code = '';
@@ -1667,7 +1668,7 @@ async function selectEffect(entry) {
     const comp = compositionOf(code);
     if (comp) {
       const open = wizard.current();
-      if (wizard.dirty() && !(open && open.name === entry.name) && !confirm('Open "' + entry.name + '"? The effect in the Effect Wizard has changes that are not saved.')) { return; }
+      if (wizard.dirty() && !(open && open.name === entry.name) && !await ask('Open "' + entry.name + '"? The effect in the Effect Wizard has changes that are not saved.')) { return; }
       if (!(open && open.name === entry.name)) { wizard.open(entry, comp); }
       showPage('wizard');
       return;
@@ -2041,7 +2042,7 @@ async function save() {
   // Names differing only in capitals are one effect (they share one design on the Remote), so save over the one that is there.
   const hit = state.mine.find((e) => e.name.toLowerCase() === name.toLowerCase());
   const same = !!hit && state.current.mine && state.current.name === hit.name;
-  if (hit && !same && !confirm('Replace your existing effect "' + hit.name + '"?')) { return; }
+  if (hit && !same && !await ask('Replace your existing effect "' + hit.name + '"?')) { return; }
   const res = await fetch('api/my-effects/' + encodeURIComponent(hit ? hit.name : name), { method: 'PUT', body: state.code });
   if (!res.ok) { note.className = 'error'; note.textContent = 'Could not save: ' + (await res.text()); return; }
   const before = state.current.mine ? state.current.name : null;
@@ -2125,10 +2126,10 @@ function bindUi() {
       else { showPage(b.dataset.nav); }
     });
   }
-  $('#work-back').addEventListener('click', () => {
+  $('#work-back').addEventListener('click', async () => {
     const tool = state.current && state.current.kind === 'tool';
     if (state.current && state.current.id === 'tool:strays') {
-      if (editorChanged() && !confirm('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
+      if (editorChanged() && !await ask('Leave the 3D map editor? The changes you have not saved will be dropped.')) { return; }
       closeEditor();
       state.current = null;
     }

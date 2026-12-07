@@ -6,6 +6,7 @@ import { loadGlb } from './glb.js';
 import { MODELS } from './models.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
+import { ask } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
 const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
@@ -782,7 +783,7 @@ export function createBuilder() {
     const keep = async () => {
       const text = name.value.trim().replace(/\s+/g, ' ');
       if (!text) { name.focus(); return; }
-      if (B.kept.includes(text) && text !== B.current && !confirm(`Replace the saved scene "${text}" with this one?`)) { return; }
+      if (B.kept.includes(text) && text !== B.current && !await ask(`Replace the saved scene "${text}" with this one?`)) { return; }
       pop.shut();
       await sceneAction({ keep: text }, `Saved as "${text}"`);
     };
@@ -803,7 +804,7 @@ export function createBuilder() {
       const bin = el('button', { type: 'button', className: 'sb-pop-bin', title: 'Delete this saved scene', textContent: '\u00d7' });
       bin.setAttribute('aria-label', 'Delete the saved scene ' + text);
       bin.addEventListener('click', async () => {
-        if (!confirm(`Delete the saved scene "${text}"? The lights stay where they are now.`)) { return; }
+        if (!await ask(`Delete the saved scene "${text}"? The lights stay where they are now.`)) { return; }
         pop.shut();
         await sceneAction({ forget: text }, `Deleted "${text}"`);
       });
