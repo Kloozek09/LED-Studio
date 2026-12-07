@@ -44,6 +44,7 @@ function heightFor(sceneId, coords) {
 // Puts the main picture into the shape of the scene on screen. Called when the page opens and when the map changes.
 function applyShape() {
   state.flat = isFlat(state.coords);
+  editor.flatShown = null;                                  // the editor's picture follows the saved map again
   viewer.setOption('yScale', heightFor(state.sceneId, state.coords));
   const tick = (key, on) => { viewer.setOption(key, on); const box = document.querySelector(`[data-opt="${key}"]`); if (box) { box.checked = on; } };
   if (state.flat) { tick('hideFar', false); tick('autoRotate', false); }
@@ -1242,7 +1243,7 @@ async function saveLayout(path, body) {
 //   Move lights        drag any light to where it really is
 // Nothing is saved until "Save map". Saving goes through the server, which keeps the map as it was first read
 // and a dated copy of each one it replaces; "Go back to the original map" brings the first one back.
-const editor = { flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null, original: false };
+const editor = { flatShown: null, spun: false, flatten: false, strays: false, hand: false, moved: new Map(), found: [], drag: null, turning: null, original: false };
 
 function editedCoords() {
   const c = state.layout.coords.slice();
@@ -1255,6 +1256,29 @@ const editorChanged = () => editor.moved.size > 0 || (editor.flatten && !isFlat(
 
 // Shows the map as it would be saved: stray lights red (blinking while they are still out of place, green once
 // "Fix stray lights" has moved them), lights moved by hand amber, the rest dim.
+// The picture takes the shape of the map as edited, not as saved: with Flatten ticked it is shown as flat lights
+// are everywhere else (in their own proportions, face on, not turning), and goes back when it is unticked.
+function shapeEditor(flat, edited) {
+  const shown = editor.flatShown === null ? !!state.flat : editor.flatShown;
+  if (flat === shown) { return; }
+  editor.flatShown = flat;
+  const box = document.querySelector('[data-opt="autoRotate"]');
+  if (flat) {
+    editor.spun = editor.turning !== null ? editor.turning : viewer.opts.autoRotate;
+    viewer.opts.yScale = heightFor(state.sceneId, edited);
+    viewer.opts.autoRotate = false;
+    viewer.resetCamera();
+    viewer.yaw = 0; viewer.pitch = 0.03;
+  } else {
+    viewer.opts.yScale = heightFor(state.sceneId, edited);
+    viewer.resetCamera();
+    if (editor.turning !== null) { editor.turning = !!editor.spun; } else { viewer.opts.autoRotate = !!editor.spun; }
+  }
+  if (box) { box.checked = viewer.opts.autoRotate; }
+  const height = document.querySelector('[data-opt="yScale"]');
+  if (height) { height.value = viewer.opts.yScale; }
+}
+
 function paintEditor() {
   const n = state.layout.ledCount, data = new Uint8Array(n * 4 * 2);
   for (let i = 0; i < n; i++) { for (const f of [0, 1]) { data.fill(48, (f * n + i) * 4, (f * n + i) * 4 + 3); } }
@@ -1264,7 +1288,9 @@ function paintEditor() {
   }
   for (const led of editor.moved.keys()) { for (const f of [0, 1]) { data.set([255, 170, 40, 0], (f * n + led) * 4); } }
   state.anim = { fps: 2, frameCount: 2, ledCount: n, data };
-  viewer.coords = Float64Array.from(editedCoords());
+  const edited = Float64Array.from(editedCoords());
+  viewer.coords = edited;
+  shapeEditor(isFlat(edited), edited);
   viewer.rebuild();
   const changed = editorChanged(), fixable = editor.found.filter((s) => s.to).length;
   for (const b of document.querySelectorAll('#tool-actions .needs-change')) { b.disabled = !changed; }
@@ -1281,7 +1307,8 @@ function closeEditor() {
   if (editor.turning !== null) { viewer.setOption('autoRotate', editor.turning); editor.turning = null; }
   const dirty = editor.moved.size || editor.flatten || editor.strays || editor.hand;
   editor.flatten = editor.strays = editor.hand = false; editor.moved.clear(); editor.found = []; editor.drag = null;
-  if (dirty && state.coords) { viewer.coords = state.coords; viewer.rebuild(); }
+  if (dirty && state.coords) { viewer.coords = state.coords; shapeEditor(!!state.flat, state.coords); viewer.rebuild(); }
+  editor.flatShown = null;
 }
 
 function setHand(on) {
