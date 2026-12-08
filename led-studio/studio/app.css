@@ -838,10 +838,10 @@ button.sc-day.on { background: var(--accent-soft); color: var(--mint); border-co
 button.danger { border-color: transparent; }
 
 /* fields */
-input[type="time"] { background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
-input[type="text"], input[type="search"], input[type="number"], input[type="time"], select { border-color: var(--line-strong); transition: border-color .15s, box-shadow .15s; }
-input[type="text"]:hover, input[type="search"]:hover, input[type="number"]:hover, input[type="time"]:hover, select:hover { border-color: var(--muted); }
-input[type="text"]:focus, input[type="search"]:focus, input[type="number"]:focus, input[type="time"]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
+input[type="time"], input[type="password"] { background: var(--field); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; }
+input[type="text"], input[type="search"], input[type="number"], input[type="time"], input[type="password"], select { border-color: var(--line-strong); transition: border-color .15s, box-shadow .15s; }
+input[type="text"]:hover, input[type="search"]:hover, input[type="number"]:hover, input[type="time"]:hover, input[type="password"]:hover, select:hover { border-color: var(--muted); }
+input[type="text"]:focus, input[type="search"]:focus, input[type="number"]:focus, input[type="time"]:focus, input[type="password"]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); outline: none; }
 
 /* panels of glass */
 .card, .tool-card, .set-card, .dev-card, .scene-row, .np-row, .pl-card, .pl-edit, .sc-row, .lights, .dialog-card {
@@ -869,3 +869,17 @@ input[type="text"]:focus, input[type="search"]:focus, input[type="number"]:focus
   .card, .tool-card, .set-card, .dev-card, .scene-row, .np-row, .pl-card, .pl-edit, .sc-row, .lights, .dialog-card, #work-bar, #wz-bar, .scene-pill { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
   #side { background: var(--panel); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* a tick box drawn to match: empty it is a quiet outline, ticked it is the green with its tick */
+input[type="checkbox"] { -webkit-appearance: none; appearance: none; display: inline-grid; place-content: center; border: 1.5px solid var(--line-strong); border-radius: 6px; background: var(--field); transition: background .15s, border-color .15s; }
+input[type="checkbox"]::after { content: ""; width: 9px; height: 5px; border-left: 2px solid var(--accent-ink); border-bottom: 2px solid var(--accent-ink); transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform .12s; }
+input[type="checkbox"]:hover { border-color: var(--muted); }
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::after { transform: translateY(-1px) rotate(-45deg) scale(1); }
+input[type="checkbox"]:disabled { opacity: .45; }
+label.switch input[type="checkbox"] { border: 0; background: none; }
+label.switch input[type="checkbox"]::after { content: none; }
+/* deleting is red enough to be noticed, with words that can be read on it */
+button.danger { background: #dc2626; color: #ffffff; }
+button.danger:hover { background: #b91c1c; filter: none; }
+:root[data-theme="light"] button.danger { color: #ffffff; }

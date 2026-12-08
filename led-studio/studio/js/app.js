@@ -557,12 +557,13 @@ function drawSync() {
     const partners = s.with || [];
     const state = !s.setup ? 'No lights yet. Open it from the Devices page and run the Setup Wizard.'
       : !s.group ? 'Plays on its own.'
+      : partners.length > 3 ? `In step with ${partners.length} other scenes.`      // their names are in the tip: a dozen in a row is a wall of words
       : partners.length ? `In step with ${partners.join(' and ')}.`
       : `Alone in group ${s.group} so far. Put another scene in group ${s.group} to sync them.`;
     box.append(el('div', { className: 'scene-row' + (s.synced ? ' synced' : '') },
       el('label', { className: 'tick' }, 'Sync', pick),
       el('strong', { className: 'scene-title', textContent: s.name }),
-      el('div', { className: 'scene-meta', textContent: (s.setup ? `${s.leds.toLocaleString()} lights · ` : '') + state + (s.playing && s.playing.on && s.playing.name ? ` Playing ${s.playing.name}.` : '') })));
+      el('div', { className: 'scene-meta', title: partners.length > 3 ? 'In step with ' + partners.join(', ') : '', textContent: (s.setup ? `${s.leds.toLocaleString()} lights · ` : '') + state + (s.playing && s.playing.on && s.playing.name ? ` Playing ${s.playing.name}.` : '') })));
     pick.addEventListener('change', () => {
       const group = Number(pick.value), others = scenes.list.filter((x) => x !== s && x.setup && x.group === group).map((x) => x.name);
       changeScenes('api/sync', { scene: s.id, group },
