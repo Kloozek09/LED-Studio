@@ -502,7 +502,7 @@ def change_scenes(body):
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
 VERSION = "1.38"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
-BETA = "beta 3"                 # "" for a finished version; "beta 1", "beta 2"... for one put out to be tried first
+BETA = "beta 4"                 # "" for a finished version; "beta 1", "beta 2"... for one put out to be tried first
 VERSION_SHOWN = VERSION + (" " + BETA if BETA else "")
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
@@ -808,7 +808,8 @@ def tidy_categories(value):
 def categories():
     """The categories as they are saved, or the suggested ones on a new install. Presets that came with a later
     version are put into their suggested category the first time they are seen, and only that once, so one that
-    has since been taken out of a category stays out."""
+    has since been taken out of a category stays out. A category that came with a later version is added the same
+    way: once, so one that has since been deleted stays deleted."""
     raw, suggested = read_json(CATEGORIES), read_json(CATEGORY_DEFAULTS)
     saved = tidy_categories(raw)
     if saved is None:
@@ -816,13 +817,18 @@ def categories():
     later = offered(suggested)
     seen = offered(raw, "seeded")
     fresh = [name for name in later if name not in seen]
+    later_cats, seen_cats = offered(suggested, "later_categories"), offered(raw, "seeded_categories")
+    fresh_cats = [c for c in later_cats if c not in seen_cats]
     # A category LED Studio used to start with and no longer has is taken away once (its effects stay, under All).
     # Once only: someone who makes a category of that name afterwards keeps it.
     gone = offered(raw, "retired")
     leaving = [c for c in RETIRED_CATEGORIES if c not in gone and c in saved["categories"]]
     if leaving:
         saved = tidy_categories({"categories": [c for c in saved["categories"] if c not in leaving], "effects": saved["effects"]})
-    if fresh or leaving or any(c not in gone for c in RETIRED_CATEGORIES):
+    if fresh or fresh_cats or leaving or any(c not in gone for c in RETIRED_CATEGORIES):
+        for c in fresh_cats:
+            if c.lower() not in [x.lower() for x in saved["categories"]] and len(saved["categories"]) < 30:
+                saved["categories"].append(c)
         for name in fresh:
             wanted = suggested.get("effects", {}).get(name)
             if name not in saved["effects"] and isinstance(wanted, list):
@@ -830,7 +836,8 @@ def categories():
                 if kept:
                     saved["effects"][name] = kept
         with LOCK:
-            write_json(CATEGORIES, dict(saved, seeded=sorted(set(seen) | set(later)), retired=sorted(set(gone) | set(RETIRED_CATEGORIES))))
+            write_json(CATEGORIES, dict(saved, seeded=sorted(set(seen) | set(later)), retired=sorted(set(gone) | set(RETIRED_CATEGORIES)),
+                                        seeded_categories=sorted(set(seen_cats) | set(later_cats))))
     return saved
 
 
@@ -847,7 +854,8 @@ def save_categories(wanted):
     with LOCK:
         seen = set(offered(read_json(CATEGORIES), "seeded")) | set(offered(read_json(CATEGORY_DEFAULTS)))
         gone = set(offered(read_json(CATEGORIES), "retired")) | set(RETIRED_CATEGORIES)
-        write_json(CATEGORIES, dict(wanted, seeded=sorted(seen), retired=sorted(gone)))
+        cats = set(offered(read_json(CATEGORIES), "seeded_categories")) | set(offered(read_json(CATEGORY_DEFAULTS), "later_categories"))
+        write_json(CATEGORIES, dict(wanted, seeded=sorted(seen), retired=sorted(gone), seeded_categories=sorted(cats)))
     following = {p["id"] for p in playlists() if p["category"]}
     if following:
         replay(lambda playing: playing in following)

@@ -1,6 +1,7 @@
 {
  "categories": [
-  "Christmas"
+  "Christmas",
+  "New presets"
  ],
  "effects": {
   "Advent Candles": [
@@ -9,8 +10,14 @@
   "Angel Wings": [
    "Christmas"
   ],
+  "Aurora Borealis": [
+   "New presets"
+  ],
   "Baubles": [
    "Christmas"
+  ],
+  "Candle Glow": [
+   "New presets"
   ],
   "Candlelit Tree": [
    "Christmas"
@@ -36,8 +43,14 @@
   "Crystal Snowflakes": [
    "Christmas"
   ],
+  "Deep Current": [
+   "New presets"
+  ],
   "Elf Stripes": [
    "Christmas"
+  ],
+  "Emerald Canopy": [
+   "New presets"
   ],
   "Fairy Lights": [
    "Christmas"
@@ -59,6 +72,9 @@
   ],
   "Gingerbread House": [
    "Christmas"
+  ],
+  "Glacier": [
+   "New presets"
   ],
   "Golden Fountain": [
    "Christmas"
@@ -87,8 +103,23 @@
   "Jingle Bars": [
    "Christmas"
   ],
+  "Koi Pond": [
+   "New presets"
+  ],
+  "Lagoon": [
+   "New presets"
+  ],
   "Lanterns": [
    "Christmas"
+  ],
+  "Lava Flow": [
+   "New presets"
+  ],
+  "Lavender Fields": [
+   "New presets"
+  ],
+  "Liquid Rainbow": [
+   "New presets"
   ],
   "Merry-Go-Round": [
    "Christmas"
@@ -99,6 +130,12 @@
   "Mistletoe": [
    "Christmas"
   ],
+  "Moonlit Mist": [
+   "New presets"
+  ],
+  "Nebula": [
+   "New presets"
+  ],
   "New Year Countdown": [
    "Christmas"
   ],
@@ -107,6 +144,15 @@
   ],
   "Nutcracker": [
    "Christmas"
+  ],
+  "Opal": [
+   "New presets"
+  ],
+  "Paint Swirl": [
+   "New presets"
+  ],
+  "Peacock": [
+   "New presets"
   ],
   "Peppermint Twist": [
    "Christmas"
@@ -123,6 +169,9 @@
   "Retro Bulbs": [
    "Christmas"
   ],
+  "Ribbon Dance": [
+   "New presets"
+  ],
   "Santa Suit": [
    "Christmas"
   ],
@@ -131,6 +180,9 @@
   ],
   "Silent Night": [
    "Christmas"
+  ],
+  "Silk Road": [
+   "New presets"
   ],
   "Sleigh Bells": [
    "Christmas"
@@ -156,14 +208,23 @@
   "Sugar Plum": [
    "Christmas"
   ],
+  "Sunrise Haze": [
+   "New presets"
+  ],
   "Tartan": [
    "Christmas"
+  ],
+  "Tidal Pool": [
+   "New presets"
   ],
   "Tinsel": [
    "Christmas"
   ],
   "Trimming the Tree": [
    "Christmas"
+  ],
+  "Velvet Night": [
+   "New presets"
   ],
   "Winter Sunrise": [
    "Christmas"
@@ -181,31 +242,46 @@
  "later": [
   "Advent Candles",
   "Angel Wings",
+  "Aurora Borealis",
   "Autumn Leaves",
   "Birthday Party",
   "Bonfire Night",
+  "Candle Glow",
   "Carnival",
   "Christmas Eve Sky",
   "Daybreak",
+  "Deep Current",
   "Deep Sea",
   "Disco Floor",
   "Easter Pastels",
   "Electric Storm",
   "Elf Stripes",
+  "Emerald Canopy",
   "Emerald Isle",
   "Gene Splice",
   "Gingerbread House",
+  "Glacier",
   "Holly and Ivy",
   "Honeycomb",
   "Ice Palace",
+  "Koi Pond",
+  "Lagoon",
+  "Lava Flow",
+  "Lavender Fields",
   "Lighthouse",
+  "Liquid Rainbow",
   "Midnight Mass",
   "Mistletoe",
   "Molten",
+  "Moonlit Mist",
+  "Nebula",
   "Neon Arcade",
   "New Year Countdown",
   "Nutcracker",
   "Ocean Tide",
+  "Opal",
+  "Paint Swirl",
+  "Peacock",
   "Peppermint Twist",
   "Polar Lights",
   "Pumpkin Patch",
@@ -213,16 +289,24 @@
   "Rainbow Rings",
   "Red White and Blue",
   "Reindeer Games",
+  "Ribbon Dance",
+  "Silk Road",
   "Sleigh Bells",
   "Starfield",
   "Steady Heart",
   "Summer Rain",
+  "Sunrise Haze",
   "Sunset Boulevard",
   "Sweetheart",
   "Thunderhead",
+  "Tidal Pool",
   "Tropical Punch",
+  "Velvet Night",
   "Wildflower Meadow",
   "Witching Hour",
   "Wrapping Paper"
+ ],
+ "later_categories": [
+  "New presets"
  ]
 }
