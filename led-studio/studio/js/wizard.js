@@ -672,20 +672,66 @@ export function createWizard(host) {
 
   // ---------- adding a layer ----------
 
+  // A small moving picture of a kind of layer, for the list to choose from: the kind by itself, as it starts out,
+  // on the lights the effect is being made for. Each is drawn once and kept (kindPics: lights and kind -> picture).
+  const kindPics = new Map();
+  function paintKind(canvas, t, f) {
+    const ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height, base = f * t.count * 3, step = Math.max(1, Math.floor(t.count / 600));
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.clearRect(0, 0, W, H);
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < t.count; i += step) {
+      const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
+      if (r + g + b < 30) { continue; }
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - 1, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - 1, 2, 2);
+    }
+  }
+
   function addLayer() {
     const card = el('div', { className: 'dialog-card wz-picker' }, el('h2', { textContent: 'Add a layer', tabIndex: -1 }),
       el('p', { textContent: 'Each layer is one kind of color or movement. Stack as many as you like.' }));
     const root = el('div', { className: 'dialog' }, card);
     root.setAttribute('role', 'dialog');
     root.setAttribute('aria-modal', 'true');
-    const close = () => { root.remove(); document.removeEventListener('keydown', onKey); };
+    const tiles = [];                                   // { canvas, id, t } for each kind that has a picture
+    let open = true, clock = 0;
+    const close = () => { open = false; root.remove(); document.removeEventListener('keydown', onKey); };
+    const where = (wz.comp.shape || 'cone') + ':' + host.coords().length;
+    // The pictures play while the list is open, a dozen times a second.
+    const play = (now) => {
+      if (!open) { return; }
+      if (now - clock > 80) {
+        clock = now;
+        for (const k of tiles) { if (k.t) { paintKind(k.canvas, k.t, Math.floor(now / 1000 * k.t.fps) % k.t.frames); } }
+      }
+      requestAnimationFrame(play);
+    };
+    // They are drawn three at a time, in the order they are listed, and stop being drawn when the list is closed.
+    const fill = async () => {
+      const waiting = tiles.filter((k) => !k.t);
+      const next = async () => {
+        while (open && waiting.length) {
+          const k = waiting.shift();
+          try {
+            const a = await drawOne({ name: '', shape: wz.comp.shape, seconds: 6, base: '#000000', layers: [Compose.newLayer(k.id)] });
+            k.t = host.previewOf(a);
+            kindPics.set(where + ':' + k.id, k.t);
+          } catch (err) { /* its tile simply stays dark */ }
+        }
+      };
+      await Promise.all([next(), next(), next()]);
+    };
     const onKey = (e) => { if (e.key === 'Escape') { close(); } };
     const groups = [];
     for (const ty of Compose.TYPES) { if (!groups.includes(ty.group)) { groups.push(ty.group); } }
     for (const g of groups) {
       const grid = el('div', { className: 'wz-kinds' });
       for (const ty of Compose.TYPES.filter((x) => x.group === g)) {
-        const b = el('button', { type: 'button', className: 'wz-kind' }, el('strong', { textContent: ty.name }), el('span', { textContent: ty.about }));
+        const pic = el('canvas', { width: 120, height: 112 });
+        pic.setAttribute('aria-hidden', 'true');
+        const b = el('button', { type: 'button', className: 'wz-kind' }, pic, el('span', { className: 'wz-kind-text' }, el('strong', { textContent: ty.name }), el('span', { textContent: ty.about })));
+        if (ty.id !== 'effect') { tiles.push({ canvas: pic, id: ty.id, t: kindPics.get(where + ':' + ty.id) || null }); } else { pic.classList.add('none'); }
         b.addEventListener('click', async () => {
           const L = Compose.newLayer(ty.id);
           if (ty.id === 'effect') {
@@ -709,6 +755,8 @@ export function createWizard(host) {
     document.addEventListener('keydown', onKey);
     document.body.append(root);
     card.querySelector('h2').focus();
+    requestAnimationFrame(play);
+    fill();
   }
 
   // ---------- the bar along the top ----------

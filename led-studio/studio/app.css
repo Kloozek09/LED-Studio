@@ -1024,3 +1024,11 @@ body { caret-color: var(--accent); }
 .card:hover .swatch, .card:focus-visible .swatch { height: 10px; }
 .card-body { padding-top: 10px; }
 @media (prefers-reduced-motion: reduce) { .swatch { transition: none; } }
+
+/* choosing a kind of layer: each has a small moving picture of itself beside its name */
+.wz-kinds { grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.wz-kind { grid-template-columns: 68px minmax(0, 1fr); gap: 12px; align-items: center; padding: 8px 12px 8px 8px; }
+.wz-kind canvas { display: block; width: 68px; height: 64px; border-radius: 10px; background: #05070d; }
+.wz-kind canvas.none { background: var(--btn); }
+.wz-kind-text { display: grid; gap: 3px; min-width: 0; }
+.wz-kind .wz-kind-text span { color: var(--muted); font-size: 12px; line-height: 1.4; }

@@ -113,6 +113,10 @@ var Compose = (function () {
     var ex = (xHi - xLo) || 1e-6, ey = (yHi - yLo) || 1e-6, ez = (zHi - zLo) || 1e-6;
     var mx = percentile(X, 0.5), mz = percentile(Z, 0.5), my = (yLo + yHi) / 2;
     for (i = 0; i < n; i++) { c.S[i] = n > 1 ? i / (n - 1) : 0; c.V[i] = clamp((Y[i] - yLo) / ey); }
+    // Lights in one straight run have no "round" and no "up" to speak of, so a cone or wall pattern would give
+    // them all the same color. They are laid out as a line instead: across is along the run.
+    var big3 = Math.max(ex, ey, ez), thin = (ex < big3 * 0.02 ? 1 : 0) + (ey < big3 * 0.02 ? 1 : 0) + (ez < big3 * 0.02 ? 1 : 0);
+    if (lay !== 'room' && lay !== 'line' && lay !== 'ring' && n > 2 && thin >= 2) { lay = 'line'; c.shape = 'line'; }
     if (lay === 'room') {
       // A whole scene: several sets of lights standing in a room. Across is the level direction they spread
       // furthest in (left to right as the Scene Builder shows it), up is up, and depth is kept, so things that
@@ -185,6 +189,7 @@ var Compose = (function () {
   var T = function (key, label, def) { return { key: key, label: label, kind: 'toggle', def: !!def }; };
   var C = function (key, label, def) { return { key: key, label: label, def: def }; };
   function mix(o, a, b, m, cover) { o[0] = a[0] + (b[0] - a[0]) * m; o[1] = a[1] + (b[1] - a[1]) * m; o[2] = a[2] + (b[2] - a[2]) * m; o[3] = cover; }
+  function mix3(o, a, b, c3, m, cover) { if (m < 0.5) { mix(o, a, b, m * 2, cover); } else { mix(o, b, c3, m * 2 - 1, cover); } }
   function coord(c, which, i) { return which === 1 ? c.U[i] : which === 2 ? c.R[i] : which === 3 ? c.S[i] : c.V[i]; }
   var WAYS = ['Bottom to top', 'Across or round', 'Center outwards', 'Along the string'];
 
@@ -650,6 +655,137 @@ var Compose = (function () {
         }
         if (x.p.glitter > 0 && best > 0) { best *= 1 - x.p.glitter * 0.07 * (Math.sin(TAU * (s.dust[i] + t * Math.round(20 + 30 * s.dust[i]))) > 0 ? 1 : 0); }
         mix(o, x.c.a, x.c.b, which, clamp(best));
+      } },
+
+    // ---------- eight flowing kinds (added December 2026) ----------
+    // Slow, steady movement with no hard edges. Everything that moves goes round a whole number of times in a
+    // loop, so each one joins up with itself however long the loop is.
+
+    { id: 'aurora', name: 'Aurora', about: 'Curtains of light hanging and swaying, like the northern lights.', group: 'Nature',
+      colors: [C('a', 'Low', '#2aff8a'), C('b', 'Middle', '#2ad4ff'), C('c', 'High', '#a04aff')],
+      params: [S('curtains', 'Curtains', 1, 6, 3), S('reach', 'How high', 1, 10, 7), S('speed', 'Speed', 0, 10, 3), S('rays', 'Rays', 0, 10, 5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 10), k: Math.max(1, Math.round(x.p.curtains)), top: 0.25 + x.p.reach * 0.075, rays: x.p.rays * 0.06 }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, u = c.U[i], v = c.V[i], a = TAU * s.cyc * t;
+        var fold = 0.5 * Math.sin(TAU * u * s.k + a) + 0.3 * Math.sin(TAU * u * (s.k + 1) - 2 * a + 1.9) + 0.2 * Math.sin(TAU * u * (2 * s.k + 1) + 3 * a + 4.4);
+        var lift = 0.5 * Math.sin(TAU * u * s.k - a + 2.6) + 0.5 * Math.sin(TAU * u * (s.k + 2) + 2 * a + 0.7);
+        var lo = 0.12 + 0.1 * fold, hi = s.top + 0.16 * lift;
+        var body = smooth(lo - 0.08, lo + 0.1, v) * (1 - smooth(hi - 0.3, hi + 0.04, v));
+        var ray = 1 - s.rays + s.rays * (0.5 + 0.5 * Math.sin(TAU * u * s.k * 7 + fold * 1.4 + a));      // the upright streaks in a curtain
+        mix3(o, x.c.a, x.c.b, x.c.c, clamp((v - lo) / Math.max(0.05, hi - lo)), body * ray);
+      } },
+
+    { id: 'silk', name: 'Silk', about: 'Soft folds of two colors sliding over each other, with a sheen.', group: 'Color',
+      colors: [C('a', 'First', '#b3001e'), C('b', 'Second', '#ff7a1a'), C('c', 'Sheen', '#ffe9c2')],
+      params: [S('folds', 'Folds', 1, 6, 2), S('speed', 'Speed', 0, 10, 3), S('sheen', 'Sheen', 0, 10, 5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 10), k: Math.max(1, Math.round(x.p.folds)), sh: x.p.sheen * 0.09 }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, u = c.U[i], v = c.V[i], a = TAU * s.cyc * t;
+        var w1 = Math.sin(TAU * u * s.k + 2.2 * Math.sin(TAU * v * 0.9 + a) + a);
+        var w2 = Math.sin(TAU * (v * s.k * 0.8 + u * s.k) - 1.6 * Math.sin(TAU * u * s.k - a) - a + 1.3);
+        mix(o, x.c.a, x.c.b, smooth(0.15, 0.85, 0.5 + 0.25 * (w1 + w2)), 1);
+        var g = Math.sin(TAU * (u * s.k + v * 0.6) + 1.2 * w1 - 2 * a);                   // where a fold catches the light
+        if (g > 0) { g = Math.pow(g, 8) * s.sh; o[0] += (x.c.c[0] - o[0]) * g; o[1] += (x.c.c[1] - o[1]) * g; o[2] += (x.c.c[2] - o[2]) * g; }
+      } },
+
+    { id: 'mist', name: 'Mist', about: 'Soft clouds of color drifting through, thick or thin.', group: 'Nature',
+      colors: [C('a', 'Cloud', '#9ad0ff'), C('b', 'Shadow', '#3a4ab0')],
+      params: [S('size', 'Size', 1, 10, 5), S('amount', 'How much', 1, 10, 6), S('speed', 'Speed', 0, 10, 3)],
+      prep: function (c, x) {
+        // Six waves crossing the space at different angles; each goes through a whole number of times in a loop.
+        var r = lcg(900 + x.k * 53), w = [], f = 2.6 - x.p.size * 0.2, cyc = cycles(c, x.p.speed, 12), tot = 0, tot2 = 0;
+        for (var k = 0; k < 6; k++) {
+          var an = TAU * r(), lean = (r() - 0.5) * 1.6, fr = f * (0.7 + 0.5 * k), amp = 1 / (1 + 0.6 * k);
+          w.push({ x: Math.cos(an) * Math.cos(lean) * fr, y: Math.sin(lean) * fr, z: Math.sin(an) * Math.cos(lean) * fr, n: cyc * (1 + (k % 3)) * (k % 2 ? -1 : 1), ph: r(), amp: amp });
+          tot += amp; if (k >= 2) { tot2 += amp; }
+        }
+        return { w: w, tot: tot, tot2: tot2, thr: 0.78 - x.p.amount * 0.055 };
+      },
+      led: function (c, x, t, i, o) {
+        var s = x.st, v = 0, v2 = 0;
+        for (var k = 0; k < 6; k++) {
+          var q = s.w[k], ph = TAU * (q.x * c.PX[i] + q.y * c.PY[i] + q.z * c.PZ[i] + q.n * t + q.ph);
+          v += q.amp * Math.sin(ph);
+          if (k >= 2) { v2 += q.amp * Math.sin(ph + 2.1); }
+        }
+        mix(o, x.c.b, x.c.a, smooth(0.3, 0.7, 0.5 + 0.5 * v2 / s.tot2), smooth(s.thr - 0.18, s.thr + 0.2, 0.5 + 0.5 * v / s.tot));
+      } },
+
+    { id: 'swirl', name: 'Swirl', about: 'Three colors stirred round and round, like paint in water.', group: 'Color',
+      colors: [C('a', 'First', '#ff2aa0'), C('b', 'Second', '#2ad4ff'), C('c', 'Third', '#ffd21a')],
+      params: [S('arms', 'Arms', 1, 6, 2), S('twist', 'Twist', 0, 10, 5), S('speed', 'Speed', 0, 10, 3), S('soft', 'Softness', 1, 10, 7)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 10), k: Math.max(1, Math.round(x.p.arms)), tw: x.p.twist * 0.22, edge: 0.5 - x.p.soft * 0.045 }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, a = TAU * s.cyc * t, u = c.U[i], v = c.V[i];
+        var p = frac(u * s.k + v * s.tw + 0.07 * Math.sin(TAU * v * 2 + a) + 0.05 * Math.sin(TAU * u * s.k * 2 - 2 * a) - s.cyc * t) * 3;
+        var n = Math.floor(p), m = smooth(s.edge, 1 - s.edge, p - n);
+        mix(o, n === 0 ? x.c.a : n === 1 ? x.c.b : x.c.c, n === 0 ? x.c.b : n === 1 ? x.c.c : x.c.a, m, 1);
+      } },
+
+    { id: 'caustics', name: 'Water light', about: 'The rippling net of light at the bottom of a pool.', group: 'Nature',
+      colors: [C('a', 'Light', '#bff6ff'), C('b', 'Water', '#06507a')],
+      params: [S('scale', 'Detail', 1, 8, 3), S('speed', 'Speed', 0, 10, 4), S('sharp', 'Sharpness', 1, 10, 5)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 8), k: Math.max(1, Math.round(x.p.scale)), pw: 1 + x.p.sharp * 0.7 }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, u = c.U[i], v = c.V[i], a = TAU * s.cyc * t, k = s.k;
+        var wx = 0.35 * Math.sin(TAU * v * k * 0.7 + a), wy = 0.35 * Math.sin(TAU * u * k - a + 1.1);
+        var f = Math.sin(TAU * u * k + 3 * wx + a) + Math.sin(TAU * v * k * 1.3 + 3 * wy - a + 2.0) + Math.sin(TAU * (u * k + v * k * 0.9) + 2 * (wx - wy) + 2 * a + 4.1);
+        mix(o, x.c.b, x.c.a, Math.pow(1 - Math.min(1, Math.abs(f) / 1.7), s.pw), 1);      // bright where the three waves cancel: thin moving lines
+      } },
+
+    { id: 'ribbons', name: 'Ribbons', about: 'Glowing ribbons winding their way through, one after another.', group: 'Movement',
+      colors: [C('a', 'First', '#ff4ad4'), C('b', 'Last', '#6a5cff')],
+      params: [S('count', 'Ribbons', 1, 6, 3), S('waves', 'Bends', 1, 5, 2), S('width', 'Width', 1, 10, 4), S('speed', 'Speed', 0, 10, 3), O('way', 'Which way', ['Upwards', 'Downwards'], 0)],
+      prep: function (c, x) {
+        var n = Math.max(1, Math.round(x.p.count));
+        return { cyc: cycles(c, x.p.speed, 10) * (x.p.way ? -1 : 1), n: n, k: Math.max(1, Math.round(x.p.waves)), w: 0.012 + x.p.width * 0.009, amp: 0.26 / n };
+      },
+      led: function (c, x, t, i, o) {
+        // Height is squeezed into the middle of the loop a ribbon travels, so a ribbon comes in and goes out off the ends.
+        var s = x.st, u = c.U[i], v = 0.1 + 0.8 * c.V[i], best = 0, which = 0;
+        for (var j = 0; j < s.n; j++) {
+          var d = wrap(v - j / s.n - s.cyc * t - s.amp * Math.sin(TAU * (u * s.k + j * 0.37 + s.cyc * t)));
+          var g = Math.exp(-(d * d) / (s.w * s.w));
+          if (g > best) { best = g; which = s.n > 1 ? j / (s.n - 1) : 0; }
+        }
+        mix(o, x.c.a, x.c.b, which, best);
+      } },
+
+    { id: 'glows', name: 'Soft glows', about: 'Pools of light that swell and fade in their own time, like breathing.', group: 'Movement',
+      colors: [C('a', 'First', '#ffb347'), C('b', 'Second', '#ff5a7a')],
+      params: [S('count', 'Glows', 2, 14, 7), S('size', 'Size', 1, 10, 5), S('speed', 'Speed', 1, 10, 3)],
+      prep: function (c, x) {
+        var r = lcg(1200 + x.k * 71), g = [], n = Math.max(1, Math.round(x.p.count)), cyc = cycles(c, x.p.speed, 12), size = 0.1 + x.p.size * 0.028;
+        for (var k = 0; k < n; k++) {
+          var up = (k + r()) / n, ang = TAU * r(), px, pz;                       // one to each slice of the height, so they are spread out
+          if (c.shape === 'cone') { var out = (0.45 + 0.55 * r()) * (c.wide || 0.4) * (1.05 - 0.55 * up); px = out * Math.cos(ang); pz = out * Math.sin(ang); }
+          else { px = (r() - 0.5) * 0.9; pz = (r() - 0.5) * 0.5; }
+          var sz = size * (0.75 + 0.5 * r());
+          g.push({ x: px, y: 0.04 + 0.92 * up, z: pz, n: cyc * (1 + (k % 2)), ph: r(), s2: sz * sz, col: k % 2 });
+        }
+        return { g: g, lit: new Float32Array(n) };
+      },
+      frame: function (c, x, t) {
+        for (var k = 0; k < x.st.g.length; k++) { var q = x.st.g[k], b = 0.5 - 0.5 * Math.cos(TAU * (q.n * t + q.ph)); x.st.lit[k] = b * b; }
+      },
+      led: function (c, x, t, i, o) {
+        var s = x.st, wa = 0, wb = 0;
+        for (var k = 0; k < s.g.length; k++) {
+          if (s.lit[k] < 0.004) { continue; }
+          var q = s.g[k], dx = c.PX[i] - q.x, dy = c.PY[i] - q.y, dz = c.PZ[i] - q.z, w = s.lit[k] * Math.exp(-(dx * dx + dy * dy + dz * dz) / q.s2);
+          if (q.col) { wb += w; } else { wa += w; }
+        }
+        var tot = wa + wb;
+        if (tot > 0.002) { mix(o, x.c.a, x.c.b, wb / tot, clamp(tot)); }
+      } },
+
+    { id: 'prism', name: 'Liquid rainbow', about: 'Every color, flowing and folding into the next like oil on water.', group: 'Color',
+      colors: [], params: [S('spread', 'Rainbows round', 1, 4, 1), S('flow', 'Folding', 0, 10, 6), S('speed', 'Speed', 0, 10, 3), S('pastel', 'Pastel', 0, 10, 2)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 12), k: Math.max(1, Math.round(x.p.spread)), fl: x.p.flow * 0.1, sat: 1 - x.p.pastel * 0.07 }; },
+      led: function (c, x, t, i, o) {
+        var s = x.st, u = c.U[i], v = c.V[i], a = TAU * s.cyc * t;
+        hsv(u * s.k + v * 0.6 + s.fl * (0.16 * Math.sin(TAU * v * 1.4 + a) + 0.12 * Math.sin(TAU * u * s.k * 2 - a + 1.7)) - s.cyc * t, s.sat, 1, o);
+        o[3] = 1;
       } },
 
     // Any saved effect, used as a layer. The wizard keeps a copy of that effect's script in the layer (src), so
