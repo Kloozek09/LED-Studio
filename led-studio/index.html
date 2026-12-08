@@ -332,7 +332,10 @@
   .primary.stop { box-shadow: none; }
   .ghost, .pl-tools button { border-radius: 999px; font-weight: 600; }
   .sched .remove { border-radius: 50%; }
-  .sched .days button { border-radius: 50%; }
+  /* the days are true circles: as wide as they are tall, spread evenly across the row, and smaller on a narrow phone
+     rather than squeezed into ovals */
+  .sched .days { gap: 0; justify-content: space-between; }
+  .sched .days button { flex: 0 0 auto; width: min(44px, calc((100% - 18px) / 7)); height: auto; aspect-ratio: 1; padding: 0; border-radius: 50%; }
   .sched .days button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
   .switch input:checked + span { background: #22c55e; }
   .switch input:checked + span::after { background: #ffffff; }
