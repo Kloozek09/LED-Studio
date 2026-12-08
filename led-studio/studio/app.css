@@ -931,13 +931,13 @@ body { background: var(--bg); }
 .page-title h1 { font-size: 30px; font-weight: 700; letter-spacing: -.02em; }
 .page-title p { margin-top: 6px; font-size: 14.5px; }
 h2 { font-weight: 700; }
-.show-h { font-size: 13px; font-weight: 700; letter-spacing: .02em; text-transform: none; color: var(--text); margin: 22px 0 12px; }
+.show-h { font-size: 15px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--text); margin: 24px 0 12px; }
 
 /* buttons are pills; the one that matters is blue */
 button { background: var(--btn); border: 0; border-radius: 999px; padding: 7px 16px; font-weight: 600; box-shadow: none; transition: background .2s, color .2s, box-shadow .2s, transform .2s; }
 button:hover { background: var(--btn-hover); }
 button.primary, #play, #run, #wz-play, #tool-actions button:first-child:not(.restore), .setup-buttons button.primary {
-  background: var(--accent); color: var(--accent-ink); font-weight: 700; box-shadow: 0 6px 16px rgba(37, 99, 235, .28); }
+  background: var(--accent); color: var(--accent-ink); font-weight: 700; box-shadow: 0 4px 10px -3px rgba(15, 23, 42, .35); }
 button.primary:hover, #play:hover, #run:hover, #wz-play:hover { background: var(--accent-hover); }
 .page-actions button { height: 42px; padding: 0 22px; border-radius: 999px; font-size: 14.5px; }
 .nav-item, .card, .tool-card, .pl-card, .pl-tile, .pl-row, .wz-clip, .sb-item, .sb-row, .setup-choice, .wz-kind, .palette { border-radius: 16px; }
@@ -983,10 +983,10 @@ label.switch span::after { background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0,
 .pl-card:hover { border-color: var(--line-strong); }
 .pl-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), var(--shadow); }
 .pl-live { color: var(--mint); }
-.scene-row.synced { border-color: var(--line); box-shadow: inset 4px 0 0 #22c55e, var(--shadow); }
+.scene-row.synced { border-color: color-mix(in srgb, #22c55e 45%, var(--line)); background: color-mix(in srgb, #22c55e 7%, var(--panel)); }
 .np-row { padding: 14px 18px; }
-.np-row.on { border-color: var(--line); box-shadow: inset 4px 0 0 #22c55e, var(--shadow); }
-.np-row.on .np-dot { background: #22c55e; box-shadow: 0 0 0 4px rgba(34, 197, 94, .18); }
+.np-row.on { border-color: color-mix(in srgb, #22c55e 45%, var(--line)); background: color-mix(in srgb, #22c55e 7%, var(--panel)); }
+.np-row.on .np-dot { background: #22c55e; box-shadow: none; }
 .pl-row { background: var(--btn); border-radius: 14px; }
 .pl-add { background: var(--pit); border-radius: 18px; }
 .pl-tile { background: var(--panel); border-radius: 16px; }
