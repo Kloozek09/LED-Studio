@@ -1,7 +1,8 @@
 {
  "categories": [
   "Christmas",
-  "New presets"
+  "New presets",
+  "New Christmas presets"
  ],
  "effects": {
   "Advent Candles": [
@@ -53,7 +54,7 @@
    "New presets"
   ],
   "Evergreen Glow": [
-   "Christmas"
+   "New Christmas presets"
   ],
   "Fairy Lights": [
    "Christmas"
@@ -98,7 +99,7 @@
    "Christmas"
   ],
   "Holly Swirl": [
-   "Christmas"
+   "New Christmas presets"
   ],
   "Ice Palace": [
    "Christmas"
@@ -131,7 +132,7 @@
    "Christmas"
   ],
   "Midnight Clear": [
-   "Christmas"
+   "New Christmas presets"
   ],
   "Midnight Mass": [
    "Christmas"
@@ -143,7 +144,7 @@
    "New presets"
   ],
   "Mulled Wine": [
-   "Christmas"
+   "New Christmas presets"
   ],
   "Nebula": [
    "New presets"
@@ -239,7 +240,7 @@
    "New presets"
   ],
   "Velvet Ribbon": [
-   "Christmas"
+   "New Christmas presets"
   ],
   "Winter Sunrise": [
    "Christmas"
@@ -327,6 +328,7 @@
   "Wrapping Paper"
  ],
  "later_categories": [
-  "New presets"
+  "New presets",
+  "New Christmas presets"
  ]
 }
