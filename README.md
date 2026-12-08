@@ -15,7 +15,7 @@
 - Philips Hue, through a Hue bridge
 - Govee lights with WLAN control
 
-**This is just the start. The plan is to bring in more ecosystems providing widespread compatibility under one server.**
+**This is just the start. The plan is to bring in more ecosystems providing widespread compatibility under one roof.**
 
 
 # LED Studio and Remote
