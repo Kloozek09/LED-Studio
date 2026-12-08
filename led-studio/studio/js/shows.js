@@ -119,8 +119,8 @@ export function createShows(host) {
       box.append(el('div', { className: 'np-row' + (now.on ? ' on' : '') },
         el('span', { className: 'np-dot' }),
         el('div', { className: 'np-who' }, el('strong', { textContent: t.name }),
-          el('span', { textContent: t.group ? t.scenes.join(', ') : 'Plays on its own' })),
-        el('div', { className: 'np-what' }, el('span', { className: 'np-kind', textContent: !now.on ? '' : list ? 'Playlist' : 'Effect' }), el('strong', { textContent: state })),
+          el('span', { textContent: t.group ? t.scenes.join(', ') : 'Plays on its own', title: t.group ? t.scenes.join(', ') : '' })),      // the whole list, where it is cut short
+        el('div', { className: 'np-what' }, el('span', { className: 'np-kind', textContent: !now.on ? '' : list ? 'Playlist' : 'Effect' }), el('strong', { textContent: state, title: state })),
         pick, power));
       const where = t.group ? { group: t.group } : { scene: t.scene };
       const play = async (body, done) => {
@@ -143,7 +143,7 @@ export function createShows(host) {
       const where = P.data.targets.filter((t) => t.playing.on && t.playing.list === p.id).map((t) => t.name);
       const count = `${p.effects.length} effect${p.effects.length === 1 ? '' : 's'}`;
       const card = el('button', { type: 'button', className: 'pl-card' + (p.id === P.open ? ' on' : '') },
-        el('strong', { textContent: p.name }),
+        el('strong', { textContent: p.name, title: p.name }),
         el('span', { className: 'pl-meta', textContent: (p.category ? `Follows ${p.category} · ` : '') + count + ' · changes every ' + everyText(p.seconds) }),
         where.length ? el('span', { className: 'pl-live', textContent: 'Playing on ' + where.join(', ') }) : '');
       card.addEventListener('click', () => { P.open = p.id; P.adding = false; say('#pl-note', ''); drawPlaylists(); });
