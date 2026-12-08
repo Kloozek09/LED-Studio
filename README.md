@@ -32,7 +32,7 @@ Port's can be changed in the advanced tab.
 
 <p><img src="docs/effect-wizard.png" alt="The Effect Wizard with an effect for a whole house open: the lights in 3D above, and below them a timeline of eighteen layers, each on its own sets of lights" width="100%"></p>
 
-<p><img src="docs/tour.png" alt="Six more screens from the beta: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the new presets, the Scene Builder, the Schedule, and dark mode" width="100%"></p>
+<p><img src="docs/tour.png" alt="Six more screens from the beta: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the new presets, the Scene Builder, the Schedule, and My effects" width="100%"></p>
 
 ## Set it up
 
