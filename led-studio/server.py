@@ -702,6 +702,8 @@ def report_settings():
     out.append("sync groups: %s" % (logbook.safe(registry.get("sync") or {}, 300)))
     kept = categories()
     out.append("categories: %s; effects sorted into them: %d" % (", ".join(kept["categories"]) or "none", len(kept["effects"])))
+    out.append("playlists: %s" % ("; ".join("%s (%s, every %d s)" % (p["name"], ("follows " + p["category"]) if p["category"] else "%d effects" % len(p["effects"]), p["seconds"])
+                                            for p in playlists()) or "none"))
     return out
 
 

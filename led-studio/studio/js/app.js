@@ -562,7 +562,7 @@ function drawSync() {
     box.append(el('div', { className: 'scene-row' + (s.synced ? ' synced' : '') },
       el('label', { className: 'tick' }, 'Sync', pick),
       el('strong', { className: 'scene-title', textContent: s.name }),
-      el('div', { className: 'scene-meta', textContent: (s.setup ? `${s.leds.toLocaleString()} lights · ` : '') + state })));
+      el('div', { className: 'scene-meta', textContent: (s.setup ? `${s.leds.toLocaleString()} lights · ` : '') + state + (s.playing && s.playing.on && s.playing.name ? ` Playing ${s.playing.name}.` : '') })));
     pick.addEventListener('change', () => {
       const group = Number(pick.value), others = scenes.list.filter((x) => x !== s && x.setup && x.group === group).map((x) => x.name);
       changeScenes('api/sync', { scene: s.id, group },
