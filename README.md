@@ -1,7 +1,7 @@
 [![Latest release][release-badge]][release]
 [![Container image][image-badge]][image]
 [![Trivy scan][scan-badge]][scan]
-[![License: MIT][license-badge]][license]
+[![License: MIT with the Commons Clause][license-badge]][license]
 [![Reddit: r/LEDstudio][reddit-badge]][reddit]
 [![Support on Ko-fi][kofi-badge]][kofi]
 
@@ -71,6 +71,10 @@ In LED Studio, open **Advanced** and press **Download report**. That one file sa
 
 <p><img src="docs/problem-report.png" alt="The Problem report card on LED Studio's Advanced page" width="45%"></p>
 
+## License
+
+LED Studio is free to use, change and share. It may not be sold: not by itself, and not as a product or service whose value comes mainly from it. The full terms are in [LICENSE](LICENSE) (the MIT license with the Commons Clause).
+
 <!-- Where the badges at the top come from, and where they lead -->
 [release]: https://github.com/Kloozek09/LED-Studio/releases/latest
 [release-badge]: https://img.shields.io/github/v/release/Kloozek09/LED-Studio?label=release
@@ -79,7 +83,7 @@ In LED Studio, open **Advanced** and press **Download report**. That one file sa
 [scan]: https://github.com/Kloozek09/LED-Studio/actions/workflows/scan.yml
 [scan-badge]: https://github.com/Kloozek09/LED-Studio/actions/workflows/scan.yml/badge.svg?branch=main
 [license]: LICENSE
-[license-badge]: https://img.shields.io/badge/license-MIT-blue
+[license-badge]: https://img.shields.io/badge/license-MIT%20%2B%20Commons%20Clause-blue
 [reddit]: https://www.reddit.com/r/LEDstudio/
 [reddit-badge]: https://img.shields.io/badge/reddit-r%2FLEDstudio-FF4500?logo=reddit&logoColor=white
 [kofi]: https://ko-fi.com/kloozek09
