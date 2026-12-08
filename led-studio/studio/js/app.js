@@ -107,15 +107,40 @@ const shows = createShows({
 });
 
 // The name in the bar at the top: the set of lights being worked on, or on the Scene Builder page (which is about
-// all of them at once) the scene that is loaded there.
+// all of them at once) the scene that is loaded there. A scene chosen from the bar on another page is named on
+// that page, until a set of lights is chosen again or another scene is loaded somewhere else.
 function showPillName() {
   const here = scenes.list.find((s) => s.id === scenes.current);
-  const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : onRoom() ? state.roomName : here ? here.name : '';
+  const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : onRoom() ? state.roomName : pillScene() || (here ? here.name : '');
   if (name) { $('#lights-count').textContent = name; }
+}
+const pageKey = () => (ui.page === 'work' && state.current ? 'work:' + state.current.id : ui.page);
+const pillScene = () => (state.pillScene && state.pillScene.at === pageKey() ? state.pillScene.name : '');
+
+// A scene chosen from the bar is loaded without leaving the page the person is on: the bar names it, and the
+// cards on My effects that picture the whole scene are drawn again. current: the scene in use now, for "Current scene".
+async function sceneHere(name, current) {
+  const at = pageKey();
+  if (name) {
+    try {
+      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ load: name }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+    } catch (err) {
+      const text = 'That scene could not be loaded: ' + (err.message || 'the server did not answer.');
+      setStatus(text, 'error');
+      if (ui.page === 'effects') { $('#effects-sub').textContent = text; }        // each page says it where it says such things
+      if (ui.page === 'devices') { $('#device-note').className = 'note bad'; $('#device-note').textContent = text; }
+      return;
+    }
+    rearranged();
+  }
+  state.pillScene = { at, name: name || current || 'Whole scene' };
+  showPillName();
 }
 
 // The bar's list, in two parts: "Devices", every set of lights, to choose the one to work on; and "Scenes", the
-// scenes kept in the Scene Builder, to open one there and see the whole of it.
+// scenes kept in the Scene Builder, to load one where the person is: the Effect Wizard builds on it, Transitions
+// shows it, and the other pages stay as they are with the scene named in the bar.
 async function pillMenu(button) {
   const old = document.querySelector('.wz-pop');
   if (old) { if (old.shut) { old.shut(); } else { old.remove(); } if (old.dataset.k === 'pill') { return; } }
@@ -140,7 +165,7 @@ async function pillMenu(button) {
     for (const b of tabs.children) { b.classList.toggle('on', b.dataset.tab === which); b.setAttribute('aria-selected', String(b.dataset.tab === which)); }
     list.textContent = '';
     if (which === 'devices') {
-      for (const s of scenes.list) { row(s.name, s.id === scenes.current && !onRoom(), awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } else if (onRoom()) { state.roomAgain = false; leaveRoom(); showPillName(); runTransitions(); } }); }
+      for (const s of scenes.list) { row(s.name, s.id === scenes.current && !onRoom() && !pillScene(), awayText(s) ? awayText(s) : `${s.leds.toLocaleString()} lights`, () => { if (s.id !== scenes.current) { switchScene(s.id); } else if (onRoom()) { state.roomAgain = false; leaveRoom(); showPillName(); runTransitions(); } else if (pillScene()) { state.pillScene = null; showPillName(); } }); }
       return;
     }
     if (!built) { try { built = await (await fetch('api/builder')).json(); } catch (err) { built = { saved: [] }; } }
@@ -150,13 +175,14 @@ async function pillMenu(button) {
       if (ui.page === 'work' && state.current && state.current.id === 'tool:transitions') {
         if (name && !await okToLoad(name)) { return; }
         await roomTransitions(name);
-        if (name) { cardRoom = null; publishAll(); }        // the arrangement changed: effects for the whole scene are drawn again
+        if (name) { rearranged(); }                         // the arrangement changed: effects for the whole scene are drawn again
         return;
       }
-      if (ui.page !== 'builder') { showPage('builder'); }
-      if (name) { await builder.openScene(name); }
+      if (ui.page === 'builder') { if (name) { await builder.openScene(name); } return; }
+      if (name && !await okToLoad(name)) { return; }
+      await sceneHere(name, built.current);
     };
-    const shown = ui.page === 'builder' || onRoom();              // a scene is what is on screen
+    const shown = ui.page === 'builder' || onRoom() || !!pillScene();        // a scene is what is on screen
     row('Current scene', shown && !built.current, '', () => open(''));
     for (const name of built.saved || []) { row(name, shown && built.current === name, '', () => open(name)); }
   };
@@ -249,7 +275,7 @@ function showPage(page) {
   $('#page-devices').hidden = page !== 'devices';
   $('#page-builder').hidden = page !== 'builder';
   // Leaving the Scene Builder: once what was moved there is saved, effects made for the whole scene are drawn again.
-  if (page === 'builder') { builder.shown(); } else { builder.hidden().then(() => { if (builder.takeMoved()) { cardRoom = null; publishAll(); } }); }
+  if (page === 'builder') { builder.shown(); } else { builder.hidden().then(() => { if (builder.takeMoved()) { rearranged(); } }); }
   $('#page-advanced').hidden = page !== 'advanced';
   if (page === 'advanced') { $('#port-note').textContent = ''; loadPorts(); loadLogging(); }
   $('#page-protect').hidden = page !== 'protect';
@@ -347,6 +373,7 @@ async function fillThumbs() {
         t = { fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, bytes: p.bytes, seconds: a.frameCount / a.fps };
       }
     } catch (err) { t = { error: err.message }; }
+    if (job !== thumbJob) { return; }             // drawn for what has since changed: the newer round draws it
     thumbs.set(e.name, t);
     const c = cards.find((x) => x.entry.name === e.name);
     if (c) { labelCard(c); c.shown = -1; }
@@ -357,6 +384,19 @@ async function fillThumbs() {
 // are put in by themselves, and their cards show every set of lights instead of only the scene LED Studio is on.
 const WHOLE = 'Whole scene';
 let cardRoom = null;
+
+// The arrangement in use has changed (a kept scene was loaded, or things were moved in the Scene Builder): the
+// pictures of whole-scene effects are thrown away and drawn again, here and for the mobile view. A card that
+// could not be drawn goes too, since it may have been one of them. The bar stops naming a scene chosen earlier.
+function rearranged() {
+  cardRoom = null;
+  state.pillScene = null;
+  thumbJob++;                                     // a picture being drawn now is of the old arrangement
+  for (const [name, t] of thumbs) { if (t.whole || t.error) { thumbs.delete(name); } }
+  publishAll();
+  if (ui.page === 'effects') { renderGallery(); } else { fillThumbs(); }
+  showPillName();
+}
 async function inWholeCategory(name) {
   // Only while the category is there: it is made when such an effect is first saved (Effect Wizard), and someone
   // who has since deleted it does not get it back from a card being drawn.
@@ -2345,7 +2385,7 @@ async function remove() {
 
 const wizard = createWizard({
   $, el, NAME_RE, cats, confirmDelete, withPin, previewOf, paintThumb,
-  rearranged() { cardRoom = null; publishAll(); },          // a kept scene was loaded: the arrangement in use has changed
+  rearranged,                                               // a kept scene was loaded: the arrangement in use has changed
   treeSay(text) { setTreeStatus(text, 'warn'); },
   layout: () => state.layout, coords: () => state.coords, capacity: () => state.capacity, fps: () => state.fps,
   mine: () => state.mine, viewOpts: () => viewer.opts, flat: () => !!state.flat, showing: () => ui.page === 'wizard',
@@ -2511,7 +2551,8 @@ async function init() {
   loadPorts();
   $('#scene-pick').addEventListener('change', () => switchScene($('#scene-pick').value));
   document.querySelector('.scene-pill').addEventListener('click', (e) => pillMenu(e.currentTarget));
-  document.addEventListener('led-scene', showPillName);
+  // The Scene Builder has another scene loaded: a scene named in the bar on some other page is no longer the one in use.
+  document.addEventListener('led-scene', (e) => { if (state.pillScene && state.pillScene.name !== (e.detail || 'Whole scene')) { state.pillScene = null; } showPillName(); });
   const mapped = await fetch('data/layout.json');
   if (!mapped.ok || (setup && !setup.configured)) {
     $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';
