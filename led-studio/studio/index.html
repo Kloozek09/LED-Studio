@@ -110,6 +110,14 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="11" height="11" rx="2.5"/><path d="M17.5 9.5h1a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-1"/></svg>
         <span>Transitions</span>
       </button>
+      <button type="button" class="nav-item" data-nav="playlists">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h11M4 11.5h11M4 16.5h6"/><path d="M15.5 19.5v-7l5 3.5z"/></svg>
+        <span>Playlists</span>
+      </button>
+      <button type="button" class="nav-item" data-nav="schedule">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12.5" r="8"/><path d="M12 8v4.5l3 2M9 2.5h6"/></svg>
+        <span>Schedule</span>
+      </button>
       <button type="button" class="nav-item" data-nav="sync">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9a8 8 0 0 1 14-3l2 2M20 15a8 8 0 0 1-14 3l-2-2"/><path d="M20 4v4h-4M4 20v-4h4"/></svg>
         <span>Sync</span>
@@ -362,6 +370,45 @@
       <div class="page-body">
         <div class="dev-list" id="device-list"></div>
         <p class="note" id="device-note" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- Playlists: named lists of effects, and what each sync group or scene is playing -->
+    <section class="page" id="page-playlists" hidden>
+      <header class="page-head">
+        <div class="page-title">
+          <h1>Playlists</h1>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="primary" id="pl-new">New playlist</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <h3 class="show-h">Now playing</h3>
+        <div class="np-list" id="np-list"></div>
+        <h3 class="show-h">Your playlists</h3>
+        <div class="pl-cols">
+          <div class="pl-list" id="pl-list"></div>
+          <div class="pl-edit" id="pl-edit"></div>
+        </div>
+        <p class="note" id="pl-note" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <!-- Schedule: every scene's timers, in the order they come round -->
+    <section class="page" id="page-schedule" hidden>
+      <header class="page-head">
+        <div class="page-title">
+          <h1>Schedule</h1>
+          <p id="sc-next"></p>
+        </div>
+        <div class="page-actions">
+          <button type="button" class="primary" id="sc-add">Add a timer</button>
+        </div>
+      </header>
+      <div class="page-body">
+        <div class="sc-list" id="sc-list"></div>
+        <p class="note" id="sc-note" aria-live="polite"></p>
       </div>
     </section>
 

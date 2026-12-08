@@ -9,12 +9,13 @@ uniform float uSize;
 uniform vec2 uTrunk;     // where the trunk is (x, z)
 uniform vec2 uEye;       // where the camera is (x, z)
 uniform float uHideFar;  // 1 = dim the LEDs on the far side, as branches do on a real tree
+uniform vec2 uClamp;     // the smallest and the largest a dot is drawn, in pixels
 varying vec3 vCol;
 varying float vFace;
 void main() {
   vec4 p = uMVP * vec4(aPos, 1.0);
   gl_Position = aScale > 0.0 ? p : vec4(2.0, 2.0, 2.0, 1.0);      // no size: no dot (its model shows its color)
-  gl_PointSize = clamp(uSize * aScale / p.w, 2.0, 256.0);
+  gl_PointSize = clamp(uSize * aScale / p.w, uClamp.x, uClamp.y);
   vCol = aCol;
   vec2 out2 = aPos.xz - uTrunk;
   float away = length(out2);
@@ -30,14 +31,15 @@ varying float vFace;
 uniform float uExposure;
 uniform float uOff;
 uniform float uHalo;      // how much glow there is round each light
+uniform float uPlain;     // 1 = drawn as the Scene Builder draws a light: a plain dot of its own color
 void main() {
   float d = length(gl_PointCoord - 0.5) * 2.0;
   if (d > 1.0) discard;
-  float core = smoothstep(0.34, 0.20, d);
-  float halo = pow(1.0 - d, 2.6) * uHalo;
+  float core = smoothstep(mix(0.34, 0.38, uPlain), 0.20, d);
+  float halo = pow(1.0 - d, 2.6) * mix(uHalo, 0.45, uPlain);
   vec3 c = vCol * uExposure * vFace;
   float peak = max(max(c.r, c.g), c.b);
-  vec3 lit = c * (core + halo) + vec3(core * peak * 0.6 * uHalo);
+  vec3 lit = c * (core + halo) + vec3(core * peak * 0.6 * uHalo) * (1.0 - uPlain);
   vec3 unlit = vec3(0.085, 0.09, 0.10) * core * uOff * vFace;
   gl_FragColor = vec4(lit + unlit, 1.0);
 }`;
@@ -115,6 +117,7 @@ export class TreeViewer {
   setLayout(coords, strings) {
     // A handful of lamps in a room would be specks at the size that suits a tree of a thousand: draw them bigger.
     const count = coords.length / 3;
+    this.of = null; this.wide = null; this.plain = 0;       // (setRoom says otherwise)
     this.few = count <= 30 ? 5 : count <= 120 ? 3 : count <= 400 ? 1.6 : 1;
     this.coords = coords;
     this.count = coords.length / 3;
@@ -124,6 +127,17 @@ export class TreeViewer {
     gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(this.count * 3), gl.DYNAMIC_DRAW);
     this.setScales(null);
     this.rebuild();
+  }
+
+  // A whole scene (room.js), drawn as the Scene Builder draws it: every LED a plain dot, all of one set the same
+  // size, a strip that is driven in sections shown LED by LED. Colors are still given a light at a time (setColors),
+  // and pick() still answers with a light.
+  setRoom(room) {
+    this.setLayout(room.dots, null);
+    this.setScales(room.sizes);
+    this.of = room.of;
+    this.wide = new Uint8Array(room.of.length * 3);
+    this.plain = room.unit;                                 // the Scene Builder's size when the size option is at its usual 0.3
   }
 
   // Gives each light a size of its own (1 = the usual size), for a picture holding sets of lights that are far
@@ -172,6 +186,11 @@ export class TreeViewer {
 
   setColors(rgb) {
     const gl = this.gl;
+    if (this.of) {                                          // a dot for every LED: each shows its light's color
+      const of = this.of, wide = this.wide;
+      for (let i = 0; i < of.length; i++) { const at = 3 * of[i]; wide[3 * i] = rgb[at]; wide[3 * i + 1] = rgb[at + 1]; wide[3 * i + 2] = rgb[at + 2]; }
+      rgb = wide;
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, this.colBuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, rgb);
   }
@@ -222,7 +241,9 @@ export class TreeViewer {
     if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
     gl.useProgram(this.points);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.points, 'uMVP'), false, this.mvp);
-    gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), 0.085 * this.opts.size * (this.few || 1) * h);
+    gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), this.plain ? this.plain * (this.opts.size / 0.3) * h : 0.085 * this.opts.size * (this.few || 1) * h);
+    gl.uniform1f(gl.getUniformLocation(this.points, 'uPlain'), this.plain ? 1 : 0);
+    gl.uniform2f(gl.getUniformLocation(this.points, 'uClamp'), this.plain ? 3 : 2, this.plain ? 96 : 256);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uExposure'), this.opts.exposure);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uHalo'), this.opts.halo);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uOff'), this.opts.showOff ? 1 : 0);
@@ -259,7 +280,7 @@ export class TreeViewer {
       const d = (sx - mx) * (sx - mx) + (sy - my) * (sy - my);
       if (d < bestD) { bestD = d; best = i; }
     }
-    return best;
+    return best >= 0 && this.of ? this.of[best] : best;        // a light, whichever of its dots was nearest
   }
 
   _bindInput() {

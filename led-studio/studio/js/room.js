@@ -27,6 +27,9 @@ export async function loadRoom() {
   const every = listed.scenes.filter((s) => s.setup);                // a set's usual place goes by its turn among them all, as in the Scene Builder
   const ready = every.filter((s) => !left.includes(s.id));
   const parts = [], world = [];
+  // The picture's own dots. The Scene Builder draws every LED of a strip that is driven in sections, and one size
+  // of dot for each set; the pictures made from this list are drawn the same way (dots, of, sizes below).
+  const dotWorld = [], dotOf = [], dotSize = [];
   let first = 0;
   for (let i = 0; i < ready.length; i++) {
     const s = ready[i];
@@ -45,9 +48,11 @@ export async function loadRoom() {
     const bend = gap && saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
     let shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
     const per = gap ? perOf(s) : 1;
+    let fine = null;
     if (per > 1) {
       // Drawn LED by LED in the Scene Builder (and bent there at any LED): each light here is the middle of its LEDs.
-      const fine = stringShape(count * per, gap / per, bend), unit = new Float32Array(count * 3);
+      fine = stringShape(count * per, gap / per, bend);
+      const unit = new Float32Array(count * 3);
       for (let k = 0; k < count; k++) {
         for (let j = 0; j < per; j++) { for (let a = 0; a < 3; a++) { unit[3 * k + a] += fine.unit[3 * (k * per + j) + a] / per; } }
       }
@@ -65,6 +70,15 @@ export async function loadRoom() {
     }
     // One light of a kind there is a 3D model of: the model is drawn with it, standing as the light does.
     const model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
+    // Its dots, as the Scene Builder has them: every LED, at a size that goes by how many there are.
+    const seen = fine || shape, dots = fine ? count * per : count;
+    const few = dots <= 30 ? 3.2 : dots <= 120 ? 2.2 : dots <= 400 ? 1.4 : 1;
+    for (let k = 0; k < dots; k++) {
+      const lx = seen.unit[3 * k] * p.size, ly = seen.unit[3 * k + 1] * p.size * p.tall, lz = seen.unit[3 * k + 2] * p.size;
+      dotWorld.push(m[0] * lx + m[1] * ly + m[2] * lz + p.x, m[3] * lx + m[4] * ly + m[5] * lz + p.y, m[6] * lx + m[7] * ly + m[8] * lz + p.z);
+      dotOf.push(first + (fine ? Math.floor(k / per) : k));
+      dotSize.push(model ? (fillsItself(model) ? 0 : 0.55) : few);
+    }
     parts.push({ id: s.id, name: s.name, first, count, lay: layOf(own), own, layout, cx, group: s.group || 0, model, stands: model ? standing(model, p, shape.norm, m) : null,
       capacity: layout ? Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)) : 2000 });
     first += count;
@@ -82,6 +96,12 @@ export async function loadRoom() {
     view[3 * i] = (world[3 * i] - (lo[0] + hi[0]) / 2) / scale;
     view[3 * i + 1] = (world[3 * i + 1] - lo[1]) / scale;
     view[3 * i + 2] = -(world[3 * i + 2] - (lo[2] + hi[2]) / 2) / scale;
+  }
+  const dots = new Float64Array(dotWorld.length);
+  for (let i = 0; i < dotOf.length; i++) {
+    dots[3 * i] = (dotWorld[3 * i] - (lo[0] + hi[0]) / 2) / scale;
+    dots[3 * i + 1] = (dotWorld[3 * i + 1] - lo[1]) / scale;
+    dots[3 * i + 2] = -(dotWorld[3 * i + 2] - (lo[2] + hi[2]) / 2) / scale;
   }
   // A model stands in the picture as its lights do: the room -> picture step above, as a matrix (the viewer turns
   // depth round again as it draws, so here depth is not turned).
@@ -110,6 +130,9 @@ export async function loadRoom() {
   const groups = new Set(parts.map((p) => p.group));
   return {
     parts, count: first, coords: Float64Array.from(world), view, high: (hi[1] - lo[1]) / scale || 0, scales, strings: parts.map((p) => [p.first, p.count]),
+    // For a picture drawn as the Scene Builder's is (viewer.setRoom): where each dot is, which light it shows, its
+    // size, and the Scene Builder's own dot size brought into this picture's scale.
+    dots, of: Uint32Array.from(dotOf), sizes: Float32Array.from(dotSize), unit: 0.03 / scale,
     capacity: Math.min(2000, ...parts.map((p) => p.capacity)), current: listed.current,
     together: parts.length < 2 || (groups.size === 1 && !groups.has(0)),       // one sync group: it plays on everything at once
     key: JSON.stringify([parts.map((p) => [p.id, p.count]), saved.objects, saved.bends || null])

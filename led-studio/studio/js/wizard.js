@@ -189,10 +189,8 @@ export function createWizard(host) {
         wz.viewKey = key;
         const round = !room && Compose.shape(wz.comp.shape).lay === 'cone' && (!!model || !host.flat()), main = host.viewOpts();      // flat lights are never shown as something round
         if (room) {
-          // Each set's lights are drawn at a size to suit how closely they are packed in this picture (room.scales).
-          Object.assign(wz.viewer.opts, { zScale: 1, yScale: 1, size: main.size, halo: 0.5, closest: 0.25, exposure: main.exposure, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
-          wz.viewer.setLayout(room.view, room.strings);
-          wz.viewer.setScales(room.scales);
+          Object.assign(wz.viewer.opts, { zScale: 1, yScale: 1, size: 0.3, halo: 0.5, closest: 0.25, exposure: 1, hideFar: false, autoRotate: wz.rotate === null ? false : wz.rotate, showOff: true, showWire: false });
+          wz.viewer.setRoom(room);                        // drawn as the Scene Builder draws it
           // Lights there is a 3D model of are drawn as the thing itself, filled with their sections' colors.
           const models = room.parts.filter((p) => p.solid);
           if (models.length && !wz.solids) { wz.solids = createSolids(wz.viewer.gl); }

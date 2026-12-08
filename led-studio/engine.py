@@ -1332,7 +1332,35 @@ def saved_playlist():
     have = {m["id"] for m in library_designs()}
     ids = [i for i in pl.get("ids", []) if isinstance(i, str) and i in have]
     seconds = pl.get("seconds", 300)
-    return {"ids": ids, "seconds": seconds if isinstance(seconds, int) and 10 <= seconds <= 86400 else 300, "on": bool(pl.get("on")) and bool(ids)}
+    which = pl.get("list")
+    return {"ids": ids, "seconds": seconds if isinstance(seconds, int) and 10 <= seconds <= 86400 else 300, "on": bool(pl.get("on")) and bool(ids),
+            "list": which if isinstance(which, str) and LIST_ID.match(which) else None}     # the named playlist these came from
+
+
+LIST_ID = re.compile(r"^[a-z0-9]{6,16}$")          # a named playlist's id (server.py keeps the playlists themselves)
+
+
+def named_playlist(which):
+    """A named playlist as it stands now: {"ids", "seconds"}, or None if there is none of that id. One that follows
+    a category is read afresh each time, so it holds whatever is in the category today."""
+    found = SCENE["playlist"](which) if isinstance(which, str) and LIST_ID.match(which) else None       # noqa: F821
+    return found if isinstance(found, dict) and isinstance(found.get("ids"), list) else None
+
+
+def design_name(uid):
+    """The name of a design in this scene's library, or "" if it is not there."""
+    try:
+        with open(os.path.join(LIBRARY, uid + ".json"), encoding="utf-8") as f:
+            return str(json.load(f).get("name") or "")
+    except (OSError, ValueError, AttributeError, TypeError):
+        return ""
+
+
+def now_playing():
+    """What the feed is showing, without asking the lights anything: for LED Studio's Playlists and Sync pages."""
+    alive, current = STREAMER.alive(), STREAMER.current
+    return {"on": alive, "id": current if alive else None, "name": design_name(current) if alive and current else "",
+            "list": saved_playlist()["list"] if alive and STREAMER.playlist else None}
 
 
 # ---------- what the page asks for ----------
@@ -1381,7 +1409,8 @@ def get_state():
     sleep_left = max(0, int(memory.get("sleep_at", 0) - time.time())) if memory.get("sleep_at") else 0
     return {"on": is_on, "current": current, "effects": effects, "problems": errors, "playlist": playlist,
             "transition": STREAMER.transition, "transitions": [t for t in TRANSITIONS if t in ("fade", "random") or t in QUEUES],
-            "sleep": sleep_left, "schedule": saved_schedule(), "clock": time.strftime("%H:%M"),
+            "sleep": sleep_left, "schedule": saved_schedule(), "clock": time.strftime("%H:%M"), "day": time.localtime().tm_wday,
+            "playlists": SCENE["playlists"](),            # the named playlists (the same on every scene)  # noqa: F821
             "devices": devices, "leds": sum(d["leds"] for d in TREE), "finding": finding, "end_leds": END_LEDS,
             "title": SCENE["name"](), "scene": SCENE["id"],        # this scene's name, shown at the top of the mobile view
             "scenes": SCENE["scenes"](),                  # every scene, for the mobile view's switcher
@@ -1454,12 +1483,12 @@ def set_speed(percent):
     return []
 
 
-def set_playlist(ids, seconds, on):
+def set_playlist(ids, seconds, on, which=None):
     with ACTION:
         have = {m["id"] for m in library_designs()}
         ids = [i for i in dict.fromkeys(ids) if i in have]          # no repeats, only designs that exist
         on = bool(on) and bool(ids)
-        remember(playlist={"ids": ids, "seconds": seconds, "on": on})
+        remember(playlist={"ids": ids, "seconds": seconds, "on": on, "list": which})
         if on:
             first = STREAMER.current if STREAMER.alive() and STREAMER.current in ids else ids[0]
             remember(library=first)
@@ -1481,12 +1510,21 @@ def set_sleep(minutes):
 
 
 def saved_schedule(entries=None):
+    """The timers, in the order they come round in a day. Each: "time" (HH:MM), "action" (on or off), "what" (for on:
+    "" as the lights were, "list:<id>" a named playlist, "playlist" the playlist last used here, or a design's id),
+    "days" (0 Monday to 6 Sunday; all seven unless some were left out) and "paused"."""
     out = []
     for e in (recall().get("schedule", []) if entries is None else entries):
         if isinstance(e, dict) and re.match(r"^([01]\d|2[0-3]):[0-5]\d$", str(e.get("time", ""))) and e.get("action") in ("on", "off"):
             what = str(e.get("what") or "")
-            out.append({"time": e["time"], "action": e["action"], "what": what if what == "playlist" or DESIGN_ID.match(what) else ""})
-    return out[:20]
+            named = what.startswith("list:") and bool(LIST_ID.match(what[5:]))
+            days = e.get("days")
+            days = sorted({d for d in days if isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6}) if isinstance(days, list) else []
+            out.append({"time": e["time"], "action": e["action"],
+                        "what": what if e["action"] == "on" and (what == "playlist" or named or DESIGN_ID.match(what)) else "",
+                        "days": days or [0, 1, 2, 3, 4, 5, 6], "paused": e.get("paused") is True})
+    out = out[:20]
+    return sorted(out, key=lambda e: (e["time"], e["action"] == "on"))        # at the same minute, off comes before on
 
 
 def set_schedule(entries):
@@ -1498,10 +1536,12 @@ def run_scheduled(entry):
     """Does what one line of the daily schedule says (and the scenes in sync with this one do the same)."""
     if entry["action"] == "off":
         act = ("/api/power", {"on": False})
+    elif entry["what"].startswith("list:") and named_playlist(entry["what"][5:]):
+        act = ("/api/playlist", {"list": entry["what"][5:], "on": True})
     elif entry["what"] == "playlist" and saved_playlist()["ids"]:
         pl = saved_playlist()
         act = ("/api/playlist", {"ids": pl["ids"], "seconds": pl["seconds"], "on": True})
-    elif entry["what"] and entry["what"] != "playlist" and os.path.exists(os.path.join(LIBRARY, entry["what"] + ".bin")):
+    elif DESIGN_ID.match(entry["what"]) and os.path.exists(os.path.join(LIBRARY, entry["what"] + ".bin")):
         act = ("/api/play", {"id": entry["what"]})
     else:
         act = ("/api/power", {"on": True})
@@ -1524,8 +1564,9 @@ def clockwork():
             minute = time.strftime("%Y-%m-%d %H:%M")
             if minute != fired:
                 fired = minute
+                today = time.localtime().tm_wday
                 for entry in saved_schedule():
-                    if entry["time"] == minute[-5:]:
+                    if entry["time"] == minute[-5:] and today in entry["days"] and not entry["paused"]:
                         run_scheduled(entry)
         except Exception as e:                   # never let one bad moment stop the clock
             note("The clock that runs timers hit an error:" + chr(10) + traceback.format_exc())
@@ -2886,6 +2927,13 @@ def apply_action(path, body):
         return set_brightness(int(body["value"]))
     if path == "/api/speed" and isinstance(body.get("value"), (int, float)) and 25 <= body["value"] <= 200:
         return set_speed(int(body["value"]))
+    if path == "/api/playlist" and "ids" not in body and isinstance(body.get("on"), bool) and isinstance(body.get("list"), str):
+        found = named_playlist(body["list"])
+        if found is None:
+            return ["That playlist is not there any more."]
+        if body["on"] and not any(os.path.exists(os.path.join(LIBRARY, i + ".bin")) for i in found["ids"]):
+            return ["None of that playlist's effects are on these lights yet."]
+        return set_playlist(found["ids"], found["seconds"], body["on"], body["list"])
     if (path == "/api/playlist" and isinstance(body.get("ids"), list) and len(body["ids"]) <= 100
             and all(isinstance(i, str) and DESIGN_ID.match(i) for i in body["ids"])
             and isinstance(body.get("seconds"), int) and 10 <= body["seconds"] <= 86400 and isinstance(body.get("on"), bool)):

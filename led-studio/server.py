@@ -151,6 +151,8 @@ def load_engine(scene):
                     "used_by": lambda ip: used_by(ip, scene["id"]),
                     "synced": lambda: in_sync(scene),
                     "categories": categories,
+                    "playlist": playlist_named,
+                    "playlists": playlists_shown,
                     "log": log,
                     "hue_keys": hue_keys,
                     "scene_mark": scene_mark,
@@ -187,6 +189,8 @@ def load_scenes():
     SYNC.clear()
     SYNC.update({i: g for i, g in saved.items() if scene_named(i) and isinstance(g, int) and not isinstance(g, bool) and 1 <= g <= 9}
                 if isinstance(saved, dict) else {})
+    KEPT["ready"] = True
+    playlists()
 
 
 def add_scene(name):
@@ -210,6 +214,7 @@ def scene_list(current):
                     "controllers": [c.name for c in controllers], "setup": bool(controllers), "synced": in_sync(s),
                     "group": group_of(s), "with": [o["name"] for o in partners(s)],
                     "away": sum(1 for c in controllers if c.down),          # how many of its devices are not answering
+                    "playing": s["engine"].now_playing(),                   # what its feed is showing, for the Sync and Playlists pages
                     "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "per": s["engine"].leds_per_section(c), "online": not c.down}
                                 for c in controllers]})
     return {"scenes": out, "current": current}
@@ -839,6 +844,243 @@ def save_categories(wanted):
         seen = set(offered(read_json(CATEGORIES), "seeded")) | set(offered(read_json(CATEGORY_DEFAULTS)))
         gone = set(offered(read_json(CATEGORIES), "retired")) | set(RETIRED_CATEGORIES)
         write_json(CATEGORIES, dict(wanted, seeded=sorted(seen), retired=sorted(gone)))
+    following = {p["id"] for p in playlists() if p["category"]}
+    if following:
+        replay(lambda playing: playing in following)
+
+
+# ---------- playlists: named lists of effects that play in turn ----------
+# One set for the whole server, as the categories are: any of them can be started on any scene or sync group. A
+# playlist is a list of effect names in the order they play, or it follows a category and holds whatever is in that
+# category at the time. A scene is told which playlist to play by its id, and asks here what is in it.
+
+PLAYLISTS = os.path.join(MAIN_DATA, "playlists.json")
+LIST_ID = re.compile(r"^[a-z0-9]{6,16}$")
+KEPT = {"lists": None, "ready": False}      # the playlists, once read; ready: every scene has been loaded
+
+
+def design_id(name):
+    return SCENES[0]["engine"].design_id(name)
+
+
+def tidy_playlist(value):
+    """One playlist as it is kept, or None if what was read or sent is not one."""
+    try:
+        name, which, seconds, category = str(value["name"]).strip()[:40], str(value["id"]), value.get("seconds", 300), value.get("category")
+        effects = [str(n).strip()[:60] for n in value.get("effects", []) if isinstance(n, str) and n.strip()]
+    except (KeyError, TypeError, AttributeError):
+        return None
+    if not name or not LIST_ID.match(which):
+        return None
+    return {"id": which, "name": name,
+            "seconds": seconds if isinstance(seconds, int) and not isinstance(seconds, bool) and 10 <= seconds <= 86400 else 300,
+            "category": category.strip()[:24] if isinstance(category, str) and category.strip() else None,
+            "effects": list(dict.fromkeys(effects))[:200]}
+
+
+def first_playlists():
+    """The playlists of an installation that had one unnamed playlist for each scene: each becomes a named one (the
+    same list on two scenes becomes one playlist), and the scene and its timers go on using it under its new id."""
+    made = []
+    for scene in SCENES:
+        engine = scene["engine"]
+        memory = engine.recall()
+        old = memory.get("playlist") if isinstance(memory.get("playlist"), dict) else {}
+        names = {m["id"]: m.get("name") for m in engine.library_designs()}
+        effects = [names[i] for i in old.get("ids", []) if isinstance(i, str) and isinstance(names.get(i), str)]
+        if not effects:
+            continue
+        same = next((p for p in made if p["effects"] == effects), None)
+        if same is None:
+            same = tidy_playlist({"id": secrets.token_hex(4), "name": "My playlist" if not made else (scene["name"] + " playlist")[:40],
+                                  "seconds": old.get("seconds", 300), "effects": effects})
+            made.append(same)
+        timers = [dict(e, what="list:" + same["id"]) if isinstance(e, dict) and e.get("what") == "playlist" else e
+                  for e in memory.get("schedule", []) if isinstance(memory.get("schedule"), list)]
+        engine.remember(playlist=dict(old, list=same["id"]), schedule=timers)
+    if made:
+        log("Playlists: %d made from the playlists the scenes had (%s)" % (len(made), ", ".join(p["name"] for p in made)))
+    return made
+
+
+def playlists():
+    with LOCK:
+        if KEPT["lists"] is None:
+            if not KEPT["ready"]:
+                return []                               # asked while the scenes are still being loaded
+            raw = read_json(PLAYLISTS)
+            if isinstance(raw, dict) and isinstance(raw.get("playlists"), list):
+                KEPT["lists"] = [p for p in (tidy_playlist(v) for v in raw["playlists"][:50]) if p]
+            else:
+                KEPT["lists"] = first_playlists()
+                write_json(PLAYLISTS, {"playlists": KEPT["lists"]})
+        return KEPT["lists"]
+
+
+def playlist_effects(p):
+    """The names of the effects a playlist plays, in order."""
+    if p["category"]:
+        kept = categories()["effects"]
+        return sorted((n for n in kept if p["category"] in kept[n]), key=lambda n: n.lower())[:200]
+    return p["effects"]
+
+
+def playlist_named(which):
+    """What a scene needs to play a playlist: {"ids", "seconds"}, or None if there is none of that id."""
+    p = next((p for p in playlists() if p["id"] == which), None)
+    return {"ids": [design_id(n) for n in playlist_effects(p)], "seconds": p["seconds"]} if p else None
+
+
+def playlists_shown():
+    """The playlists for a page: each with the effects it plays now, by name and by id."""
+    out = []
+    for p in playlists():
+        names = playlist_effects(p)
+        out.append({"id": p["id"], "name": p["name"], "seconds": p["seconds"], "category": p["category"],
+                    "effects": names, "ids": [design_id(n) for n in names]})
+    return out
+
+
+def play_targets():
+    """Where something can be played: each sync group that has lights, then each scene that plays on its own.
+    "keep" is the scene that holds a timer made for it (a timer on one scene of a group runs on the whole group)."""
+    out = []
+    for group in sorted({group_of(s) for s in SCENES if group_of(s)}):
+        members = [s for s in SCENES if group_of(s) == group and s["engine"].CONTROLLERS]
+        if members:
+            out.append({"key": "g%d" % group, "group": group, "name": "Sync group %d" % group, "keep": members[0]["id"],
+                        "scenes": [s["name"] for s in members], "playing": members[0]["engine"].now_playing()})
+    for s in SCENES:
+        if s["engine"].CONTROLLERS and not group_of(s):
+            out.append({"key": "s" + s["id"], "scene": s["id"], "name": s["name"], "keep": s["id"], "scenes": [s["name"]], "playing": s["engine"].now_playing()})
+    return out
+
+
+def playlists_page():
+    return {"playlists": playlists_shown(), "targets": play_targets(), "categories": categories()["categories"]}
+
+
+def schedule_page():
+    """Every scene's timers in one list, for LED Studio's Schedule page: each says which scene keeps it."""
+    timers = []
+    for s in SCENES:
+        engine = s["engine"]
+        if not engine.CONTROLLERS:
+            continue
+        for e in engine.saved_schedule():
+            named = e["what"] and e["what"] != "playlist" and not e["what"].startswith("list:")
+            timers.append(dict(e, scene=s["id"], target=("g%d" % group_of(s)) if group_of(s) else "s" + s["id"],
+                               effect=engine.design_name(e["what"]) if named else ""))
+    return {"timers": timers, "targets": play_targets(), "playlists": [{"id": p["id"], "name": p["name"]} for p in playlists()],
+            "clock": time.strftime("%H:%M"), "day": time.localtime().tm_wday}
+
+
+def save_schedule(body):
+    """Keeps one scene's timers as the Schedule page sent them. An effect is named there, and kept here by its id."""
+    scene = scene_named(body.get("scene")) if isinstance(body.get("scene"), str) else None
+    entries = body.get("entries")
+    if not scene or not scene["engine"].CONTROLLERS or not isinstance(entries, list) or len(entries) > 20:
+        return "Bad request." if scene else "That scene is not there any more."
+    wanted = []
+    for e in entries:
+        if not isinstance(e, dict):
+            return "Bad request."
+        e = dict(e)
+        if isinstance(e.get("effect"), str) and e["effect"].strip():
+            e["what"] = design_id(e["effect"])
+        wanted.append(e)
+    return None if scene["engine"].apply_action("/api/schedule", {"entries": wanted}) is not None else "Bad request."
+
+
+def replay(match):
+    """Scenes that are playing a playlist which has just changed take up the change (the one showing carries on)."""
+    for scene in SCENES:
+        engine = scene["engine"]
+        which = engine.now_playing()["list"] if engine.CONTROLLERS else None
+        if which and match(which):
+            threading.Thread(target=engine.apply_action, args=("/api/playlist", {"list": which, "on": True}), daemon=True).start()
+
+
+def change_playlists(body):
+    """Saves a playlist ({"save": {...}}; one with no id is new) or takes one away ({"remove": id}). Returns
+    (problem, the saved playlist's id)."""
+    with LOCK:
+        if not KEPT["ready"]:
+            return "LED Studio is still starting. Try again in a moment.", None
+        kept = list(playlists())
+        if isinstance(body.get("remove"), str):
+            gone = body["remove"]
+            if not any(p["id"] == gone for p in kept):
+                return "That playlist is not there any more.", None
+            kept = [p for p in kept if p["id"] != gone]
+            for scene in SCENES:                        # a scene playing it carries on with the effects it had
+                old = scene["engine"].recall().get("playlist")
+                if isinstance(old, dict) and old.get("list") == gone:
+                    scene["engine"].remember(playlist=dict(old, list=None))
+            which = None
+        else:
+            sent = body.get("save") if isinstance(body.get("save"), dict) else {}
+            fresh = not sent.get("id")
+            wanted = tidy_playlist(dict(sent, id=secrets.token_hex(4) if fresh else sent.get("id")))
+            if wanted is None:
+                return "A playlist needs a name.", None
+            if not fresh and not any(p["id"] == wanted["id"] for p in kept):
+                return "That playlist is not there any more.", None
+            if any(p["id"] != wanted["id"] and p["name"].lower() == wanted["name"].lower() for p in kept):
+                return 'There is already a playlist called "%s".' % wanted["name"], None
+            if wanted["category"] and wanted["category"] not in categories()["categories"]:
+                return "That category is not there any more.", None
+            if wanted["category"]:
+                wanted["effects"] = []                  # it holds whatever is in the category
+            if fresh and len(kept) >= 50:
+                return "There is room for 50 playlists. Delete one first.", None
+            kept = [wanted if p["id"] == wanted["id"] else p for p in kept] if not fresh else kept + [wanted]
+            which = wanted["id"]
+        KEPT["lists"] = kept
+        write_json(PLAYLISTS, {"playlists": kept})
+    if which:
+        replay(lambda playing: playing == which)
+    return None, which
+
+
+def play_on(body):
+    """Plays something on one scene (and the scenes in sync with it) or on a sync group: a playlist ("list"), one
+    effect by name ("effect"), or the lights on or off ("power"). Returns what went wrong, or None."""
+    group, on = body.get("group"), body.get("on", True)
+    if isinstance(group, int) and not isinstance(group, bool) and 1 <= group <= 9:
+        targets = [s for s in SCENES if group_of(s) == group and s["engine"].CONTROLLERS]
+    else:
+        scene = scene_named(body.get("scene")) if isinstance(body.get("scene"), str) else None
+        targets = ([scene] + partners(scene)) if scene and scene["engine"].CONTROLLERS else []
+    if not targets:
+        return "There are no lights there to play on."
+    if isinstance(body.get("list"), str) and isinstance(on, bool):
+        if playlist_named(body["list"]) is None:
+            return "That playlist is not there any more."
+        act = ("/api/playlist", {"list": body["list"], "on": on})
+    elif isinstance(body.get("effect"), str) and body["effect"].strip():
+        act = ("/api/play", {"id": design_id(body["effect"])})
+    elif isinstance(body.get("power"), bool):
+        act = ("/api/power", {"on": body["power"]})
+    else:
+        return "Bad request."
+    problems = []
+
+    def run(scene):
+        try:
+            found = scene["engine"].apply_action(*act)
+            if found:
+                problems.extend('%s: %s' % (scene["name"], p) for p in found)
+        except Exception as e:
+            problems.append("%s: %s" % (scene["name"], e))
+            log("Playing on %s failed:\n%s" % (scene["name"], traceback.format_exc()))
+    log("Play on %s: %s %s" % (", ".join(s["name"] for s in targets), act[0], logbook.safe(act[1])), True)
+    threads = [threading.Thread(target=run, args=(s,), daemon=True) for s in targets]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(6)                                       # lights that do not answer are not waited for
+    return "; ".join(dict.fromkeys(problems))[:400] or None
 
 
 # ---------- the optional PIN ----------
@@ -1256,6 +1498,37 @@ class Front(BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(data)
+            return
+        if path == "/studio/api/schedule":
+            if self.command == "GET":
+                self._send(200, schedule_page())
+                return
+            body = self._json(60000) if self.command == "POST" and self._own_page() else None
+            problem = "Bad request." if not isinstance(body, dict) else save_schedule(body)
+            if problem:
+                self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
+            else:
+                self._send(200, schedule_page())
+            return
+        if path in ("/studio/api/playlists", "/api/playlists", "/studio/api/play"):
+            # The playlists belong to the whole server, so they are answered here and not by a scene. LED Studio's
+            # pages and the mobile view both keep them; only LED Studio plays on a scene or group of its choosing.
+            if self.command == "GET" and not path.endswith("/play"):
+                self._send(200, playlists_page())
+                return
+            body = self._json(60000) if self.command == "POST" and self._own_page() else None
+            if not isinstance(body, dict):
+                self._send(403 if not self._own_page() else 400, b"Bad request.", "text/plain; charset=utf-8")
+                return
+            if path.endswith("/play"):
+                problem, which = play_on(body), None
+            else:
+                refused = may_delete(self) if isinstance(body.get("remove"), str) else None
+                problem, which = (refused, None) if refused else change_playlists(body)
+            if problem:
+                self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
+            else:
+                self._send(200, dict(playlists_page(), saved=which))
             return
         if path == "/studio/api/categories":
             if self.command == "GET":

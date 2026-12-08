@@ -6,6 +6,7 @@ import { loadRoom, partsFor, sliceOf } from './room.js';
 import { proportions } from './shape.js';
 import { ask, tell, askText } from './dialogs.js';
 import { createSolids } from './solid.js';
+import { createShows } from './shows.js';
 
 const VIEW_KEY = 'led-studio-view';       // the view options, remembered between visits
 try {
@@ -99,6 +100,11 @@ let worker = null, runId = 0, runTimer = 0, rerunTimer = 0;
 
 const ui = { page: 'effects' };
 const builder = createBuilder({ confirmDelete: (what, detail) => confirmDelete(what, detail), withPin: (answer) => withPin(answer) });
+// The Playlists and Schedule pages (shows.js). What it is handed is looked up when it is used, not now.
+const shows = createShows({
+  $, el, ask, askText, confirmDelete: (what, detail) => confirmDelete(what, detail), withPin: (answer) => withPin(answer),
+  effects: () => state.mine.map((e) => e.name), get cats() { return cats; }, get thumbs() { return thumbs; }, wantThumbs: () => fillThumbs()
+});
 
 // The name in the bar at the top: the set of lights being worked on, or on the Scene Builder page (which is about
 // all of them at once) the scene that is loaded there.
@@ -210,7 +216,7 @@ async function returnToScreen() {
 // The scene being worked on sits on the title line of whichever page is showing, between the title and that
 // page's own buttons, so it takes no room of its own. The settings pages are about the whole server and do
 // without it. It is moved whenever a page or a part of one is shown or hidden.
-const NO_SCENE_BAR = ['tools', 'sync', 'mobile', 'protect', 'advanced'];
+const NO_SCENE_BAR = ['tools', 'sync', 'mobile', 'protect', 'advanced', 'playlists', 'schedule'];
 function placeSceneBar() {
   const bar = $('#scene-bar');
   const head = [...document.querySelectorAll('#wz-bar, #work-bar, #content .page-head')].find((h) => h.offsetParent !== null || h.contains(bar) && h.getClientRects().length);
@@ -236,6 +242,10 @@ function showPage(page) {
   $('#page-tools').hidden = page !== 'tools';
   $('#page-mobile').hidden = page !== 'mobile';
   $('#page-sync').hidden = page !== 'sync';
+  $('#page-playlists').hidden = page !== 'playlists';
+  $('#page-schedule').hidden = page !== 'schedule';
+  if (page === 'playlists') { shows.showPlaylists(); } else { shows.hidden(); }
+  if (page === 'schedule') { shows.showSchedule(); }
   $('#page-devices').hidden = page !== 'devices';
   $('#page-builder').hidden = page !== 'builder';
   // Leaving the Scene Builder: once what was moved there is saved, effects made for the whole scene are drawn again.
@@ -1197,9 +1207,8 @@ async function roomTransitions(name) {
   state.roomAgain = true;
   state.roomName = name || (built && built.current) || 'Whole scene';
   state.anim = null;
-  Object.assign(viewer.opts, { zScale: 1, yScale: 1, halo: 0.5, closest: 0.25, hideFar: false, autoRotate: false, showOff: true, showWire: false });
-  viewer.setLayout(room.view, room.strings);
-  viewer.setScales(room.scales);
+  Object.assign(viewer.opts, { zScale: 1, yScale: 1, size: 0.3, exposure: 1, halo: 0.5, closest: 0.25, hideFar: false, autoRotate: false, showOff: true, showWire: false });
+  viewer.setRoom(room);                                     // drawn as the Scene Builder draws it
   rgb = new Uint8Array(room.count * 3);
   const models = room.parts.filter((p) => p.solid);
   if (models.length && !roomSolids) { roomSolids = createSolids(viewer.gl); }
