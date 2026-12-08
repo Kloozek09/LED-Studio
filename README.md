@@ -28,11 +28,6 @@ Port's can be changed in the advanced tab.
 - **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your Wi-Fi.
 
 
-<p>
-  <img src="docs/led-studio.png" alt="LED Studio: the effects, each shown on a 3D view of the lights" width="72%">
-  <img src="docs/remote.png" alt="The Remote on a phone" width="19%">
-</p>
-
 > **These pictures are from the 1.38 beta.** It has a new look, new effects and presets, playlists, and other features that are in the beta only. The beta is on the [releases page](https://github.com/Kloozek09/LED-Studio/releases), marked Pre-release.
 
 <p><img src="docs/tour.png" alt="Six screens from the beta: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the Effect Wizard's timeline, the Scene Builder, the Schedule, and dark mode" width="100%"></p>
