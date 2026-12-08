@@ -74,7 +74,7 @@ It prints two addresses. Open the LED Studio one from a PC on the same network a
 
 In LED Studio, open **Advanced** and press **Download report**. That one file says what the server has been doing, errors included, and is what to send when asking for help. If LED Studio will not open at all, the same logs are in the `logs` folder where it is installed; the install guides say where.
 
-<p><img src="docs/problem-report.png" alt="The Problem report card on LED Studio's Advanced page" width="80%"></p>
+<p><img src="docs/problem-report.png" alt="The Problem report card on LED Studio's Advanced page" width="45%"></p>
 
 <!-- Where the badges at the top come from, and where they lead -->
 [release]: https://github.com/Kloozek09/LED-Studio/releases/latest
