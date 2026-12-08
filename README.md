@@ -13,7 +13,7 @@
 - Twinkly Gen2 controllers
 - Twinkly controller-plus (added but experimental, someone let me know!) 
 - Philips Hue, through a Hue bridge
-- Govee lights with LAN control
+- Govee lights with WLAN control
 - Scene Builder: place every set of lights where it stands and play one effect across all of them - demo https://streamable.com/n0c87r
 
 **This is just the start. The plan is to bring in more ecosystems providing widespread compatibility under one server.**
