@@ -77,7 +77,7 @@
   try { document.documentElement.dataset.theme = (localStorage.getItem('led-theme-remote') || localStorage.getItem('led-theme')) === 'dark' ? 'dark' : 'light'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
 </script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0f1526; --panel: #1a2238; --panel-2: #242e48; --fillc: #313d5c; --line: rgba(148, 163, 184, .16); --pit: #070b16;
@@ -100,7 +100,7 @@
   :root[data-theme="light"] .card { --panel: #0b1120; --line: #0b1120; --text: #f8fafc; --muted: #94a3b8; --faint: #94a3b8; --soft: #cbd5e1; --mint: #4ade80; color: var(--text); }
   :root[data-theme="light"] #hero-pic, :root[data-theme="light"] .ed-pic { --faint: #94a3b8; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); font: 500 16px/1.45 Quicksand, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
   /* a little colored light at the top of a dark room */
   body { min-height: 100dvh; background: var(--bg); }
   main { max-width: 640px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px 48px; }
