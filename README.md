@@ -33,7 +33,7 @@ Port's can be changed in the advanced tab.
   <img src="docs/remote.png" alt="The Remote on a phone" width="19%">
 </p>
 
-> **These pictures are from the 1.38 beta.** It has a new look, new effects and presets, playlists, and other features that are in the beta only. The finished version is 1.37. The beta is on the [releases page](https://github.com/Kloozek09/LED-Studio/releases), marked Pre-release.
+> **These pictures are from the 1.38 beta.** It has a new look, new effects and presets, playlists, and other features that are in the beta only. The beta is on the [releases page](https://github.com/Kloozek09/LED-Studio/releases), marked Pre-release.
 
 <p><img src="docs/tour.png" alt="Six screens from the beta: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the Effect Wizard's timeline, the Scene Builder, the Schedule, and dark mode" width="100%"></p>
 
