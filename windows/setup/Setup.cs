@@ -46,7 +46,9 @@ class Options
 static class Core
 {
     public const string Name = "LED Studio";
-    public const string Version = "1.37";               // the same number as VERSION in led-studio/server.py
+    public const string Version = "1.38";               // the same number as VERSION in led-studio/server.py
+    public const string Beta = "beta 1";                // "" for a finished version; the same as BETA in led-studio/server.py
+    public static string Shown { get { return Version + (Beta.Length > 0 ? " " + Beta : ""); } }
     public const string InstalledExe = "LED Studio.exe";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     const string UninstallKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\LED Studio";
@@ -516,7 +518,7 @@ static class Core
     // far along it is (0 to 100).
     public static string Install(Options o, string python, Action<string, int> say)
     {
-        Log(o.Dir, "---------- LED Studio Setup " + Version + " ----------");
+        Log(o.Dir, "---------- LED Studio Setup " + Shown + " ----------");
         Log(o.Dir, "Windows " + Environment.OSVersion.Version + (Environment.Is64BitOperatingSystem ? ", 64-bit" : ", 32-bit") + "; installing into " + o.Dir + "; Python: " + python);
         Log(o.Dir, "Was here before: " + (IsInstalled(o.Dir) ? "version " + (InstalledVersion(o.Dir) ?? "unknown") : "nothing") + "; this is " + (o.Clean ? "a clean install" : "an ordinary one"));
         Log(o.Dir, "Chosen: service " + o.Service + ", start at sign-in " + o.Startup + ", firewall rule " + o.Firewall + ", shortcuts " + o.Shortcuts + ", desktop shortcut " + o.Desktop + ", start it afterwards " + o.Launch);
@@ -571,7 +573,7 @@ static class Core
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
                 key.SetValue("DisplayName", Name);
-                key.SetValue("DisplayVersion", Version);
+                key.SetValue("DisplayVersion", Shown);
                 key.SetValue("Publisher", Name);
                 key.SetValue("DisplayIcon", exe);
                 key.SetValue("InstallLocation", dir);
@@ -820,7 +822,7 @@ class Wizard : Form
             if (existing != null)
             {
                 string have = was != null ? "LED Studio " + was + " is on this PC." : "LED Studio is already on this PC.";
-                Words(have + " This is version " + Core.Version + (newer > 0 ? ", which is newer." : newer < 0 ? ", which is OLDER than the one you have." : ", the same one.")
+                Words(have + " This is version " + Core.Shown + (newer > 0 ? ", which is newer." : newer < 0 ? ", which is OLDER than the one you have." : ", the same one.")
                     + "\n\nEither way, everything you have made is kept: your lights' setup, your effects, scenes, timers and PINs.", 4, 76);
                 update = new RadioButton(); update.Text = Verb();
                 Place(update, 2, 92, 548, 24); update.Checked = !options.Clean;
@@ -888,7 +890,7 @@ class Wizard : Form
         else
         {
             int[] ports = Core.Ports(options.Dir);
-            title.Text = existing != null && Core.CompareVersions(Core.Version, was) >= 0 ? "LED Studio " + Core.Version + " is installed" + (options.Clean ? ", afresh" : "") : "LED Studio is installed";
+            title.Text = existing != null && Core.CompareVersions(Core.Version, was) >= 0 ? "LED Studio " + Core.Shown + " is installed" + (options.Clean ? ", afresh" : "") : "LED Studio is installed";
             subtitle.Text = "You will find it in the Start menu.";
             string home = Core.HomeAddress();
             Words("LED Studio is at:", 4, 20);

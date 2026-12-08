@@ -447,7 +447,6 @@
     <h3>Timers</h3>
     <section class="panel" id="sched-list"></section>
     <button type="button" class="ghost" id="sched-add" style="margin-top:10px">Add a time</button>
-    <p class="hint" id="sched-note"></p>
 
     <h3>Changing between designs</h3>
     <section class="panel">
@@ -1323,7 +1322,6 @@
         box.append(row);
       }
     }
-    $('sched-note').textContent = 'Each happens on the days that are lit. The remote\'s own clock says ' + s.clock + '; if that is not the time where you are, the server\'s time zone needs setting.';
   }
   function openMore() { if (!state) { return; } schedKey = null; moreHeld = 0; $('more-sheet').hidden = false; document.body.style.overflow = 'hidden'; drawMore(state); refresh(); }
   function closeMore() { $('more-sheet').hidden = true; document.body.style.overflow = ''; }

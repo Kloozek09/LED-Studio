@@ -501,7 +501,9 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.37"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.38"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+BETA = "beta 1"                 # "" for a finished version; "beta 1", "beta 2"... for one put out to be tried first
+VERSION_SHOWN = VERSION + (" " + BETA if BETA else "")
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
 LOG_LIMIT = 1024 * 1024
@@ -579,7 +581,7 @@ def open_log():
         return
     set_detail(settings().get("detail") is True)
     sys.stdout, sys.stderr = Printed(sys.stdout), Printed(sys.stderr)
-    log("---------- LED Studio %s starting ----------" % VERSION)
+    log("---------- LED Studio %s starting ----------" % VERSION_SHOWN)
     log("System: %s; Python %s (%s); %s" % (platform.platform(), sys.version.split()[0], sys.executable, "started without a window" if NO_WINDOW else "started with somewhere to print"))
     log("Program folder: %s; data folder: %s; detailed logging %s" % (HERE, os.path.abspath(MAIN_DATA), "on" if LOG["detail"] else "off"))
     log("Started as: %s; time zone %s; process %d" % (" ".join(logbook.safe_path(a, 120) for a in sys.argv[1:]) or "(no options)", "/".join(time.tzname), os.getpid()))
@@ -651,7 +653,7 @@ def report():
              "This file lists your lights and computers by name and by their addresses on your home network, and what",
              "the server has been doing. It holds no PINs and no passwords.", "",
              "== This installation ==",
-             "LED Studio %s (%s)" % (VERSION, Front.server_version),
+             "LED Studio %s (%s)" % (VERSION_SHOWN, Front.server_version),
              "System: %s; Python %s" % (platform.platform(), sys.version.split()[0]),
              "Running for %d h %d min, %s" % (up // 3600, up % 3600 // 60, "started without a window" if NO_WINDOW else "started with somewhere to print"),
              "Program folder: %s" % HERE, "Data folder: %s" % os.path.abspath(MAIN_DATA),
@@ -1493,7 +1495,7 @@ class Front(BaseHTTPRequestHandler):
                 keep_settings(detail=body["detail"])
                 log("Detailed logging switched %s by %s" % ("on" if body["detail"] else "off", self.client_address[0]))
                 set_detail(body["detail"])
-            self._send(200, {"detail": LOG["detail"], "folder": LOG_DIR, "version": VERSION, "working": LOG["file"] is not None})
+            self._send(200, {"detail": LOG["detail"], "folder": LOG_DIR, "version": VERSION_SHOWN, "working": LOG["file"] is not None})
             return
         if path == "/studio/api/report" and self.command == "GET":
             data = report().encode("utf-8")

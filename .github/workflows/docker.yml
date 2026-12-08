@@ -1,5 +1,6 @@
 # Builds the container image, tries it out, and publishes it to ghcr.io/kloozek09/led-studio:
-# "latest" whenever the program changes on main, and a tag of its own for each release.
+# "latest" whenever the program changes on main, and a tag of its own for each release. A pre-release gets its own
+# tag and "beta", and leaves "latest" where it is.
 name: Container image
 
 on:
@@ -89,7 +90,8 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ github.event_name != 'release' || !github.event.release.prerelease }}
+            type=raw,value=beta,enable=${{ github.event_name == 'release' && github.event.release.prerelease }}
             type=ref,event=tag
 
       - name: Build for PCs and Raspberry Pis, and publish
