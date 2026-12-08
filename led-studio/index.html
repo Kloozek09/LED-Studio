@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0b0c0e">
+<meta name="theme-color" content="#0a0f1c">
 <title>Remote</title>
 <script>
   // Tells the server when this page runs into an error, or shows someone a message that something went wrong, so
@@ -77,28 +77,32 @@
   try { document.documentElement.dataset.theme = (localStorage.getItem('led-theme-remote') || localStorage.getItem('led-theme')) === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
 </script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #0b0c0e; --panel: #111316; --panel-2: #1c1f24; --fillc: #2a2e35; --line: #1f2227; --pit: #08090a;
-    --text: #f4f5f6; --muted: #9499a1; --faint: #9499a1; --soft: #c5c8ce;
-    --accent: #f4f5f6; --accent-ink: #0b0c0e; --mint: #6fe3a5; --bad: #ff9a8f;
-    --track: #15171b; --dot: #5a5f68; --scrim: rgba(4, 5, 6, .76); --pic: transparent;
+    --bg: #0a0f1c; --panel: rgba(24, 33, 54, .66); --panel-2: #1e2940; --fillc: #2a3752; --line: rgba(148, 163, 184, .14); --pit: #05070d;
+    --text: #f8fafc; --muted: #94a3b8; --faint: #94a3b8; --soft: #cbd5e1;
+    --accent: #22c55e; --accent-ink: #04210f; --mint: #4ade80; --bad: #fca5a5;
+    --track: #131b2e; --dot: #64748b; --scrim: rgba(2, 6, 23, .8); --pic: transparent;
+    --sheet: #0d1424; --glow-a: rgba(34, 197, 94, .13); --glow-b: rgba(56, 189, 248, .10);
     color-scheme: dark;
   }
   /* Light mode: the page turns light, but the pictures of the lights stay on a dark ground, where lights can be seen. */
   :root[data-theme="light"] {
-    --bg: #f5f6f7; --panel: #ffffff; --panel-2: #eceef1; --fillc: #d5d9de; --line: #e3e6ea; --pit: #0f1114;
-    --text: #15171a; --muted: #666c75; --faint: #666c75; --soft: #454a52;
-    --accent: #15171a; --accent-ink: #ffffff; --mint: #23a568; --bad: #c8372b;
-    --track: #e4e7eb; --dot: #b3b8bf; --scrim: rgba(20, 22, 26, .45); --pic: #0f1114;
+    --bg: #eef2f7; --panel: #ffffff; --panel-2: #e6ebf2; --fillc: #d3dbe7; --line: #dbe2ec; --pit: #0b1120;
+    --text: #0f172a; --muted: #4b5a70; --faint: #4b5a70; --soft: #334155;
+    --accent: #15803d; --accent-ink: #ffffff; --mint: #15803d; --bad: #b91c1c;
+    --track: #dfe6ef; --dot: #a3b0c2; --scrim: rgba(15, 23, 42, .45); --pic: #0b1120;
+    --sheet: #eef2f7; --glow-a: rgba(34, 197, 94, .10); --glow-b: rgba(56, 189, 248, .10);
     color-scheme: light;
   }
   /* a design's card is all picture, with its name and buttons laid over it: it keeps the dark colors */
-  :root[data-theme="light"] .card { --panel: #0f1114; --line: #0f1114; --text: #f4f5f6; --muted: #9499a1; --faint: #9499a1; --soft: #c5c8ce; --mint: #6fe3a5; color: var(--text); }
-  :root[data-theme="light"] #hero-pic, :root[data-theme="light"] .ed-pic { --faint: #9499a1; }
+  :root[data-theme="light"] .card { --panel: #0b1120; --line: #0b1120; --text: #f8fafc; --muted: #94a3b8; --faint: #94a3b8; --soft: #cbd5e1; --mint: #4ade80; color: var(--text); }
+  :root[data-theme="light"] #hero-pic, :root[data-theme="light"] .ed-pic { --faint: #94a3b8; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 Geist, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 "Plus Jakarta Sans", Geist, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  /* a little colored light at the top of a dark room */
+  body { min-height: 100dvh; background: radial-gradient(520px 340px at 0% -6%, var(--glow-a), transparent 65%), radial-gradient(520px 380px at 100% -4%, var(--glow-b), transparent 65%), var(--bg); background-attachment: fixed; }
   main { max-width: 640px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px 48px; }
   button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   button, select, input, a, label { touch-action: manipulation; }        /* a tap is a tap straight away, never the start of a double-tap zoom */
@@ -240,11 +244,13 @@
 
   select { font: inherit; font-size: 16px; min-height: 44px; color: var(--text); background: var(--panel-2); border: 0; border-radius: 10px; padding: 8px 10px; }
   .primary { display: block; width: 100%; margin-top: 6px; padding: 12px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 600; font-size: 14.5px; transition: opacity .15s, background .15s, color .15s; }
-  .primary.stop { background: var(--panel-2); color: var(--text); }
+  .primary { box-shadow: 0 8px 22px rgba(34, 197, 94, .22), inset 0 1px 0 rgba(255, 255, 255, .22); }
+  .primary.stop { background: var(--panel-2); color: var(--text); box-shadow: none; }
+  .panel { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05); }
   .primary:disabled { opacity: .4; cursor: default; }
 
   #more-sheet, #editor { position: fixed; inset: 0; z-index: 20; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; }
-  .sheet { width: 100%; max-width: 640px; max-height: 94dvh; overflow-y: auto; background: var(--bg); border-top: 1px solid var(--line); border-radius: 24px 24px 0 0; padding: 16px 16px max(18px, env(safe-area-inset-bottom)); }
+  .sheet { width: 100%; max-width: 640px; max-height: 94dvh; overflow-y: auto; background: var(--sheet); border-top: 1px solid var(--line); border-radius: 24px 24px 0 0; padding: 16px 16px max(18px, env(safe-area-inset-bottom)); }
   .sheet header { margin-bottom: 12px; }
   .sheet h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.02em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sheet h3 { margin: 20px 4px 8px; font-size: 13px; font-weight: 500; color: var(--muted); }
@@ -268,7 +274,7 @@
   .sched select { order: 4; flex: 0 0 100%; }
   .sched .days { order: 5; flex: 0 0 100%; display: flex; gap: 4px; min-width: 0; }
   .sched .days button { flex: 1; height: 44px; border-radius: 10px; background: var(--panel-2); color: var(--muted); font-size: 13px; font-weight: 600; }
-  .sched .days button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+  .sched .days button[aria-pressed="true"] { background: rgba(34, 197, 94, .16); color: var(--mint); box-shadow: inset 0 0 0 1px rgba(34, 197, 94, .5); }      /* tinted, not filled: seven filled squares in every row would shout */
   .sched .break { display: none; }
   .sched.paused input[type="time"], .sched.paused select, .sched.paused .days { opacity: .55; }
   .sched label.switch { position: relative; flex: none; width: 44px; height: 26px; }
@@ -276,7 +282,7 @@
   .switch span { position: absolute; inset: 0; border-radius: 13px; background: var(--fillc); transition: background .15s; pointer-events: none; }
   .switch span::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: var(--text); transition: transform .15s; }
   .switch input:checked + span { background: var(--mint); }
-  .switch input:checked + span::after { transform: translateX(18px); background: #0b0c0e; }
+  .switch input:checked + span::after { transform: translateX(18px); background: var(--accent-ink); }
   .pl-tools { display: flex; gap: 8px; margin: 4px 0 12px; }
   .pl-tools button { flex: 1; min-height: 44px; padding: 9px 6px; border-radius: 10px; background: var(--panel-2); color: var(--text); font-size: 13.5px; font-weight: 500; }
   .pl-tools button:disabled { opacity: .4; }
@@ -1337,7 +1343,7 @@
   // Light or dark: this page's own choice, kept on this device (LED Studio keeps its own).
   function showTheme() {
     const light = document.documentElement.dataset.theme === 'light';
-    document.querySelector('meta[name="theme-color"]').content = light ? '#f5f6f7' : '#0b0c0e';
+    document.querySelector('meta[name="theme-color"]').content = light ? '#eef2f7' : '#0a0f1c';
     $('theme-btn').setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
   }
   showTheme();
