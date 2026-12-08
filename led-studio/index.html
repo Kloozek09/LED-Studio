@@ -340,6 +340,9 @@
   .fav.pick[aria-pressed="true"] { background: var(--accent); color: #ffffff; }
   .sheet { border-radius: 28px 28px 0 0; }
   .sheet h2 { font-weight: 700; }
+  body { caret-color: var(--accent); }
+  .fxstrip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 5px; pointer-events: none; }
+  .fxstrip i { flex: 1; display: block; }
 </style>
 </head>
 <body>
@@ -553,9 +556,26 @@
   }, { rootMargin: '250px 0px' });
   function watch(el, tell) { onSight.set(el, tell); sight.observe(el); }
 
+  // The colors a design is made of, most used first, each at full brightness: its card shows them as a thin strip.
+  function paletteOf(bytes, count, frames) {
+    const bins = new Map(), stepF = Math.max(1, Math.floor(frames / 24)), stepL = Math.max(1, Math.floor(count / 300));
+    for (let f = 0; f < frames; f += stepF) {
+      for (let i = 0; i < count; i += stepL) {
+        const at = (f * count + i) * 3, r = bytes[at], g = bytes[at + 1], b = bytes[at + 2], top = Math.max(r, g, b);
+        if (top < 60) { continue; }
+        const k = 255 / top, R = r * k, G = g * k, B = b * k, key = (R >> 5) << 6 | (G >> 5) << 3 | (B >> 5);
+        const e = bins.get(key) || [0, 0, 0, 0];
+        e[0] += R; e[1] += G; e[2] += B; e[3]++;
+        bins.set(key, e);
+      }
+    }
+    return [...bins.values()].sort((a, b) => b[3] - a[3]).slice(0, 5).map((e) => 'rgb(' + Math.round(e[0] / e[3]) + ',' + Math.round(e[1] / e[3]) + ',' + Math.round(e[2] / e[3]) + ')');
+  }
+
   function makePlayer(canvas, p) {
     const bytes = Uint8Array.from(atob(p.rgb), (c) => c.charCodeAt(0));
     const player = { canvas, p, bytes, shown: -1, started: performance.now() };
+    canvas.palette = paletteOf(bytes, p.count, p.frames);
     watch(canvas, (seen) => {
       if (seen) { players.add(player); return; }
       players.delete(player);
@@ -627,7 +647,11 @@
             canvas.setAttribute('aria-hidden', 'true');
             makePlayer(canvas, p);
             pic.textContent = '';
-            pic.append(canvas);
+            const strip = document.createElement('span');
+            strip.className = 'fxstrip';
+            strip.setAttribute('aria-hidden', 'true');
+            for (const color of canvas.palette || []) { const chip = document.createElement('i'); chip.style.background = color; strip.append(chip); }
+            pic.append(canvas, strip);
             done(true);
           } catch (err) {
             if (n < TRIES) { setTimeout(() => attempt(n + 1), 400 * 2 ** (n - 1)); return; }
