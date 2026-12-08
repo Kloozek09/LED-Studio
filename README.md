@@ -10,7 +10,7 @@
 # Join on reddit! Share your effects, make requests, point out any bugs or features that could be altered to make life easier  - https://www.reddit.com/r/LEDstudio/
 
 **Compatibility**
-- Twinkly Gen2 controllers
+- Twinkly Gen2 controllers (includes 3d mapping)
 - Twinkly controller-plus (added but experimental, someone let me know!) 
 - Philips Hue, through a Hue bridge
 - Govee lights with WLAN control
