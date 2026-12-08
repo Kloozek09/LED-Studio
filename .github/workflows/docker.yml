@@ -89,6 +89,10 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          # "latest" is only given where the tags below say so: left to itself the action adds it for every tag,
+          # a pre-release's included.
+          flavor: |
+            latest=false
           tags: |
             type=raw,value=latest,enable=${{ github.event_name != 'release' || !github.event.release.prerelease }}
             type=raw,value=beta,enable=${{ github.event_name == 'release' && github.event.release.prerelease }}
