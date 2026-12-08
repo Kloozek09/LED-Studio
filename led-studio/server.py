@@ -1070,6 +1070,11 @@ def play_on(body):
 
     def run(scene):
         try:
+            # An effect is only played where it has been drawn for those lights: asking for one that is not there
+            # would stop what they are playing and show nothing.
+            if act[0] == "/api/play" and not scene["engine"].design_name(act[1]["id"]):
+                problems.append("%s: that effect is not on these lights yet" % scene["name"])
+                return
             found = scene["engine"].apply_action(*act)
             if found:
                 problems.extend('%s: %s' % (scene["name"], p) for p in found)
