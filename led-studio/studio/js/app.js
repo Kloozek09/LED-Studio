@@ -306,11 +306,13 @@ function renderGallery() {
   for (const e of mine) {
     const canvas = el('canvas', { width: 220, height: 206 });
     const meta = el('span', { className: 'card-meta', textContent: 'Drawing…' });
+    const swatch = el('span', { className: 'swatch' });
+    swatch.setAttribute('aria-hidden', 'true');
     const card = el('button', { type: 'button', className: 'card' + (state.current && state.current.id === e.id ? ' on' : '') },
-      canvas, el('span', { className: 'card-body' }, el('span', { className: 'card-name' }, el('span', { textContent: e.name })), meta));
+      canvas, swatch, el('span', { className: 'card-body' }, el('span', { className: 'card-name' }, el('span', { textContent: e.name })), meta));
     card.addEventListener('click', () => selectEffect(e));
     grid.append(card);
-    cards.push({ entry: e, card, canvas, meta, shown: -1 });
+    cards.push({ entry: e, card, canvas, meta, swatch, shown: -1 });
   }
   $('#nav-count').textContent = state.mine.length || '';
   $('#effects-sub').textContent = !state.mine.length ? 'Nothing saved yet.'
@@ -327,9 +329,29 @@ function renderGallery() {
 }
 const renderList = () => { if (ui.page === 'effects') { renderGallery(); } else { $('#nav-count').textContent = state.mine.length || ''; } };
 
+// The colors an effect is made of, most used first: what its card shows as a row of small swatches. Each is taken
+// at full brightness, so that a dim blue and a bright blue count as the one blue.
+function paletteOf(t) {
+  if (t.palette) { return t.palette; }
+  const bins = new Map(), stepF = Math.max(1, Math.floor(t.frames / 24)), stepL = Math.max(1, Math.floor(t.count / 300));
+  for (let f = 0; f < t.frames; f += stepF) {
+    for (let i = 0; i < t.count; i += stepL) {
+      const at = (f * t.count + i) * 3, r = t.bytes[at], g = t.bytes[at + 1], b = t.bytes[at + 2], top = Math.max(r, g, b);
+      if (top < 60) { continue; }
+      const k = 255 / top, R = r * k, G = g * k, B = b * k, key = (R >> 5) << 6 | (G >> 5) << 3 | (B >> 5);
+      const e = bins.get(key) || [0, 0, 0, 0];
+      e[0] += R; e[1] += G; e[2] += B; e[3]++;
+      bins.set(key, e);
+    }
+  }
+  t.palette = [...bins.values()].sort((a, b) => b[3] - a[3]).slice(0, 5).map((e) => `rgb(${Math.round(e[0] / e[3])},${Math.round(e[1] / e[3])},${Math.round(e[2] / e[3])})`);
+  return t.palette;
+}
+
 function labelCard(c) {
   const t = thumbs.get(c.entry.name);
   if (!t) { return; }
+  if (!t.error && c.swatch && !c.swatch.firstChild) { for (const color of paletteOf(t)) { const chip = el('i'); chip.style.background = color; c.swatch.append(chip); } }
   c.card.classList.toggle('bad', !!t.error);
   const tags = (cats.effects[c.entry.name] || []).join(', ');
   c.meta.textContent = t.error ? 'Has an error' : `${t.seconds.toFixed(t.seconds < 10 ? 1 : 0)} s loop${tags ? ' · ' + tags : ''}`;

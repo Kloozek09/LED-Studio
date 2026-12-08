@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#0a0f1c">
+<meta name="theme-color" content="#f5f7fc">
 <title>Remote</title>
 <script>
   // Tells the server when this page runs into an error, or shows someone a message that something went wrong, so
@@ -74,35 +74,35 @@
 </script>
 <script>
   // Light or dark, as chosen on this device (the same choice LED Studio uses), applied before anything is drawn.
-  try { document.documentElement.dataset.theme = (localStorage.getItem('led-theme-remote') || localStorage.getItem('led-theme')) === 'light' ? 'light' : 'dark'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
+  try { document.documentElement.dataset.theme = (localStorage.getItem('led-theme-remote') || localStorage.getItem('led-theme')) === 'dark' ? 'dark' : 'light'; } catch (e) { document.documentElement.dataset.theme = 'dark'; }
 </script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
   :root {
-    --bg: #0a0f1c; --panel: #131b2e; --panel-2: #1e2940; --fillc: #2a3752; --line: rgba(148, 163, 184, .14); --pit: #05070d;
-    --text: #f8fafc; --muted: #94a3b8; --faint: #94a3b8; --soft: #cbd5e1;
-    --accent: #22c55e; --accent-ink: #04210f; --mint: #4ade80; --bad: #fca5a5;
-    --track: #131b2e; --dot: #64748b; --scrim: rgba(2, 6, 23, .8); --pic: transparent;
-    --sheet: #0d1424; --glow-a: rgba(34, 197, 94, .13); --glow-b: rgba(56, 189, 248, .10);
+    --bg: #0f1526; --panel: #1a2238; --panel-2: #242e48; --fillc: #313d5c; --line: rgba(148, 163, 184, .16); --pit: #070b16;
+    --text: #f1f5f9; --muted: #a3b0c6; --faint: #a3b0c6; --soft: #cbd5e1;
+    --accent: #2563eb; --accent-ink: #ffffff; --accent-text: #93c5fd; --accent-soft: rgba(96, 165, 250, .16); --mint: #34d399; --bad: #fca5a5;
+    --track: #1a2238; --dot: #64748b; --scrim: rgba(3, 7, 18, .7); --pic: transparent;
+    --sheet: #131a2e; --shadow: 0 2px 10px rgba(0, 0, 0, .28);
     color-scheme: dark;
   }
   /* Light mode: the page turns light, but the pictures of the lights stay on a dark ground, where lights can be seen. */
   :root[data-theme="light"] {
-    --bg: #eef2f7; --panel: #ffffff; --panel-2: #e6ebf2; --fillc: #d3dbe7; --line: #dbe2ec; --pit: #0b1120;
-    --text: #0f172a; --muted: #4b5a70; --faint: #4b5a70; --soft: #334155;
-    --accent: #15803d; --accent-ink: #ffffff; --mint: #15803d; --bad: #b91c1c;
-    --track: #dfe6ef; --dot: #a3b0c2; --scrim: rgba(15, 23, 42, .45); --pic: #0b1120;
-    --sheet: #eef2f7; --glow-a: rgba(34, 197, 94, .10); --glow-b: rgba(56, 189, 248, .10);
+    --bg: #f5f7fc; --panel: #ffffff; --panel-2: #eef2f9; --fillc: #dde5f1; --line: #e6ebf5; --pit: #0b1020;
+    --text: #0f172a; --muted: #516079; --faint: #516079; --soft: #334155;
+    --accent: #2563eb; --accent-ink: #ffffff; --accent-text: #1d4ed8; --accent-soft: rgba(37, 99, 235, .10); --mint: #047857; --bad: #dc2626;
+    --track: #e4eaf4; --dot: #a3b0c6; --scrim: rgba(15, 23, 42, .4); --pic: #0b1020;
+    --sheet: #f5f7fc; --shadow: 0 2px 10px rgba(30, 41, 82, .08);
     color-scheme: light;
   }
   /* a design's card is all picture, with its name and buttons laid over it: it keeps the dark colors */
   :root[data-theme="light"] .card { --panel: #0b1120; --line: #0b1120; --text: #f8fafc; --muted: #94a3b8; --faint: #94a3b8; --soft: #cbd5e1; --mint: #4ade80; color: var(--text); }
   :root[data-theme="light"] #hero-pic, :root[data-theme="light"] .ed-pic { --faint: #94a3b8; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.4 "Plus Jakarta Sans", Geist, Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.45 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
   /* a little colored light at the top of a dark room */
-  body { min-height: 100dvh; background: radial-gradient(520px 340px at 0% -6%, var(--glow-a), transparent 65%), radial-gradient(520px 380px at 100% -4%, var(--glow-b), transparent 65%), var(--bg); background-attachment: fixed; }
+  body { min-height: 100dvh; background: var(--bg); }
   main { max-width: 640px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px 48px; }
   button { font: inherit; color: inherit; cursor: pointer; background: none; border: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   button, select, input, a, label { touch-action: manipulation; }        /* a tap is a tap straight away, never the start of a double-tap zoom */
@@ -316,6 +316,33 @@
   #note { color: var(--muted); font-size: 14px; margin: 18px 4px 0; min-height: 20px; white-space: pre-wrap; text-align: center; }
   #note.bad { color: var(--bad); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+  /* ---- the look: home. Soft and round, white cards on a calm page, one blue for the thing to press. ---- */
+  .panel { border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); }
+  .card { border-radius: 22px; box-shadow: var(--shadow); }
+  select, input[type="time"], input[type="text"] { border-radius: 14px; }
+  #power, #more, #theme-btn, .closer, #ed-close { border-radius: 50%; }
+  #power.on { background: #22c55e; color: #ffffff; }
+  .tabs { border-radius: 999px; padding: 5px; box-shadow: var(--shadow); border: 1px solid var(--line); }
+  .tabs button { border-radius: 999px; font-weight: 600; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); font-weight: 700; }
+  #cats button { background: var(--panel); border: 1px solid var(--line); color: var(--text); font-weight: 600; }
+  #cats button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; font-weight: 700; }
+  .primary { border-radius: 999px; padding: 14px; font-weight: 700; box-shadow: 0 5px 12px -4px rgba(15, 23, 42, .4); }
+  .primary.stop { box-shadow: none; }
+  .ghost, .pl-tools button { border-radius: 999px; font-weight: 600; }
+  .sched .remove { border-radius: 50%; }
+  .sched .days button { border-radius: 50%; }
+  .sched .days button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); box-shadow: none; }
+  .switch input:checked + span { background: #22c55e; }
+  .switch input:checked + span::after { background: #ffffff; }
+  .switch span::after { background: #ffffff; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+  .fav.pick[aria-pressed="true"] { background: var(--accent); color: #ffffff; }
+  .sheet { border-radius: 28px 28px 0 0; }
+  .sheet h2 { font-weight: 700; }
+  body { caret-color: var(--accent); }
+  .fxstrip { position: absolute; left: 0; right: 0; bottom: 0; display: flex; height: 5px; pointer-events: none; }
+  .fxstrip i { flex: 1; display: block; }
 </style>
 </head>
 <body>
@@ -529,9 +556,26 @@
   }, { rootMargin: '250px 0px' });
   function watch(el, tell) { onSight.set(el, tell); sight.observe(el); }
 
+  // The colors a design is made of, most used first, each at full brightness: its card shows them as a thin strip.
+  function paletteOf(bytes, count, frames) {
+    const bins = new Map(), stepF = Math.max(1, Math.floor(frames / 24)), stepL = Math.max(1, Math.floor(count / 300));
+    for (let f = 0; f < frames; f += stepF) {
+      for (let i = 0; i < count; i += stepL) {
+        const at = (f * count + i) * 3, r = bytes[at], g = bytes[at + 1], b = bytes[at + 2], top = Math.max(r, g, b);
+        if (top < 60) { continue; }
+        const k = 255 / top, R = r * k, G = g * k, B = b * k, key = (R >> 5) << 6 | (G >> 5) << 3 | (B >> 5);
+        const e = bins.get(key) || [0, 0, 0, 0];
+        e[0] += R; e[1] += G; e[2] += B; e[3]++;
+        bins.set(key, e);
+      }
+    }
+    return [...bins.values()].sort((a, b) => b[3] - a[3]).slice(0, 5).map((e) => 'rgb(' + Math.round(e[0] / e[3]) + ',' + Math.round(e[1] / e[3]) + ',' + Math.round(e[2] / e[3]) + ')');
+  }
+
   function makePlayer(canvas, p) {
     const bytes = Uint8Array.from(atob(p.rgb), (c) => c.charCodeAt(0));
     const player = { canvas, p, bytes, shown: -1, started: performance.now() };
+    canvas.palette = paletteOf(bytes, p.count, p.frames);
     watch(canvas, (seen) => {
       if (seen) { players.add(player); return; }
       players.delete(player);
@@ -603,7 +647,11 @@
             canvas.setAttribute('aria-hidden', 'true');
             makePlayer(canvas, p);
             pic.textContent = '';
-            pic.append(canvas);
+            const strip = document.createElement('span');
+            strip.className = 'fxstrip';
+            strip.setAttribute('aria-hidden', 'true');
+            for (const color of canvas.palette || []) { const chip = document.createElement('i'); chip.style.background = color; strip.append(chip); }
+            pic.append(canvas, strip);
             done(true);
           } catch (err) {
             if (n < TRIES) { setTimeout(() => attempt(n + 1), 400 * 2 ** (n - 1)); return; }
@@ -1343,7 +1391,7 @@
   // Light or dark: this page's own choice, kept on this device (LED Studio keeps its own).
   function showTheme() {
     const light = document.documentElement.dataset.theme === 'light';
-    document.querySelector('meta[name="theme-color"]').content = light ? '#eef2f7' : '#0a0f1c';
+    document.querySelector('meta[name="theme-color"]').content = light ? '#f5f7fc' : '#0f1526';
     $('theme-btn').setAttribute('aria-label', light ? 'Switch to dark mode' : 'Switch to light mode');
   }
   showTheme();
