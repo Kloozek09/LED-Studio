@@ -297,9 +297,9 @@ export function createWizard(host) {
   // ---------- the timeline ----------
 
   function barPaint(L) {
-    if (L.type === 'rainbow') { return 'linear-gradient(90deg, #ff2a2a, #ffd42a, #3ddc5a, #2ad4ff, #5a5aff, #ff2ad4)'; }
+    if (L.type === 'rainbow' || (L.type === 'prism' && Number((L.p || {}).palette || 0) !== 1)) { return 'linear-gradient(90deg, #ff2a2a, #ffd42a, #3ddc5a, #2ad4ff, #5a5aff, #ff2ad4)'; }
     if (L.type === 'effect') { return 'repeating-linear-gradient(135deg, #5a6170 0 8px, #474d59 8px 16px)'; }
-    const ty = Compose.type(L.type), keys = ty ? ty.colors.map((c) => (L.colors || {})[c.key] || c.def) : ['#888888'];
+    const ty = Compose.type(L.type), keys = ty ? colorsShown(ty, L).map((c) => (L.colors || {})[c.key] || c.def) : ['#888888'];
     return keys.length > 1 ? `linear-gradient(90deg, ${keys[0]}, ${keys[1]})` : keys[0];
   }
   function placeBar(bar, L) {
@@ -609,6 +609,9 @@ export function createWizard(host) {
     if (first) { first.focus(); }
   }
 
+  // The colors of a layer that are in use: some belong to one choice of a setting (c.when) and show only with it.
+  function colorsShown(ty, L) { return ty.colors.filter((c) => !c.when || Number((L.p || {})[c.when.key] || 0) === c.when.is); }
+
   function drawInspector() {
     const box = $('#wz-inspector'), comp = wz.comp, L = comp.layers[wz.sel];
     $('#wz-dup').disabled = !L;
@@ -636,13 +639,13 @@ export function createWizard(host) {
           drawTimeline(); changed(true);
         })));
       }
-      if (ty.colors.length) {
-        box.append(section('Colors', ...ty.colors.map((c) => colorField(c.label, L.colors[c.key] || c.def, (v) => { L.colors[c.key] = v; repaintBars(); changed(); }))));
+      if (colorsShown(ty, L).length) {
+        box.append(section('Colors', ...colorsShown(ty, L).map((c) => colorField(c.label, L.colors[c.key] || c.def, (v) => { L.colors[c.key] = v; repaintBars(); changed(); }))));
       }
       if (ty.params.length) {
         box.append(section('Settings', ...ty.params.map((p) => {
           const v = L.p[p.key] === undefined ? p.def : L.p[p.key];
-          if (p.kind === 'select') { return selectField(p.label, p.options.map((o, i) => ({ value: String(i), label: o })), String(v), (x) => { L.p[p.key] = Number(x); changed(true); }); }
+          if (p.kind === 'select') { return selectField(p.label, p.options.map((o, i) => ({ value: String(i), label: o })), String(v), (x) => { L.p[p.key] = Number(x); changed(true); if (ty.colors.some((c) => c.when && c.when.key === p.key)) { repaintBars(); drawInspector(); } }); }
           if (p.kind === 'toggle') { return toggleField(p.label, v, (x) => { L.p[p.key] = x; changed(true); }); }
           return sliderField(p.label, p.min, p.max, p.step, v, String, (x) => { L.p[p.key] = x; changed(); });
         })));

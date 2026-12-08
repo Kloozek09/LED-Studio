@@ -187,7 +187,8 @@ var Compose = (function () {
   var S = function (key, label, min, max, def, step) { return { key: key, label: label, kind: 'slider', min: min, max: max, def: def, step: step || 1 }; };
   var O = function (key, label, options, def) { return { key: key, label: label, kind: 'select', options: options, def: def || 0 }; };
   var T = function (key, label, def) { return { key: key, label: label, kind: 'toggle', def: !!def }; };
-  var C = function (key, label, def) { return { key: key, label: label, def: def }; };
+  // A color can be for one choice of a setting only (when: the setting's key and the choice): the wizard shows it then.
+  var C = function (key, label, def, when) { var k = { key: key, label: label, def: def }; if (when) { k.when = when; } return k; };
   function mix(o, a, b, m, cover) { o[0] = a[0] + (b[0] - a[0]) * m; o[1] = a[1] + (b[1] - a[1]) * m; o[2] = a[2] + (b[2] - a[2]) * m; o[3] = cover; }
   function mix3(o, a, b, c3, m, cover) { if (m < 0.5) { mix(o, a, b, m * 2, cover); } else { mix(o, b, c3, m * 2 - 1, cover); } }
   function coord(c, which, i) { return which === 1 ? c.U[i] : which === 2 ? c.R[i] : which === 3 ? c.S[i] : c.V[i]; }
@@ -780,11 +781,17 @@ var Compose = (function () {
       } },
 
     { id: 'prism', name: 'Liquid rainbow', about: 'Every color, flowing and folding into the next like oil on water.', group: 'Color',
-      colors: [], params: [S('spread', 'Rainbows round', 1, 4, 1), S('flow', 'Folding', 0, 10, 6), S('speed', 'Speed', 0, 10, 3), S('pastel', 'Pastel', 0, 10, 2)],
-      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 12), k: Math.max(1, Math.round(x.p.spread)), fl: x.p.flow * 0.1, sat: 1 - x.p.pastel * 0.07 }; },
+      colors: [C('a', 'First', '#ff2aa0', { key: 'palette', is: 1 }), C('b', 'Second', '#2a5cff', { key: 'palette', is: 1 }), C('c', 'Third', '#2affc8', { key: 'palette', is: 1 })],
+      params: [O('palette', 'Colors', ['Every color', 'My three colors'], 0), S('spread', 'Rainbows round', 1, 4, 1), S('flow', 'Folding', 0, 10, 6), S('speed', 'Speed', 0, 10, 3), S('pastel', 'Pastel', 0, 10, 2)],
+      prep: function (c, x) { return { cyc: cycles(c, x.p.speed, 12), k: Math.max(1, Math.round(x.p.spread)), fl: x.p.flow * 0.1, sat: 1 - x.p.pastel * 0.07, mine: x.p.palette === 1 }; },
       led: function (c, x, t, i, o) {
         var s = x.st, u = c.U[i], v = c.V[i], a = TAU * s.cyc * t;
-        hsv(u * s.k + v * 0.6 + s.fl * (0.16 * Math.sin(TAU * v * 1.4 + a) + 0.12 * Math.sin(TAU * u * s.k * 2 - a + 1.7)) - s.cyc * t, s.sat, 1, o);
+        var h = u * s.k + v * 0.6 + s.fl * (0.16 * Math.sin(TAU * v * 1.4 + a) + 0.12 * Math.sin(TAU * u * s.k * 2 - a + 1.7)) - s.cyc * t;
+        if (s.mine) {                                     // round the three chosen colors and back to the first
+          var m = frac(h) * 3, w = 1 - s.sat;
+          if (m < 1) { mix(o, x.c.a, x.c.b, m, 1); } else if (m < 2) { mix(o, x.c.b, x.c.c, m - 1, 1); } else { mix(o, x.c.c, x.c.a, m - 2, 1); }
+          o[0] += (1 - o[0]) * w; o[1] += (1 - o[1]) * w; o[2] += (1 - o[2]) * w;
+        } else { hsv(h, s.sat, 1, o); }
         o[3] = 1;
       } },
 
