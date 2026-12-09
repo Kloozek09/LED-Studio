@@ -241,3 +241,95 @@ def live_state(ip, seconds=1.2):
         if len(raw) == 6 and raw[0] == 0xBB and raw[3] == 0xB2:
             return bool(raw[4])
     return None
+
+
+# ---------- a color for chosen sections, the way the Govee Home app sets them ----------
+# The app colors a light section by section with packets of its own, each 20 bytes ending in the XOR of the rest.
+# It writes them over Bluetooth, or sends them through Govee's servers in a command called "ptReal"; a light's
+# home network port takes "ptReal" too. Sections go by number, and the light itself turns a number into LEDs.
+# Two forms, read from the app's code (version 7.8.01) in December 2026:
+#   a mask   33 05 15 01 R G B 0 0 0 0 0 m0 m1 m2 m3     bit i of m0 is section i, m1 holds 8 to 15, and so on to 31
+#            (older lights and RGBIC strips; the app's SubModeColor classes)
+#   a list   a count of groups, then for each color: 00 count R G B section section ..., cut into packets that
+#            begin A3 00 01 n 40 (n packets in all), then A3 01 .., A3 02 .., and end with A3 FF ..
+#            (newer lights; the app's MultipleColorStripControllerV1)
+# LED Studio plays effects with frames (above), not with these. They are for lighting one section at a time while
+# finding out how a light is wired, and have not yet been tried on a real light from here.
+
+def _app_packet(body):
+    body = bytes(body)[:19].ljust(19, bytes(1))
+    check = 0
+    for b in body:
+        check ^= b
+    return body + bytes([check])
+
+
+def app_mask(rgb, sections):
+    """The packet that gives one color to the sections listed (numbers 0 to 31), the mask way."""
+    mask = [0, 0, 0, 0]
+    for i in sections:
+        if not 0 <= i < 32:
+            raise GoveeError("the mask way reaches sections 1 to 32 only")
+        mask[i // 8] |= 1 << (i % 8)
+    return _app_packet([0x33, 0x05, 0x15, 0x01, rgb[0] & 255, rgb[1] & 255, rgb[2] & 255, 0, 0, 0, 0, 0] + mask)
+
+
+def app_list(groups):
+    """The packets that give colors to sections the list way: groups is [((r, g, b), [section numbers])]."""
+    groups = [(rgb, list(where)) for rgb, where in groups if where]
+    value = bytearray([len(groups)])
+    for rgb, where in groups:
+        if len(where) > 255 or any(not 0 <= i <= 255 for i in where):
+            raise GoveeError("the list way reaches sections 1 to 256 only")
+        value += bytes([0, len(where), rgb[0] & 255, rgb[1] & 255, rgb[2] & 255]) + bytes(where)
+    first, rest = bytes(value[:14]), bytes(value[14:])
+    chunks = [rest[i:i + 17] for i in range(0, len(rest), 17)]      # all but the last go out numbered; the last ends it
+    middles, last = chunks[:-1], (chunks[-1] if chunks else b"")
+    packets = [_app_packet(bytes([0xA3, 0x00, 0x01, len(middles) + 2, 0x40]) + first)]
+    packets += [_app_packet(bytes([0xA3, i + 1]) + chunk) for i, chunk in enumerate(middles)]
+    packets.append(_app_packet(bytes([0xA3, 0xFF]) + last))
+    return packets
+
+
+def app_data(packets):
+    """What the "ptReal" command carries: the packets, each in base64."""
+    return {"command": [base64.b64encode(p).decode("ascii") for p in packets]}
+
+
+def app_read(data):
+    """What "ptReal" data asks of a light's sections: [((r, g, b), [section numbers])], in the order given. For
+    checking the packets above and for the pretend lights of test mode; a packet that is neither form is skipped."""
+    out, value = [], None
+    for text in (data or {}).get("command") or []:
+        try:
+            p = base64.b64decode(str(text))
+        except ValueError:
+            continue
+        check = 0
+        for b in p[:19]:
+            check ^= b
+        if len(p) != 20 or p[19] != check:
+            continue
+        if p[:4] == bytes([0x33, 0x05, 0x15, 0x01]):
+            where = [i for i in range(32) if p[12 + i // 8] >> (i % 8) & 1]
+            out.append(((p[4], p[5], p[6]), where))
+        elif p[0] == 0xA3 and p[1] == 0x00 and p[4] == 0x40:
+            value = bytearray(p[5:19])
+        elif p[0] == 0xA3 and value is not None and p[1] != 0xFF:
+            value += p[2:19]
+        elif p[0] == 0xA3 and value is not None:
+            value += p[2:19]
+            at, many = 1, value[0]
+            for _ in range(many):
+                if at + 2 > len(value):
+                    break
+                kind, count = value[at], value[at + 1]
+                if kind == 0 and at + 5 + count <= len(value):
+                    out.append(((value[at + 2], value[at + 3], value[at + 4]), list(value[at + 5:at + 5 + count])))
+                    at += 5 + count
+                elif kind == 1 and at + 3 + count <= len(value):
+                    at += 3 + count                         # a brightness for some sections: not kept
+                else:
+                    break
+            value = None
+    return out

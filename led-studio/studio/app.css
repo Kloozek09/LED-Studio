@@ -681,6 +681,11 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .setup-count { font-size: 22px; font-weight: 700; margin: 14px 0 8px; }
 .setup-steps { flex-wrap: wrap; gap: 8px; }
 .setup-steps button { flex: 1 1 60px; min-height: 44px; }
+/* "Find the order on the light": the light as a flat map to click on (dark, as lights are seen), and the report */
+.setup-map { display: block; width: 100%; height: 300px; border-radius: 12px; border: 1px solid var(--line); background: #0b1020; cursor: crosshair; touch-action: manipulation; margin-bottom: 10px; }
+.setup-map-pretend { cursor: default; border-color: var(--warn); width: 56%; margin-left: auto; margin-right: auto; }
+.setup-report { display: block; width: 100%; margin: 10px 0 8px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: 12px/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+.setup-report[hidden], .setup-steps button[hidden], .setup-name[hidden] { display: none; }
 
 /* ---- Playlists and Schedule (shows.js) ---- */
 .show-h { margin: 18px 0 10px; font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }

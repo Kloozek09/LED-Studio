@@ -53,6 +53,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import govee
 import hue
+import wiring
 try:                                                # TEST MODE, temporary: to be removed when the owner says so
     import testmode
 except ImportError:
@@ -2582,74 +2583,21 @@ def govee_orders(form):
     return [{"id": i, "label": label} for i, label in choices]
 
 
-def govee_shape_places(sku, order=None):
+def govee_shape_places(sku, order=None, found=None):
     """Where each LED of a light with a shape of its own sits, in the order they are wired, as LED Studio keeps a
     map (as a Twinkly map is): [x, up, z, ...] with x and z from -1 to 1 across its widest and up from 0 to 1, and
     how tall it is to be drawn for that ("tall" in a layout), so that it keeps its real proportions. (None, None)
-    if the database has no shape for it."""
+    if the database has no shape for it. `order`: one of the usual orders by name (wiring.py); `found`: the wiring
+    found on the real light (a list of spots), which goes before any name."""
     form = catalog.layout("govee", sku)
     if not form:
         return None, None
-    ids = [c["id"] for c in govee_orders(form)]
-    order = order if order in ids else ids[0]
-    places = []
-    if form["shape"] == "dome":
-        # Strands from a hub at the top down to a rim `rim_deg` round from the top, their LEDs spread evenly along
-        # them; every other strand's LEDs half a step lower, as the knots of the net's diamonds sit.
-        strands, per = max(3, int(form["strands"])), max(1, int(form["per_strand"]))
-        rim = math.radians(min(175.0, max(30.0, float(form.get("rim_deg") or 150))))
-        for i in range(strands):
-            turn = 2 * math.pi * i / strands
-            top_down = list(range(per))
-            if order == "strands-from-top" or (order == "strands-snake-from-top" and i % 2 == 0) or (order == "strands-snake-from-rim" and i % 2 == 1):
-                run = top_down
-            else:
-                run = top_down[::-1]
-            for k in run:
-                angle = rim * (k + 0.5 + 0.5 * (i % 2)) / (per + 0.5)
-                places.append((math.sin(angle) * math.cos(turn), math.cos(angle), math.sin(angle) * math.sin(turn)))
-    elif form["shape"] == "cone":
-        # A cone tree: strands staked out round a pole from a hub at the top to a ring on the ground, their LEDs
-        # spread evenly along them, and a star plugged in above the hub (its LEDs round the star's outline, as you
-        # face the tree). Sizes in metres: the whole height with the star, the width at the ground, the star's height.
-        strands, per = max(3, int(form["strands"])), max(1, int(form["per_strand"]))
-        topper = max(0, int(form.get("topper") or 0))
-        tall, base = float(form["height_m"]), float(form["base_m"])
-        star = min(tall / 3, float(form.get("star_m") or 0)) if topper else 0.0
-        top = tall - star                                   # where the strands meet, below the star
-        tree = []
-        for i in range(strands):
-            turn = 2 * math.pi * i / strands
-            run = list(range(per))                          # 0 nearest the top
-            if order == "strands-from-bottom-star-last" or (order == "strands-snake-from-top-star-last" and i % 2 == 1):
-                run = run[::-1]
-            for k in run:
-                down = (k + 0.5) / per                      # how far down the strand, 0 at the top to 1 at the ground
-                tree.append((base / 2 * down * math.cos(turn), top * (1 - down), base / 2 * down * math.sin(turn)))
-        crown = []
-        for j in range(topper):                             # round the outline from the top point, points and dips in turn
-            reach = star / 2 * (1.0 if j % 2 == 0 else 0.45)
-            angle = math.pi / 2 - 2 * math.pi * j / topper
-            crown.append((reach * math.cos(angle), top + star / 2 + reach * math.sin(angle), 0.0))
-        places = crown + tree if order == "strands-from-top-star-first" else tree + crown
+    spots = wiring.spots(form, catalog.fact("govee", sku, "grid_cm"))
+    if wiring.sound(found, len(spots)):
+        run = found
     else:
-        # Drops hanging side by side, the first at the left (where the cord comes in, at the top left), LEDs from
-        # the top row down; the distances across and down from the database, else even.
-        cols, rows = max(1, int(form["columns"])), max(1, int(form["rows"]))
-        grid = catalog.fact("govee", sku, "grid_cm") or {}
-        try:
-            across, down = float(grid.get("across") or 1), float(grid.get("down") or 1)
-        except (TypeError, ValueError, AttributeError):
-            across, down = 1.0, 1.0
-        at = lambda c, r: (c * across, (rows - 1 - r) * down, 0.0)
-        if order.startswith("columns"):
-            for c in range(cols):
-                run = range(rows) if order == "columns" or c % 2 == 0 else range(rows - 1, -1, -1)
-                places += [at(c, r) for r in run]
-        else:
-            for r in range(rows):
-                run = range(cols) if order == "rows" or r % 2 == 0 else range(cols - 1, -1, -1)
-                places += [at(c, r) for c in run]
+        run = wiring.named(form, order) or wiring.named(form, govee_orders(form)[0]["id"])
+    places = [spots[i] for i in run]
     # Standing on its base, centred across and in depth (as LED Studio's views look at the middle), its widest
     # reaching from -1 to 1 and its height from 0 to 1; "tall" says how much higher than that to draw it.
     low = min(p[1] for p in places)
@@ -2721,6 +2669,9 @@ def setup_govee_read(body):
         pixels = 0                                      # more sections than it has LEDs: laid out as before
     form = catalog.layout("govee", sku) if pixels else None
     order = str(body.get("order") or "")
+    found = body.get("wiring") if form else None        # the wiring found on the real light ("Find the order on the light")
+    if found is not None and not wiring.sound(found, pixels):
+        raise StudioError("The order found on the light does not hold together. Find it again.")
     if pixels:
         seen = pixels
     if not home_address(ip):
@@ -2748,7 +2699,7 @@ def setup_govee_read(body):
     if known:
         coords = known["coords"]
     elif form:
-        coords, tall = govee_shape_places(sku, order)
+        coords, tall = govee_shape_places(sku, order, found)
     else:
         coords = govee_places(shape, seen)
     layout = {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": seen, "offset": 0,
@@ -2821,6 +2772,9 @@ def setup_govee_step(body):
             raise StudioError("Bad request.")
         if STREAMER.alive() and any(c.ip == ip for c in CONTROLLERS):
             raise StudioError("This light is playing an effect. Switch it off on the mobile view first.")
+        how = str(body.get("how") or "live")
+        if how in ("mask", "list"):
+            return step_as_app(ip, n, k, how)
         try:
             if STEPPING["ip"] != ip:
                 step_release()
@@ -2846,6 +2800,59 @@ def setup_govee_step(body):
             STEPPING["watch"].start()
     # mode False: the light heard, and says it is not showing what it is sent (LAN Control off is the usual reason)
     return {"k": k, "sections": n, "showing": mode is not False}
+
+
+def step_as_app(ip, n, k, how):
+    """Lights section `k` of `n` white (the rest dim blue) the way the Govee Home app colors sections: its own
+    packets (govee.app_mask, govee.app_list), carried by the "ptReal" command. The light is not put in the
+    frame-by-frame mode, so there is nothing to hand back; it stays as it is left, as after using the app.
+    (Called with the stepping lock held. Read from the app's code in December 2026 and not yet tried on a real
+    light: whether a light takes these over the home network, and how it counts its sections, is for the person
+    watching it to see.)"""
+    most = 32 if how == "mask" else 255
+    if n > most:
+        raise StudioError("This way of lighting takes at most %d sections." % most)
+    try:
+        if STEPPING["ip"]:
+            step_release()                              # it was being stepped along with live colors: handed back first
+        if govee.how_set(ip) is None:
+            raise StudioError("That light is not answering. Check it is switched on, and that LAN Control is on for it in the Govee Home app.")
+        govee.command(ip, "turn", {"value": 1})
+        time.sleep(0.3)
+        white, dim, rest = (255, 255, 255), (0, 0, 60), [i for i in range(n) if i != k]
+        if how == "mask":
+            packets = ([govee.app_mask(dim, rest)] if rest else []) + [govee.app_mask(white, [k])]
+        else:
+            packets = govee.app_list([(dim, rest), (white, [k])] if rest else [(white, [k])])
+        govee.command(ip, "ptReal", govee.app_data(packets))
+        note("The Govee light at %s was sent section %d of %d the Govee app's way (%s)" % (ip, k + 1, n, how))
+    except govee.GoveeError as e:
+        raise StudioError(str(e))
+    return {"k": k, "sections": n, "showing": True, "how": how}
+
+
+def setup_govee_order(body):
+    """Finding the order a shaped light's LEDs are wired in, with someone watching the real light: the wizard
+    lights one color of a frame at a time (setup_govee_step) and is told where on the light that was. This works
+    out, from those clicks, which usual wiring it is and which color to light next (wiring.solve). Sends nothing."""
+    sku = re.sub(r"[^A-Za-z0-9-]", "", str(body.get("sku") or ""))[:20]
+    form = catalog.layout("govee", sku)
+    if not form:
+        raise StudioError("LED Studio has no shape for this kind of light, so it has no order to find.")
+    total = catalog.pixels("govee", sku)
+    try:
+        n = int(body.get("sections"))
+        clicks = [(int(k), int(s)) for k, s in (body.get("clicks") or [])][:400]
+    except (TypeError, ValueError):
+        raise StudioError("Bad request.")
+    if not 1 <= n <= min(total, govee.MOST) or any(not (0 <= k < n and 0 <= s < total) for k, s in clicks):
+        raise StudioError("Bad request.")
+    tried = [str(t)[:60] for t in (body.get("tried") or []) if isinstance(t, str)][:40]
+    out = wiring.solve(form, n, clicks, tried)
+    out.update(leds=total, sections=n, shape=form["shape"], runs=wiring.runs(total, n))
+    if body.get("map"):
+        out["map"] = wiring.flat(form, catalog.fact("govee", sku, "grid_cm"))
+    return out
 
 
 def setup_parts(body):
@@ -3301,15 +3308,20 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, found)
                 elif sub == "api/setup/govee/pretend" and testmode is not None and testmode.ACTIVE:
                     try:                                                # TEST MODE (temporary: see testmode.py)
-                        if body.get("clear"):
+                        shown = None
+                        if body.get("view"):                            # what a pretend light is showing now
+                            shown = testmode.showing(str(body.get("view")))
+                        elif body.get("clear"):
                             testmode.clear()
                         else:
-                            testmode.add(body.get("sku"))
+                            testmode.add(body.get("sku"), bool(body.get("odd")))
                     except ValueError as e:
                         raise StudioError(str(e))
-                    self._send(200, testmode.state())
+                    self._send(200, shown if shown is not None else testmode.state())
                 elif sub == "api/setup/govee/step":
                     self._send(200, setup_govee_step(body))
+                elif sub == "api/setup/govee/order":
+                    self._send(200, setup_govee_order(body))
                 elif sub == "api/setup/govee/read":
                     self._send(200, setup_govee_read(body))
                 elif sub == "api/setup/hue/find":

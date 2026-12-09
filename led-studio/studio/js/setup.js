@@ -237,7 +237,7 @@ function goveeDevices(w, problem) {
   const g = w.govee, list = el('div', { className: 'setup-choices' }), all = [];
   let next = null;
   const pick = (device, card) => {
-    if (g.pickedIp !== device.ip) { g.pickedIp = device.ip; g.sections = 0; g.last = 0; g.name = ''; g.spacing = 0; }      // another light: nothing carries over
+    if (g.pickedIp !== device.ip) { g.pickedIp = device.ip; g.sections = 0; g.last = 0; g.name = ''; g.spacing = 0; g.order = ''; g.wiring = null; g.orderFound = null; }      // another light: nothing carries over
     g.device = device;
     for (const c of all) { c.classList.toggle('on', c === card); c.setAttribute('aria-checked', String(c === card)); }
     if (next) { next.disabled = false; }
@@ -305,12 +305,14 @@ function goveeTestPanel(w) {
     goveeFind(w);
   };
   const add = el('button', { type: 'button', textContent: 'Add pretend light' });
-  add.addEventListener('click', () => { w.govee.pretendLast = pick.value; act({ sku: pick.value }); });
+  const odd = el('input', { type: 'checkbox', id: 'govee-pretend-odd' });
+  add.addEventListener('click', () => { w.govee.pretendLast = pick.value; act({ sku: pick.value, odd: odd.checked }); });
   const clear = el('button', { type: 'button', textContent: 'Clear pretend lights' });
   clear.addEventListener('click', () => act({ clear: true }));
   return el('div', { className: 'setup-more' },
     el('p', { className: 'setup-warn', textContent: 'TEST MODE: only pretend Govee lights are found here, and nothing is sent to a real light. Add a pretend light of any model, then choose it below and carry on as with a real one.' }),
     el('div', { className: 'setup-line' }, pick, add, t.lights.length ? clear : null),
+    el('label', { className: 'setup-hint', htmlFor: 'govee-pretend-odd' }, odd, ' Wire it in no usual order (to try mapping a shaped light by hand)'),
     said);
 }
 
@@ -341,7 +343,8 @@ function goveeShape(w, problem) {
     const order = d.shaped ? el('select', { id: 'govee-order' }) : null;
     if (order) {
       for (const o of d.shaped.orders) { order.append(el('option', { value: o.id, textContent: o.label })); }
-      order.value = g.order && d.shaped.orders.some((o) => o.id === g.order) ? g.order : d.shaped.orders[0].id;
+      if (g.wiring && g.orderFound) { order.append(el('option', { value: 'found', textContent: 'Found on the light: ' + g.orderFound.label })); }
+      order.value = g.order === 'found' && g.wiring ? 'found' : g.order && d.shaped.orders.some((o) => o.id === g.order) ? g.order : d.shaped.orders[0].id;
     }
     // A string whose bulbs LED Studio knows but not how far apart they are: that is asked, as for any string.
     const gapAsked = !d.shaped && !d.spacing && !d.gapKnown;
@@ -366,16 +369,22 @@ function goveeShape(w, problem) {
       gapInput ? el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-gap', textContent: 'Distance between lights (cm)' }), gapInput) : null,
       gapInput ? el('p', { className: 'setup-hint', textContent: 'Govee does not say how far apart this light\'s bulbs are. Measure from the middle of one to the middle of the next.' }) : null,
       order ? el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-order', textContent: 'Wiring order' }), order) : null,
-      order ? el('p', { className: 'setup-hint', textContent: 'Govee does not say which way the LEDs are wired, so this is LED Studio\'s best guess. The next step lights one stretch at a time: if the first one is not where this order starts, come back and choose another.' }) : null,
+      order ? el('p', { className: 'setup-hint', textContent: g.order === 'found' && g.wiring ? 'This order was found on the light itself.'
+        : 'Govee does not say which way the LEDs are wired, so this is LED Studio\'s best guess. To be sure, press "Find the order on the light": it takes a few clicks while you look at the light.' }) : null,
       problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
     ], [
       ['Back', () => { keepKnown(); goveeDevices(w); }, 'quiet'],
+      order ? ['Find the order on the light', () => {
+        keepKnown();
+        if (!(g.sections >= 1 && g.sections <= Math.min(100, d.pixels))) { goveeShape(w, 'The number of colors at a time must be between 1 and ' + Math.min(100, d.pixels) + '.'); return; }
+        goveeOrder(w);
+      }] : null,
       ['Continue', () => {
         keepKnown();
         if (gapAsked && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
         g.last = 0; goveeLast(w);
       }, 'primary']
-    ]);
+    ].filter(Boolean));
     return;
   }
   // How far apart its lights are: LED Studio knows it for some kinds; for the rest it has to be told, so that the
@@ -460,7 +469,7 @@ async function goveeLast(w, problem) {
     b.addEventListener('click', () => { g.sections = count; g.last = 0; goveeLast(w); });
     others.append(b);
   }
-  const order = d.shaped && d.shaped.orders.find((o) => o.id === g.order);
+  const order = d.shaped && (g.order === 'found' && g.orderFound ? g.orderFound : d.shaped.orders.find((o) => o.id === g.order));
   show(w, 2, d.pixels ? 'Check the light' : 'Find the last light', [
     el('p', { textContent: 'One section of the light is white now, and the rest dim blue. Go and look at it; this page works on a phone too.' }),
     big, moves,
@@ -482,6 +491,293 @@ async function goveeLast(w, problem) {
   go(k);
 }
 
+// ---------- Govee lights with a shape of their own: finding the order their LEDs are wired in ----------
+// Makers do not say it, and it cannot be read from the light (the maker's own app never needs it: the light itself
+// turns a section number into LEDs). So one color of a frame is lit white at a time, and someone who can see the
+// real light clicks, on a flat map of it, an LED that is white. A few clicks tell which of the usual orders it is
+// (the server works that out: wiring.py); a light wired in none of them can be mapped by hand, color by color.
+// What is found is checked by running the white along the light beside the map.
+
+const MAP_INK = { back: '#0b1020', led: '#3b4d75', lit: '#ffffff', glow: 'rgba(255, 255, 255, .32)', mark: '#60a5fa', done: '#34d399', text: '#0b1020' };
+
+// Draws a light's flat map on a canvas. map.spots: [[across, down]] from 0 to 1. lit: spots drawn white; marks: spot ->
+// label (the ones clicked); done: spots drawn as dealt with. Returns the way to tell which spot a point is nearest.
+function drawMap(canvas, map, { lit = new Set(), marks = new Map(), done = new Set() } = {}) {
+  const ratio = window.devicePixelRatio || 1;
+  const wide = canvas.clientWidth || 300, high = Math.round(Math.min(520, Math.max(150, wide / map.wide)));
+  if (canvas.width !== Math.round(wide * ratio) || canvas.height !== Math.round(high * ratio)) {
+    canvas.width = Math.round(wide * ratio);
+    canvas.height = Math.round(high * ratio);
+    canvas.style.height = high + 'px';
+  }
+  const c = canvas.getContext('2d'), pad = 14, n = map.spots.length;
+  c.setTransform(ratio, 0, 0, ratio, 0, 0);
+  c.fillStyle = MAP_INK.back;
+  c.fillRect(0, 0, wide, high);
+  const at = (s) => [pad + map.spots[s][0] * (wide - 2 * pad), pad + map.spots[s][1] * (high - 2 * pad)];
+  const size = Math.max(1.5, Math.min(7, 0.4 * Math.sqrt((wide - 2 * pad) * (high - 2 * pad) / n)));
+  const dot = (s, r, ink) => { const [x, y] = at(s); c.fillStyle = ink; c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fill(); };
+  for (let s = 0; s < n; s++) { if (!lit.has(s)) { dot(s, size, done.has(s) ? MAP_INK.done : MAP_INK.led); } }
+  for (const s of lit) { dot(s, size * 2.1, MAP_INK.glow); dot(s, Math.max(2, size * 1.15), MAP_INK.lit); }
+  c.font = '600 11px system-ui, sans-serif';
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  for (const [s, label] of marks) {
+    const [x, y] = at(s);
+    dot(s, Math.max(9, size * 1.6), MAP_INK.mark);
+    c.fillStyle = MAP_INK.text;
+    c.fillText(String(label), x, y + 0.5);
+  }
+  return (px, py) => {
+    let best = -1, near = Infinity;
+    for (let s = 0; s < n; s++) {
+      const [x, y] = at(s), far = (x - px) ** 2 + (y - py) ** 2;
+      if (far < near) { near = far; best = s; }
+    }
+    return near <= Math.max(14, size * 3) ** 2 ? best : -1;
+  };
+}
+
+async function goveeOrder(w) {
+  const g = w.govee, d = g.device;
+  if (!d || !d.shaped) { goveeShape(w); return; }
+  w.at = 'govee-order';
+  const unit = d.unit || 'LEDs', one = unit.replace(/s$/, '');
+  // how: 'live' (a frame of colors, as effects are played), or the Govee app's own command: 'list' or 'mask'.
+  // parts: how many colors (or app sections) the light is divided into for that. clicks: [[color, spot]].
+  const st = { how: 'live', parts: g.sections, clicks: [], tried: [], k: null, map: null, runs: [], leds: d.pixels, found: null, none: false,
+    hand: null, lit: new Set(), chase: 0, checked: false, busy: false, pick: () => -1 };
+  w.orderState = st;
+  const alive = () => w.alive && w.at === 'govee-order' && w.orderState === st;
+  const canvas = el('canvas', { className: 'setup-map' });
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Map of the light. Click where the light is white.');
+  // TEST MODE (temporary: see testmode.py): the pretend light's own picture, in place of someone looking at a real one
+  const pretend = g.test ? el('canvas', { className: 'setup-map setup-map-pretend' }) : null;
+  const big = el('p', { className: 'setup-count' }), said = el('p', { className: 'setup-hint' }), view = el('p', { className: 'setup-hint' });
+  const report = el('textarea', { className: 'setup-report', readOnly: true, rows: 6, hidden: true });
+  report.setAttribute('aria-label', 'Wiring report');
+  const tell = (text, bad) => { said.className = bad ? 'setup-bad' : 'setup-hint'; said.textContent = text; };
+
+  const paint = () => {
+    if (!st.map) { return; }
+    const marks = new Map(), done = new Set();
+    if (st.hand) { st.hand.runs.forEach((run) => run.forEach((s) => done.add(s))); } else { st.clicks.forEach(([, s], i) => marks.set(s, i + 1)); }
+    st.pick = drawMap(canvas, st.map, { lit: st.lit, marks, done });
+  };
+  const peek = async () => {
+    if (!pretend || !st.map) { return; }
+    try {
+      const p = await ask('govee/pretend', { view: d.ip });
+      if (alive()) { drawMap(pretend, st.map, { lit: new Set(p.lit) }); }
+    } catch (err) { /* the picture stays as it was */ }
+  };
+  // Lights color k white on the real light (the rest dim blue). False if that did not work.
+  const light = async (k) => {
+    st.k = k;
+    try {
+      const r = await ask('govee/step', { ip: d.ip, sku: d.sku, sections: st.parts, k, how: st.how });
+      if (!alive()) { return false; }
+      if (!r.showing) { tell('The light answers but says it is not showing what it is sent. Check that LAN Control is still on for it in the Govee Home app.', true); }
+    } catch (err) {
+      if (alive()) { tell(err.message, true); }
+      return false;
+    }
+    peek();
+    return true;
+  };
+  const writeReport = () => {
+    const f = st.found;
+    report.value = ['LED Studio wiring report',
+      `Model: ${d.sku}${d.product ? ' (' + d.product + ')' : ''}, ${st.leds} ${unit}`,
+      `Lit by: ${st.how === 'live' ? st.parts + ' colors at a time, live colors' : st.parts + ' sections, the Govee app\'s command (' + st.how + ')'}`,
+      `Order: ${f.id}${f.start ? ', begun on strand ' + (f.start + 1) + ' of the map' : ''}`,
+      `       ${f.label}`,
+      f.id === 'by-hand' ? `Wiring: ${f.wiring.join(',')}` : `Clicks (color>spot): ${st.clicks.map(([k, s]) => (k + 1) + '>' + s).join(' ')}`,
+      `Check run along the light: ${st.checked ? 'yes, to the end' : 'not yet'}`].join('\n');
+    report.hidden = false;
+  };
+  const finish = () => {
+    st.k = null;
+    big.textContent = 'Found the order';
+    tell(`${st.found.label}.${st.found.others ? ' ' + st.found.others + ' more would fit these clicks too.' : ''} Check it on the light before using it.`);
+    writeReport();
+  };
+  const asking = (k) => {
+    const [a, b] = st.runs[k], many = b - a;
+    big.textContent = `White now: ${st.how === 'live' ? 'color' : 'section'} ${k + 1} of ${st.parts}`;
+    tell(st.clicks.length ? 'Click where the white is now. The numbered dots are where you clicked before.'
+      : `Look at the real light: ${many === 1 ? 'one ' + one + ' is' : 'about ' + many + ' ' + unit + ' next to each other are'} white, the rest dim blue. Click ${many === 1 ? 'it' : 'any one of them'} on the map.`);
+  };
+  // Asks the server what the clicks so far say, and lights the next color it wants looked at.
+  const solve = async (withMap) => {
+    let r;
+    try {
+      r = await ask('govee/order', { sku: d.sku, sections: st.parts, clicks: st.clicks, tried: st.tried, map: !!withMap });
+    } catch (err) {
+      if (alive()) { tell(err.message, true); }
+      return;
+    }
+    if (!alive()) { return; }
+    if (r.map) { st.map = r.map; view.textContent = r.map.view; }
+    st.runs = r.runs; st.leds = r.leds; st.found = r.found; st.none = r.none; st.lit = new Set();
+    if (r.found) {
+      finish();
+    } else if (r.none) {
+      st.k = null;
+      big.textContent = 'None of the usual orders fits';
+      tell(st.tried.length ? 'No other usual order fits your clicks. If a click was off, undo it or start again. If they are right, this light is wired in a way of its own: map it by hand.'
+        : 'If a click was off, undo it. If your clicks are right, this light is wired in a way of its own: map it by hand.', true);
+    } else {
+      asking(r.next);
+      paint();
+      buttons();
+      await light(r.next);
+      return;
+    }
+    paint();
+    buttons();
+  };
+  // Runs the white along the light in the order found, the map showing where it should be.
+  const chase = async () => {
+    if (st.chase) { st.chase = 0; return; }
+    const mine = st.chase = Date.now(), f = st.found;
+    buttons();
+    let k = 0;
+    for (; k < st.parts && st.chase === mine && alive(); k++) {
+      const [a, b] = st.runs[k];
+      st.lit = new Set(f.wiring.slice(a, b));
+      big.textContent = `Checking: ${st.how === 'live' ? 'color' : 'section'} ${k + 1} of ${st.parts}`;
+      tell('The white on the real light should be where the map shows it, step after step.');
+      paint();
+      if (!(await light(k))) { break; }
+      await new Promise((ok) => setTimeout(ok, 450));
+    }
+    if (!alive() || st.found !== f) { return; }
+    if (st.chase === mine) { st.chase = 0; }
+    if (k >= st.parts) { st.checked = true; }
+    big.textContent = 'Found the order';
+    tell('Did the white go where the map showed it, all the way along? Then use this order. If it did not, press "It did not match".');
+    writeReport();
+    buttons();
+  };
+  const handAsk = () => {
+    const h = st.hand, [a, b] = st.runs[h.k];
+    big.textContent = `By hand: ${st.how === 'live' ? 'color' : 'section'} ${h.k + 1} of ${st.parts}`;
+    tell(`Click every ${one} that is white now (${h.runs[h.k].length} of ${b - a} clicked). Green dots are done. ${st.leds} clicks in all.`);
+  };
+  const byHand = async () => {
+    st.chase = 0; st.found = null; st.none = false; st.clicks = []; st.checked = false; report.hidden = true; st.lit = new Set();
+    st.hand = { k: 0, runs: st.runs.map(() => []) };
+    handAsk(); paint(); buttons();
+    await light(0);
+  };
+  const handClick = async (s) => {
+    const h = st.hand;
+    if (h.runs.some((run) => run.includes(s))) { return; }
+    h.runs[h.k].push(s);
+    const [a, b] = st.runs[h.k];
+    if (h.runs[h.k].length < b - a) { handAsk(); paint(); buttons(); return; }
+    if (h.k + 1 >= st.parts) {
+      st.found = { id: 'by-hand', label: 'Mapped by hand, color by color', start: 0, wiring: h.runs.flat(), others: 0 };
+      st.hand = null;
+      finish(); paint(); buttons();
+      return;
+    }
+    h.k += 1;
+    handAsk(); paint(); buttons();
+    await light(h.k);
+  };
+  const undo = async () => {
+    st.chase = 0;
+    if (st.hand) {
+      const h = st.hand;
+      if (!h.runs[h.k].length && h.k > 0) { h.k -= 1; h.runs[h.k].pop(); handAsk(); paint(); buttons(); await light(h.k); return; }
+      h.runs[h.k].pop(); handAsk(); paint(); buttons();
+      return;
+    }
+    if (!st.clicks.length) { return; }
+    st.clicks.pop(); st.found = null; st.checked = false; report.hidden = true;
+    await solve();
+  };
+  const restart = async () => {
+    st.chase = 0; st.clicks = []; st.tried = []; st.found = null; st.none = false; st.hand = null; st.checked = false; st.lit = new Set(); report.hidden = true;
+    await solve(true);
+  };
+  const leave = () => { st.chase = 0; w.orderState = null; return ask('govee/step', { ip: d.ip, done: true }).catch(() => {}); };
+
+  canvas.addEventListener('click', (e) => {
+    if (st.chase || st.busy) { return; }
+    const box = canvas.getBoundingClientRect(), s = st.pick(e.clientX - box.left - canvas.clientLeft, e.clientY - box.top - canvas.clientTop);
+    if (s < 0) { return; }
+    if (st.hand) { handClick(s); return; }
+    if (st.k === null || st.found) { return; }
+    st.busy = true;
+    st.clicks.push([st.k, s]);
+    paint();
+    solve().finally(() => { st.busy = false; });
+  });
+  const onResize = () => { if (alive()) { paint(); peek(); } else { window.removeEventListener('resize', onResize); } };
+  window.addEventListener('resize', onResize);
+
+  const tool = (label, handler) => { const b = el('button', { type: 'button', textContent: label }); b.addEventListener('click', handler); return b; };
+  const undoB = tool('Undo', undo), checkB = tool('Check it on the light', chase), handB = tool('Map it by hand', byHand);
+  const wrongB = tool('It did not match', () => { st.chase = 0; st.tried.push(st.found.id); st.found = null; st.checked = false; report.hidden = true; solve(); });
+  const copyB = tool('Copy the report', async () => { try { await navigator.clipboard.writeText(report.value); copyB.textContent = 'Copied'; } catch (err) { report.select(); } });
+  let useB = null;
+  function buttons() {
+    undoB.disabled = st.hand ? !(st.hand.k > 0 || st.hand.runs[0].length) : !st.clicks.length || (st.found && st.found.id === 'by-hand');
+    checkB.disabled = !st.found;
+    checkB.textContent = st.chase ? 'Stop' : 'Check it on the light';
+    wrongB.hidden = !st.found || st.found.id === 'by-hand';
+    handB.hidden = !!st.hand || !st.runs.length;
+    copyB.hidden = report.hidden;
+    if (useB) { useB.disabled = !st.found || !!st.chase; }
+  }
+
+  // Another way to light one part: the Govee app's own command, for a light that shows nothing in live colors.
+  const how = el('select', { id: 'govee-how' });
+  for (const [value, text] of [['live', 'Live colors, as effects are played'], ['list', 'The Govee app\'s own command, as newer lights take it'], ['mask', 'The Govee app\'s own command, as older lights take it']]) {
+    how.append(el('option', { value, textContent: text }));
+  }
+  const parts = el('input', { type: 'number', min: 1, max: 100, step: 1, value: 15, id: 'govee-parts', inputMode: 'numeric' });
+  const partsRow = el('div', { className: 'setup-name', hidden: true }, el('label', { htmlFor: 'govee-parts', textContent: 'Sections in the Govee app' }), parts);
+  const change = () => {
+    st.how = how.value;
+    partsRow.hidden = st.how === 'live';
+    const most = st.how === 'mask' ? 32 : 100;
+    st.parts = st.how === 'live' ? g.sections : Math.min(most, d.pixels, Math.max(1, Math.round(Number(parts.value)) || 15));
+    leave().then(() => { w.orderState = st; restart(); });
+  };
+  how.addEventListener('change', change);
+  parts.addEventListener('change', change);
+
+  const row = show(w, 2, 'Find the order on the light', [
+    el('p', { textContent: 'Govee does not say which way this light\'s LEDs are wired, and the light cannot tell. So LED Studio lights one part of it white at a time: look at the real light (this page works on a phone too) and click on the map where the white is. A few clicks are usually enough.' }),
+    pretend ? el('p', { className: 'setup-warn', textContent: 'TEST MODE: this is what the pretend light is showing now. With a real light you would look at the light instead. Find the white part here, then click the same place on the map below.' }) : null,
+    pretend,
+    view, canvas, big, said,
+    el('div', { className: 'setup-line setup-steps' }, undoB, checkB, wrongB, handB),
+    report,
+    el('div', { className: 'setup-line setup-steps' }, copyB),
+    el('details', { className: 'setup-more' }, el('summary', { textContent: 'The light shows nothing? Another way to light it' }),
+      el('p', { className: 'setup-hint', textContent: 'LED Studio plays effects with live colors, so that is how the light is lit here. A light that shows nothing that way can be lit with the command the Govee Home app itself uses to color one section. LED Studio read that command from the app and has not yet tried it on a real light: how a light counts its sections is for you to see.' }),
+      el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-how', textContent: 'Lit by' }), how),
+      partsRow)
+  ], [
+    ['Back', async () => { await leave(); goveeShape(w); }, 'quiet'],
+    ['Start again', restart],
+    ['Use this order', async () => {
+      g.wiring = st.found.wiring; g.orderFound = { id: st.found.id, label: st.found.label }; g.order = 'found';
+      await leave();
+      goveeShape(w);
+    }, 'primary', true]
+  ]);
+  useB = row.lastElementChild;
+  buttons();
+  await solve(true);
+}
+
 async function goveeRead(w) {
   const g = w.govee, d = g.device;
   if (!(g.sections >= 1 && (g.sections <= 100 || g.sections === d.sections))) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
@@ -489,7 +785,7 @@ async function goveeRead(w) {
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
   try {
-    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0, order: g.order || '' });
+    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0, order: g.order === 'found' ? '' : g.order || '', wiring: g.order === 'found' && g.wiring ? g.wiring : undefined });
   } catch (err) {
     if (!w.alive || w.at !== 'govee-read') { return; }
     goveeShape(w, err.message);
