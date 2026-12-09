@@ -1,0 +1,87 @@
+# Camera mapping: the test bench
+
+`studio/js/mapper.js` works out where the parts of a light are from film of it: the light flashes a short code, a
+camera films it from one place (a flat map) or from several places round it (a 3D map). These tools try it on
+pretend lights filmed by a pretend camera, where the truth is known. None of them talks to a real light or camera,
+and none is part of LED Studio as it runs. They need Node (any recent version) and nothing else.
+
+| Tool | What it does |
+| --- | --- |
+| `node tools/mapper/bench.mjs all` | Every case; exits 1 if any falls short of its mark. `geometry`, `flat` or `round` runs one group; `seeds=5` tries each case five times; `only=tree` picks cases by name. |
+| `node tools/mapper/stress.mjs` | One difficulty at a time (shake, grain, distance, glare, reflections, slow cameras, a late light), turned up until the reader fails. |
+| `node tools/mapper/look.mjs curtain 100 rough 2` | One film, closely: how each frame was steadied against what the camera really did, and which parts came out wrong. |
+| `node tools/mapper/walk.mjs dome 80 phone 4 90 1` | One walk round a light, closely: each film, the cameras the answer found, the error. |
+
+`sim.mjs` holds the pretend lights (a strip round a window, lights along the eaves, a curtain, bulbs over a patio, a
+net over a shrub, a string up a tree, a cone tree of wire, a string round a bush) and the pretend camera, which adds
+what a real phone does: blur and glare round each LED, grain, a wandering hand, exposure that breathes, frames caught
+half way through a change, a light that answers late, a reflection in wet ground, a street lamp, a television and a
+passing car, and the far side of a solid thing hidden by it. Three cameras are built in: `EASY` (a tripod in the
+dark), `PHONE` (an ordinary hand-held phone) and `ROUGH` (a shaky hand, a slow camera, everything in shot).
+
+## How the mapping works
+
+1. **The code.** Every part of the light has a number. In each step, the parts whose number has a given bit set are
+   lit; in the next step, exactly the others. A pixel that is brighter in a step than in its opposite has that bit
+   set, and the bits spell the number. Half the light is lit in every step, which keeps a phone's exposure steady,
+   and 100 parts need only 14 steps (about 10 seconds). Before the code comes on, off, on, off, by which the film is
+   lined up with the steps whenever the camera was started.
+2. **Reading a film** (`readFilm`). Find the pixels that flash; line the film up with the steps; steady the frames
+   against the hand (whatever is lit in a step is lit in the all-on picture, so a frame is slid to where none of its
+   light falls where that picture is dark); keep only the pixels that follow the on, off, on, off (a television does
+   not); read each pixel's number; gather each number's bright pixels into the part's place in the picture.
+3. **One place: a flat map** (`flatMap`). The picture is the map.
+4. **Several places: a 3D map** (`solve3d`). The same part seen from different places gives lines of sight that
+   meet where the part is. Where the camera stood each time is not known, so every sensible guess at how the person
+   walked round is tried, each is refined until cameras and parts agree with what was seen, and the best is kept. A
+   part seen from one place only is put along its line of sight at the depth of the parts beside it in the picture.
+
+## What the bench measured (December 2026, pretend lights only)
+
+Reading one film, in pixels of a picture 480 wide (three films a case):
+
+| Camera | Parts found, of those in view | Usual miss | Parts badly out |
+| --- | --- | --- | --- |
+| Tripod in the dark | 100% | 0.2 px | none |
+| Ordinary hand-held phone | 95 to 100% | 0.2 to 0.6 px (1.1 px for a part as long as a curtain's drop) | 0 to 4 in 100 |
+| Rough (shaky, slow, a television, a car and a reflection in shot) | 85 to 100% | 0.2 to 0.9 px | up to 10 in 100 |
+
+A 3D map from walking round, as a share of the light's size:
+
+| Light | Places filmed from | Usual error | Parts within 5% |
+| --- | --- | --- | --- |
+| String up a tree (100 parts) | 4, a quarter turn apart | 0.6% | 97% |
+| String up a tree | 6 | 0.3% (0.5% with the rough camera) | 99 to 100% |
+| String round a bush (40 parts) | 5 | 0.7% (0.9% rough) | 98 to 100% |
+| Net over a shrub (80 parts, far side hidden) | 4 | 1.5% (1.7% rough) | 75% |
+| Net over a shrub | 6 | 0.6% | 83% |
+| Bulbs over a patio (15 parts), from one side | 3 | 2.0% | 100% |
+| Cone tree of wire (see-through) | 4 | 2.4% | 73% |
+
+Where the reader stops coping (`stress.mjs`; the first figure is fine, the second fails):
+
+| Difficulty | Copes with | Fails at |
+| --- | --- | --- |
+| Hand shake | 2.5 px of wander (in a 480 px picture) | 4 to 6 px |
+| Film grain | 20 of 255 | 30 on a dense light |
+| The light small in the picture | a strip at a third of the picture's width | a strip at a fifth; a dense string at half |
+| Out of focus | LEDs 4 px across on a strip | 6 px; a dense light at 2.5 px |
+| Glare round LEDs, white-out | twice ordinary on a dense light, far more on a strip | a dense light at five times |
+| Dim light | a fifth of ordinary brightness on a strip | a tenth; a dense light at a fifth |
+| Camera speed | 10 to 60 frames a second | (none found) |
+| Light answering late, unevenly | 0.3 s | 0.4 s (nearly a whole step) |
+| Light fading between steps | 0.3 s | (none found) |
+| Reflection in the ground, television, passing car | all tried | (none found) |
+
+Known limits: a cone of wire is seen straight through, so LEDs on its far side sit behind LEDs on its near side and
+about a fifth of its parts cannot be told apart in any one film; a solid thing filmed from three places has most of
+its parts seen from one place only, and their depth is then a guess; nothing here has been filmed with a real
+camera yet.
+
+## What to tell a person filming
+
+- Stand so the whole light is in the picture, and keep the phone as still as you can for the ten seconds.
+- For a 3D map film from at least four places round the light (six for a solid thing such as a shrub), moving the
+  same way each time. Telling the solver which way you moved (`way`) rules out a mirror image, which can otherwise
+  come out when the light is small in the picture.
+- Two places are not enough to tell how far round you moved; say so (`turn`), or film from a third.

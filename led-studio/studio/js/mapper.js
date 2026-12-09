@@ -1,0 +1,698 @@
+// Camera mapping: finding where the parts of a light are from video of it.
+//
+// A light that LED Studio plays effects on takes a list of colors, and spreads each over a part of itself (one LED,
+// or a run of them). Where those parts are in the room is not something the light can say. So the light is made to
+// flash a short code, a camera films it, and from the film this works out which part of the picture is which part
+// of the light. Filmed from one place, that is a flat map (enough for a strip or a curtain on a wall). Filmed from
+// several places round the light, the places of its parts in the room follow, in 3D (a tree, a bush, a dome).
+//
+// Three pieces, none of which touches a light, a camera or the page (so all of it runs under Node too, where
+// tools/mapper/ films pretend lights with a pretend camera and checks the answers against the truth):
+//
+//   flashPlan(parts)                 the code: which parts are lit in each step, and for how long
+//   readFilm(frames, w, h, plan)     one viewpoint's film -> where each part is in the picture
+//   flatMap(view) / solve3d(views)   -> LED Studio's map: [x, up, z, ...] and how tall to draw it
+//
+// THE CODE. Every part has a number; in step b the parts whose number has bit b set are lit, and in the step after
+// it exactly the others. (Numbers are Gray-coded, so that neighbors along the wire differ in one bit.) A pixel
+// that is brighter in a step than in its opposite has that bit set: the bits spell the part's number. Lighting
+// half the light every time keeps a phone's automatic exposure steady, needs only 2 x log2(parts) steps, and
+// tells apart parts whose glow runs together, which lighting them one at a time and looking for blobs cannot.
+// Before the code comes a pattern nothing else in a room makes (all on, off, on, off), by which the film is lined
+// up with the steps whatever moment the camera started.
+
+// ---------- 1. the flash code ----------
+
+const gray = (k) => k ^ (k >> 1);
+function ungray(g) { let k = 0; for (; g; g >>= 1) { k ^= g; } return k; }
+
+// options.step: seconds each step of the code is shown (0.45).
+export function flashPlan(parts, options = {}) {
+  const seconds = options.step || 0.45;
+  const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, parts))));
+  const steps = [];
+  const add = (kind, time, bit, inverse) => {
+    const lit = new Uint8Array(parts);
+    let n = 0;
+    for (let k = 0; k < parts; k++) {
+      lit[k] = kind === 'on' ? 1 : kind === 'off' ? 0 : (((gray(k) >> bit) & 1) ^ (inverse ? 1 : 0));
+      n += lit[k];
+    }
+    steps.push({ kind, bit: bit === undefined ? -1 : bit, inverse: !!inverse, lit, seconds: time, share: n / parts, at: 0 });
+  };
+  add('on', 1.0); add('off', 0.6); add('on', 0.4); add('off', 0.6);
+  for (let b = 0; b < bits; b++) { add('bit', seconds, b, false); add('bit', seconds, b, true); }
+  add('on', 0.4); add('off', 0.5);
+  let at = 0;
+  for (const s of steps) { s.at = at; at += s.seconds; }
+  return { parts, bits, steps, seconds: at };
+}
+
+// ---------- 2. reading one viewpoint's film ----------
+
+function percentile(values, p) {
+  if (!values.length) { return 0; }
+  const sorted = Float64Array.from(values).sort();
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))];
+}
+
+// frames: [{ t: seconds, lum: Uint8Array or Float32Array of width * height brightness values }], in order of time,
+// all filmed from one place. Returns { ok, problem, parts: [null or { id, x, y, weight, pixels, ax, ay }], seen,
+// width, height, start, shake } with x, y in pixels of the frames.
+export function readFilm(frames, width, height, plan, options = {}) {
+  const N = width * height, F = frames.length, P = plan.parts;
+  const fail = (problem, sync) => ({ ok: false, problem, parts: new Array(P).fill(null), seen: 0, width, height, sync });
+  if (F < 8) { return fail('The film is too short.'); }
+  // -- which pixels swing, and how far: a pixel of the light swings far more than the film's grain does --
+  const spread = new Float32Array(N);
+  {
+    const sum = new Float32Array(N);
+    for (const f of frames) { const a = f.lum; for (let p = 0; p < N; p++) { const v = a[p]; sum[p] += v; spread[p] += v * v; } }
+    for (let p = 0; p < N; p++) { const m = sum[p] / F; spread[p] = Math.sqrt(Math.max(0, spread[p] / F - m * m)); }
+  }
+  const sample = [];
+  for (let p = 0; p < N; p += 5) { sample.push(spread[p]); }
+  const grain = percentile(sample, 0.2), floor = Math.max(3 * grain, 0.1 * percentile(sample, 0.999), options.floor || 1.5);
+  let live = [];
+  for (let p = 0; p < N; p++) { if (spread[p] > floor) { live.push(p); } }
+  if (live.length < 3) { return fail('Nothing in the film flashes: the light is not in view, or it did not flash.'); }
+  // -- line the film up with the steps: how bright the flashing pixels are together, against how much is lit --
+  const shareAt = (s) => {
+    if (s < 0 || s >= plan.seconds) { return 0; }
+    let i = 0;
+    while (i + 1 < plan.steps.length && plan.steps[i + 1].at <= s) { i++; }
+    return plan.steps[i].share;
+  };
+  const first = frames[0].t, last = frames[F - 1].t;
+  const lineUp = (pixels, own) => {
+    // (before the light's own pixels are known, those that swing most; after, a spread of all of them, so that a
+    // hand wandering moves the light among them and not off them)
+    const some = pixels.length <= 6000 ? pixels : own ? pixels.filter((_, n) => n % Math.ceil(pixels.length / 6000) === 0) : pixels.slice().sort((a, b) => spread[b] - spread[a]).slice(0, 6000);
+    // How much of the light is lit in each frame: the share of its pixels that are bright, by that frame's own
+    // measure of bright. (Not how bright the picture is: a phone turns its exposure down when the light comes on and
+    // up when it goes off, most of all when the light fills the picture, and brightness then follows the steps poorly.)
+    const glow = new Float64Array(F), peak = new Float64Array(F), values = new Float64Array(some.length);
+    for (let j = 0; j < F; j++) {
+      const a = frames[j].lum;
+      for (let n = 0; n < some.length; n++) { values[n] = a[some[n]]; }
+      peak[j] = percentile(values, 0.97);
+    }
+    const fullest = percentile(peak, 0.9), darkest = percentile(peak, 0.03);
+    for (let j = 0; j < F; j++) {
+      const a = frames[j].lum;
+      if (!own) {                                                  // before the light's own pixels are known (a television may
+        let sum = 0;                                               // be among these): plain brightness, which evens such things out
+        for (const q of some) { sum += a[q]; }
+        glow[j] = sum / some.length;
+        continue;
+      }
+      if (peak[j] < darkest + 0.3 * (fullest - darkest)) { continue; }     // nothing lit in this frame
+      const bar = darkest + 0.5 * (peak[j] - darkest);
+      let lit = 0;
+      for (const q of some) { if (a[q] > bar) { lit++; } }
+      glow[j] = lit / some.length;
+    }
+    const dark = percentile(glow, 0.04), bright = percentile(glow, 0.96);
+    if (bright - dark < 1e-6) { return null; }
+    const fit = (start) => {
+      let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0;
+      for (let j = 0; j < F; j++) {
+        const a = (glow[j] - dark) / (bright - dark), b = shareAt(frames[j].t - start);
+        sa += a; sb += b; saa += a * a; sbb += b * b; sab += a * b;
+      }
+      const va = saa - sa * sa / F, vb = sbb - sb * sb / F;
+      return va > 0 && vb > 0 ? (sab - sa * sb / F) / Math.sqrt(va * vb) : -1;
+    };
+    let start = first, best = -2;
+    for (let s = first - 0.5; s <= last - plan.seconds + 0.8; s += 0.02) { const q = fit(s); if (q > best) { best = q; start = s; } }
+    for (let s = start - 0.02; s <= start + 0.02; s += 0.004) { const q = fit(s); if (q > best) { best = q; start = s; } }
+    // The frames that show each step settled. A light answers a little late, now and then a good deal late, so only
+    // the later part of a step is taken (by the clock: a wandering hand makes the picture jump as much as a change
+    // of step does, so the jumps cannot be trusted to tell where a step begins).
+    const late = options.late || 0.2, early = 0.06;
+    const settled = plan.steps.map((s) => {
+      const from = start + s.at + Math.min(late, 0.5 * s.seconds), to = start + s.at + s.seconds - early;
+      let list = [];
+      for (let j = 0; j < F; j++) { if (frames[j].t >= from && frames[j].t <= to) { list.push(j); } }
+      if (!list.length) {                                          // none in that stretch (a slow camera): the nearest to its middle
+        let at = -1, near = 0.5 * s.seconds;
+        for (let j = 0; j < F; j++) { const d = Math.abs(frames[j].t - (from + to) / 2); if (d < near) { near = d; at = j; } }
+        if (at >= 0) { list.push(at); }
+      }
+      if (list.length >= 4) {
+        // a frame that is not like the others of its step (it still shows the step before) is left out: each frame
+        // against the middle of them all, at a few hundred of the flashing pixels
+        const few = some.length > 500 ? some.filter((_, n) => n % Math.ceil(some.length / 500) === 0) : some;
+        const middle = few.map((q) => percentile(list.map((j) => frames[j].lum[q]), 0.5));
+        const apart = list.map((j) => { let d = 0; for (let n = 0; n < few.length; n++) { d += Math.abs(frames[j].lum[few[n]] - middle[n]); } return d / few.length; });
+        const usual = percentile(apart, 0.5), kept = list.filter((_, n) => apart[n] <= 2.5 * usual + 1);
+        if (kept.length >= 2) { list = kept; }
+      }
+      const most = options.perStep || 6;                           // a few, spread over the step
+      return list.length <= most ? list : Array.from({ length: most }, (_, n) => list[Math.round(n * (list.length - 1) / (most - 1))]);
+    });
+    return { start, best, settled };
+  };
+  const onSteps = plan.steps.map((s, i) => i).filter((i) => plan.steps[i].kind === 'on');
+  const offSteps = plan.steps.map((s, i) => i).filter((i) => plan.steps[i].kind === 'off');
+  const lost = 'The flashing code was not found in the film. Film the whole of it, from before it starts until after it ends.';
+  let line = lineUp(live);
+  if (!line || line.best < 0.3 || line.settled.some((l) => !l.length)) { return fail(lost, line ? line.best : 0); }
+  // -- a hand-held camera wanders: slide each frame back onto the first all-on picture --
+  // Whatever is lit in a step is lit in the all-on picture too. So a frame is slid to where none of its light falls
+  // where the all-on picture is dark. (Often several slides do that equally well: along a straight run of lights the
+  // picture looks the same wherever it is slid, and a grid of dots fits itself again a whole dot along. A hand moves
+  // smoothly, so of those the one nearest the frame before's is taken.)
+  const key = frames[line.settled[onSteps[0]][line.settled[onSteps[0]].length >> 1]].lum;
+  const dim = new Float32Array(N);
+  { let n = 0; for (const i of offSteps) { for (const j of line.settled[i]) { const a = frames[j].lum; for (let q = 0; q < N; q++) { dim[q] += a[q]; } n++; } } for (let q = 0; q < N; q++) { dim[q] /= n || 1; } }
+  const reach = options.shake === undefined ? 8 : options.shake;
+  const watch = live.length > 7000 ? live.filter((_, i) => i % Math.ceil(live.length / 7000) === 0) : live;
+  // (how bright the light's brightest pixels are in the all-on picture: a frame with little lit is exposed brighter
+  // by the camera, and is brought to this level before it is compared)
+  const fullGlow = percentile(watch.map((q) => key[q] - dim[q]).filter((e) => e > 3 * grain), 0.95) || 1;
+  // How much light each pixel may show: what the all-on picture shows there and a little more, and anywhere on the
+  // light itself (where that picture is a quarter as bright as its brightest) at least half of full. Without that
+  // floor a slide towards the brighter end of the light would always look a little better than the true one.
+  const lit = new Float32Array(N);
+  for (let q = 0; q < N; q++) { const e = Math.max(0, key[q] - dim[q]); lit[q] = Math.max(1.35 * e, e > 0.25 * fullGlow ? 0.5 * fullGlow : 0) + 3 * grain; }
+  const shiftOf = new Map();
+  const side = 2 * reach + 1, spill = new Float64Array(side * side);
+  const slide = (lum, from) => {
+    if (!reach) { return [0, 0]; }
+    const bright = [], glows = [];
+    for (const q of watch) { const e = lum[q] - dim[q]; if (e > 3 * grain) { bright.push(q, e); glows.push(e); } }
+    if (!glows.length) { return from; }
+    const level = Math.min(1.6, Math.max(0.6, fullGlow / (percentile(glows, 0.95) || 1)));
+    let total = 0;
+    for (let n = 1; n < bright.length; n += 2) { bright[n] *= level; total += bright[n]; }
+    let least = Infinity;
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        let over = 0;
+        for (let n = 0; n < bright.length; n += 2) {
+          const q = bright[n], x = q % width - dx, y = (q / width | 0) - dy;
+          const allowed = x >= 0 && x < width && y >= 0 && y < height ? lit[y * width + x] : 0;
+          if (bright[n + 1] > allowed) { over += bright[n + 1] - allowed; }
+        }
+        spill[(dy + reach) * side + dx + reach] = over;
+        if (over < least) { least = over; }
+      }
+    }
+    let bx = 0, by = 0, small = Infinity, x0 = reach, x1 = -reach, y0 = reach, y1 = -reach;
+    for (let dy = -reach; dy <= reach; dy++) {
+      for (let dx = -reach; dx <= reach; dx++) {
+        if (spill[(dy + reach) * side + dx + reach] > least + 0.002 * total) { continue; }
+        const off = (dx - from[0]) ** 2 + (dy - from[1]) ** 2;
+        if (off < small) { small = off; bx = dx; by = dy; }
+        x0 = Math.min(x0, dx); x1 = Math.max(x1, dx); y0 = Math.min(y0, dy); y1 = Math.max(y1, dy);
+      }
+    }
+    // (loose: slides far apart fit equally well, as when all that is lit lies along one straight line, so this frame
+    // cannot say how it was slid along that line)
+    return [bx, by, Math.max(x1 - x0, y1 - y0) > 4];
+  };
+  let known = [];
+  const steady = (settled) => {                                   // works out the slide of every frame that shows something lit
+    const todo = [];
+    for (let i = 0; i < plan.steps.length; i++) { if (plan.steps[i].kind !== 'off') { for (const j of settled[i]) { if (!shiftOf.has(j)) { todo.push(j); } } } }
+    for (const j of todo.sort((a, b) => a - b)) {                  // in order of time, each from where the one before was
+      let before = -1;
+      for (const k of shiftOf.keys()) { if (k < j && k > before) { before = k; } }
+      shiftOf.set(j, slide(frames[j].lum, before >= 0 ? shiftOf.get(before) : [0, 0]));
+    }
+    // A frame that could not say how it was slid takes its slide from the frames either side of it in time that
+    // could, as a dark frame does; unless most frames are like that (a light that is one straight line), when
+    // each keeps what it found.
+    const loose = [...shiftOf].filter(([, s]) => s[2]).map(([j]) => j);
+    if (loose.length && loose.length < 0.5 * shiftOf.size) { for (const j of loose) { shiftOf.delete(j); } }
+    known = [...shiftOf.keys()].sort((a, b) => a - b);
+  };
+  const shift = (j) => {                                          // a dark frame: as its neighbors in time were slid
+    if (shiftOf.has(j)) { return shiftOf.get(j); }
+    let before = -1, after = -1;
+    for (const k of known) { if (k < j) { before = k; } else if (after < 0) { after = k; } }
+    const a = before >= 0 ? shiftOf.get(before) : shiftOf.get(after), b = after >= 0 ? shiftOf.get(after) : a;
+    if (!a) { return [0, 0]; }
+    const mix = before >= 0 && after >= 0 ? (j - before) / (after - before) : 0;
+    return [Math.round(a[0] + (b[0] - a[0]) * mix), Math.round(a[1] + (b[1] - a[1]) * mix)];
+  };
+  const pictureOf = (pixels, list) => {                           // a step's frames, steadied and averaged, at these pixels
+    const sum = new Float32Array(pixels.length);
+    for (const j of list) {
+      const [dx, dy] = shift(j), a = frames[j].lum;
+      for (let n = 0; n < pixels.length; n++) {
+        const q = pixels[n], x = Math.min(width - 1, Math.max(0, q % width + dx)), y = Math.min(height - 1, Math.max(0, (q / width | 0) + dy));
+        sum[n] += a[y * width + x];
+      }
+    }
+    for (let n = 0; n < sum.length; n++) { sum[n] /= list.length; }
+    return sum;
+  };
+  steady(line.settled);
+  // -- the light's own pixels: on in every all-on step and off in every all-off one (in the steadied film), which a
+  //    television, a passing car or another set of lights is not --
+  {
+    const on = onSteps.map((i) => pictureOf(live, line.settled[i])), off = offSteps.map((i) => pictureOf(live, line.settled[i])), own = [];
+    for (let n = 0; n < live.length; n++) {
+      let lowOn = 1e9, highOn = -1e9, lowOff = 1e9, highOff = -1e9;
+      for (const a of on) { lowOn = Math.min(lowOn, a[n]); highOn = Math.max(highOn, a[n]); }
+      for (const a of off) { lowOff = Math.min(lowOff, a[n]); highOff = Math.max(highOff, a[n]); }
+      if (highOn - lowOff > 3 * grain && lowOn - highOff > 0.45 * (highOn - lowOff)) { own.push(live[n]); }
+    }
+    if (own.length < 3) { return fail(lost); }
+    live = own;
+  }
+  {
+    // by how much of the light is lit, or by how bright it is: whichever follows the steps better in this film
+    const byShare = lineUp(live, true), byGlow = lineUp(live, false);
+    line = byShare && (!byGlow || byShare.best >= byGlow.best) ? byShare : byGlow;
+  }
+  if (!line || line.best < (options.sync || 0.7) || line.settled.some((l) => !l.length)) { return fail(lost, line ? line.best : 0); }
+  const { start, settled } = line;
+  steady(settled);
+  let shake = 0;
+  for (const s of shiftOf.values()) { shake = Math.max(shake, Math.abs(s[0]), Math.abs(s[1])); }
+  // -- every step's picture, steadied and averaged, at the light's pixels --
+  const L = live.length;
+  const picture = plan.steps.map((s, i) => pictureOf(live, settled[i]));
+  // -- how unsteady a pixel is when nothing changes: what a real difference has to beat --
+  let noise = 0;
+  { let n = 0; for (const i of offSteps) { const l = settled[i]; for (let k = 1; k < l.length; k++) { const a = frames[l[k]].lum, b = frames[l[k - 1]].lum; for (let m = 0; m < L; m += 3) { noise += Math.abs(a[live[m]] - b[live[m]]); n++; } } } noise = n ? noise / n / 1.128 : 1; }
+  // -- each pixel's number, and how sure it is --
+  const label = new Int32Array(N).fill(-1), weight = new Float32Array(N);
+  const strength = new Float32Array(L), sure = new Float32Array(L), which = new Int32Array(L).fill(-1);
+  {
+    const pairs = [];
+    for (let i = 0; i < plan.steps.length; i++) { if (plan.steps[i].kind === 'bit' && !plan.steps[i].inverse) { pairs.push([picture[i], picture[i + 1], plan.steps[i].bit]); } }
+    const gaps = new Float64Array(pairs.length);
+    for (let n = 0; n < L; n++) {
+      let code = 0, least = 1e9;
+      for (let b = 0; b < pairs.length; b++) {
+        const d = pairs[b][0][n] - pairs[b][1][n];
+        if (d > 0) { code |= 1 << pairs[b][2]; }
+        gaps[b] = Math.abs(d);
+        if (gaps[b] < least) { least = gaps[b]; }
+      }
+      const usual = percentile(gaps, 0.5);
+      strength[n] = usual; sure[n] = usual > 0 ? least / usual : 0;
+      const k = ungray(code);
+      which[n] = k < P ? k : -1;
+    }
+  }
+  const strong = percentile(strength, 0.98);
+  const least = Math.max((options.noise || 5) * noise / Math.sqrt(Math.max(1, settled[settled.length >> 1].length)), 0.05 * strong);
+  for (let n = 0; n < L; n++) {
+    if (which[n] < 0 || strength[n] < least) { continue; }
+    const s = Math.min(1, Math.max(0, (sure[n] - 0.2) / 0.5));
+    if (s <= 0) { continue; }
+    label[live[n]] = which[n]; weight[live[n]] = strength[n] * s;
+  }
+  // -- pixels of one number that touch are one patch; a part is its heaviest patch and any others close by --
+  // (Only a number's brighter pixels count: the faint ones are glare round an LED, or its reflection in wet ground
+  // or a window, and would join an LED to its own reflection in one patch.)
+  const brightest = new Float32Array(P);
+  for (const q of live) { if (label[q] >= 0 && weight[q] > brightest[label[q]]) { brightest[label[q]] = weight[q]; } }
+  for (const q of live) { if (label[q] >= 0 && weight[q] < 0.45 * brightest[label[q]]) { label[q] = -1; weight[q] = 0; } }
+  const patches = Array.from({ length: P }, () => []);
+  const seenAt = new Uint8Array(N), stack = [];
+  for (const p0 of live) {
+    if (label[p0] < 0 || seenAt[p0]) { continue; }
+    const id = label[p0];
+    let w = 0, wx = 0, wy = 0, n = 0, xx = 0, yy = 0, xy = 0, peak = 0;
+    stack.push(p0); seenAt[p0] = 1;
+    while (stack.length) {
+      const p = stack.pop(), x = p % width, y = p / width | 0, v = weight[p];
+      w += v; wx += v * x; wy += v * y; xx += v * x * x; yy += v * y * y; xy += v * x * y; n++;
+      if (v > peak) { peak = v; }
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const qx = x + dx, qy = y + dy;
+          if (qx < 0 || qx >= width || qy < 0 || qy >= height) { continue; }
+          const q = qy * width + qx;
+          if (!seenAt[q] && label[q] === id) { seenAt[q] = 1; stack.push(q); }
+        }
+      }
+    }
+    patches[id].push({ w, wx, wy, xx, yy, xy, n, peak });
+  }
+  // A part's LEDs may show as dots apart from one another (a drop of a curtain is 26 of them), so its patches are
+  // gathered into clusters: patches no further apart than a few times the usual gap between them. The heaviest
+  // cluster is the part; a lighter one elsewhere is a reflection of it, or a stray glint.
+  const at = (c) => [c.wx / c.w, c.wy / c.w];
+  const widest = 0.2 * Math.max(width, height);
+  const clusters = patches.map((every) => {
+    // (only patches about as bright, at their brightest, as the brightest of them: fainter ones are glare round an
+    // LED, or its reflection in wet ground or a window, which is larger but duller)
+    const top = every.reduce((m, c) => Math.max(m, c.peak), 0), list = every.filter((c) => c.peak >= 0.6 * top);
+    if (list.length < 2) { return list.slice(); }
+    const where = list.map(at), gap = (i, j) => Math.hypot(where[i][0] - where[j][0], where[i][1] - where[j][1]);
+    const nearest = where.map((_, i) => { let d = Infinity; for (let j = 0; j < where.length; j++) { if (j !== i) { d = Math.min(d, gap(i, j)); } } return d; });
+    const link = Math.min(widest, Math.max(6, 2.5 * percentile(nearest, 0.5)));
+    const group = list.map((_, i) => i), root = (i) => { while (group[i] !== i) { group[i] = group[group[i]]; i = group[i]; } return i; };
+    for (let i = 0; i < list.length; i++) { for (let j = i + 1; j < list.length; j++) { if (gap(i, j) <= link) { group[root(i)] = root(j); } } }
+    const merged = new Map();
+    list.forEach((c, i) => {
+      const g = root(i), m = merged.get(g) || merged.set(g, { w: 0, wx: 0, wy: 0, xx: 0, yy: 0, xy: 0, n: 0, peak: 0 }).get(g);
+      m.peak = Math.max(m.peak, c.peak); m.w += c.w; m.wx += c.wx; m.wy += c.wy; m.xx += c.xx; m.yy += c.yy; m.xy += c.xy; m.n += c.n;
+    });
+    return [...merged.values()].sort((a, b) => b.w - a.w);
+  });
+  const main = clusters.map((list) => list[0] || null);
+  const strides = [];
+  for (let k = 1; k < P; k++) { if (main[k] && main[k - 1]) { const a = at(main[k]), b = at(main[k - 1]); strides.push(Math.hypot(a[0] - b[0], a[1] - b[1])); } }
+  const stride = Math.max(4, percentile(strides, 0.5) || 0);
+  // A part sits near its neighbors along the wire. One whose heaviest patch is far from both of them (a reflection,
+  // or something else in the room that happened to flicker like it) takes a patch that is near them instead, if it
+  // has one, and otherwise is left out, to be placed between its neighbors.
+  const strays = [];
+  for (let k = 0; k < P; k++) {
+    if (!main[k]) { continue; }
+    const near = [];
+    for (let a = k - 1; a >= Math.max(0, k - 3); a--) { if (main[a]) { near.push([...at(main[a]), k - a]); break; } }
+    for (let b = k + 1; b <= Math.min(P - 1, k + 3); b++) { if (main[b]) { near.push([...at(main[b]), b - k]); break; } }
+    if (!near.length) { continue; }
+    const off = ([x, y]) => Math.min(...near.map(([nx, ny, gap]) => Math.hypot(x - nx, y - ny) / gap));
+    if (off(at(main[k])) <= 6 * stride) { continue; }
+    let other = null;
+    for (const c of clusters[k]) { if (c !== main[k] && c.w >= 0.1 * main[k].w && off(at(c)) <= 6 * stride && (!other || c.w > other.w)) { other = c; } }
+    strays.push([k, other]);
+  }
+  for (const [k, other] of strays) { main[k] = other; }
+  const out = new Array(P).fill(null);
+  for (let k = 0; k < P; k++) {
+    if (!main[k]) { continue; }
+    const { w, wx, wy, xx, yy, xy, n } = main[k];
+    const x = wx / w, y = wy / w, a = xx / w - x * x, b = yy / w - y * y, c = xy / w - x * y;
+    const turn = 0.5 * Math.atan2(2 * c, a - b), long = Math.sqrt(Math.max(0, (a + b) / 2 + Math.hypot((a - b) / 2, c)));
+    out[k] = { id: k, x, y, weight: w, pixels: n, ax: Math.cos(turn) * long, ay: Math.sin(turn) * long };
+  }
+  const usual = percentile(out.filter(Boolean).map((o) => o.weight), 0.75);
+  let seen = 0;
+  for (let k = 0; k < P; k++) { if (out[k] && out[k].weight < 0.06 * usual) { out[k] = null; } if (out[k]) { seen++; } }
+  if (!seen) { return fail('The flashing was seen, but no part of the light could be told from the rest. Move closer, or steady the camera.'); }
+  // (options.tell: also how each frame was slid and which frames stood for each step, for tools/mapper/look.mjs)
+  return { ok: true, problem: '', parts: out, seen, width, height, start, shake, noise, sync: line.best, strays: strays.length,
+    slides: options.tell ? [...shiftOf] : undefined, settled: options.tell ? settled : undefined };
+}
+
+// ---------- 3. from pictures to LED Studio's map ----------
+
+// Places for parts that were not found: between their neighbors along the wire, which is where they must be.
+function fillGaps(points, count) {
+  const out = points.slice();
+  let before = -1;
+  for (let k = 0; k <= count; k++) {
+    if (k < count && !out[k]) { continue; }
+    for (let j = before + 1; j < k; j++) {
+      const a = before >= 0 ? out[before] : out[k], b = k < count ? out[k] : out[before];
+      if (!a || !b) { continue; }
+      const mix = before >= 0 && k < count ? (j - before) / (k - before) : 0;
+      out[j] = a.map((v, i) => v + (b[i] - v) * mix);
+    }
+    before = k;
+  }
+  return out;
+}
+
+// points: [[x, up, z] or null] in any measure, up being up. Returns { coords, tall, found }: LED Studio's map (x and z
+// from -1 to 1 across the widest, up from 0 to 1) and how tall to draw it for its real proportions.
+export function toLayout(points) {
+  const count = points.length, found = points.filter(Boolean).length;
+  const all = fillGaps(points, count).map((p) => p || [0, 0, 0]);
+  const span = (i) => { let lo = Infinity, hi = -Infinity; for (const p of all) { lo = Math.min(lo, p[i]); hi = Math.max(hi, p[i]); } return [lo, hi]; };
+  const [x0, x1] = span(0), [y0, y1] = span(1), [z0, z1] = span(2);
+  const high = (y1 - y0) || 1, half = Math.max(x1 - x0, z1 - z0) / 2 || high;
+  const coords = [];
+  for (const p of all) { coords.push(+((p[0] - (x0 + x1) / 2) / half).toFixed(5), +((p[1] - y0) / high).toFixed(5), +((p[2] - (z0 + z1) / 2) / half).toFixed(5)); }
+  return { coords, tall: +Math.min(6, Math.max(0.02, high / half)).toFixed(4), found };
+}
+
+// One viewpoint: the light as the camera saw it, flat.
+export function flatMap(view) {
+  return toLayout(view.parts.map((p) => (p ? [p.x, -p.y, 0] : null)));
+}
+
+// ---------- small sums on small tables ----------
+
+export function eigen(a) {                                              // a symmetric table -> values, smallest first, and their vectors
+  const n = a.length, A = a.map((r) => r.slice()), V = A.map((_, i) => A.map((__, j) => (i === j ? 1 : 0)));
+  for (let sweep = 0; sweep < 80; sweep++) {
+    let off = 0;
+    for (let i = 0; i < n; i++) { for (let j = i + 1; j < n; j++) { off += A[i][j] * A[i][j]; } }
+    if (off < 1e-24) { break; }
+    for (let p = 0; p < n - 1; p++) {
+      for (let q = p + 1; q < n; q++) {
+        if (Math.abs(A[p][q]) < 1e-300) { continue; }
+        const theta = (A[q][q] - A[p][p]) / (2 * A[p][q]);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < n; k++) { const x = A[k][p], y = A[k][q]; A[k][p] = c * x - s * y; A[k][q] = s * x + c * y; }
+        for (let k = 0; k < n; k++) { const x = A[p][k], y = A[q][k]; A[p][k] = c * x - s * y; A[q][k] = s * x + c * y; }
+        for (let k = 0; k < n; k++) { const x = V[k][p], y = V[k][q]; V[k][p] = c * x - s * y; V[k][q] = s * x + c * y; }
+      }
+    }
+  }
+  const order = A.map((_, i) => i).sort((i, j) => A[i][i] - A[j][j]);
+  return { values: order.map((i) => A[i][i]), vectors: order.map((i) => V.map((row) => row[i])) };
+}
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const unit = (a) => { const n = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
+const times = (R, v) => [dot(R[0], v), dot(R[1], v), dot(R[2], v)];
+const timesT = (R, v) => [R[0][0] * v[0] + R[1][0] * v[1] + R[2][0] * v[2], R[0][1] * v[0] + R[1][1] * v[1] + R[2][1] * v[2], R[0][2] * v[0] + R[1][2] * v[1] + R[2][2] * v[2]];
+function turned(w, R) {                                          // R turned by the small turn w (about each axis)
+  const a = Math.hypot(w[0], w[1], w[2]);
+  if (a < 1e-12) { return R.map((r) => r.slice()); }
+  const k = [w[0] / a, w[1] / a, w[2] / a], c = Math.cos(a), s = Math.sin(a), v = 1 - c;
+  const E = [[c + k[0] * k[0] * v, k[0] * k[1] * v - k[2] * s, k[0] * k[2] * v + k[1] * s],
+    [k[1] * k[0] * v + k[2] * s, c + k[1] * k[1] * v, k[1] * k[2] * v - k[0] * s],
+    [k[2] * k[0] * v - k[1] * s, k[2] * k[1] * v + k[0] * s, c + k[2] * k[2] * v]];
+  return E.map((e) => [0, 1, 2].map((j) => e[0] * R[0][j] + e[1] * R[1][j] + e[2] * R[2][j]));
+}
+function solve(H, g, n) {                                         // H x = g for a symmetric, positive H (in place); null if it is not
+  for (let j = 0; j < n; j++) {
+    let d = H[j * n + j];
+    for (let k = 0; k < j; k++) { d -= H[j * n + k] * H[j * n + k]; }
+    if (!(d > 1e-300)) { return null; }
+    d = Math.sqrt(d); H[j * n + j] = d;
+    for (let i = j + 1; i < n; i++) {
+      let s = H[i * n + j];
+      for (let k = 0; k < j; k++) { s -= H[i * n + k] * H[j * n + k]; }
+      H[i * n + j] = s / d;
+    }
+  }
+  const x = Float64Array.from(g);
+  for (let i = 0; i < n; i++) { let s = x[i]; for (let k = 0; k < i; k++) { s -= H[i * n + k] * x[k]; } x[i] = s / H[i * n + i]; }
+  for (let i = n - 1; i >= 0; i--) { let s = x[i]; for (let k = i + 1; k < n; k++) { s -= H[k * n + i] * x[k]; } x[i] = s / H[i * n + i]; }
+  return x;
+}
+
+// ---------- cameras ----------
+// A camera: where a point X of the room lands in its picture is (f x / z, f y / z) for (x, y, z) = R X + t, with x
+// to the right, y down and z out of the lens. Pictures are measured from their middle in units of their longer
+// side, so f is the lens's length in those units (0.78 is an ordinary phone camera).
+
+const LENS = 0.78;
+function seeFrom(place, target) {                                // a camera at `place`, upright, looking at `target`
+  const f = unit([target[0] - place[0], target[1] - place[1], target[2] - place[2]]);
+  const right = unit(cross(f, [0, 1, 0])), up = cross(right, f);
+  const R = [right, [-up[0], -up[1], -up[2]], f];
+  const t = times(R, place).map((v) => -v);
+  return { R, t };
+}
+function shows(cam, f, X) {
+  const p = times(cam.R, X), z = p[2] + cam.t[2];
+  const depth = z > 0.02 ? z : 0.02;                              // (behind the lens: kept finite, and it shows up as a bad miss)
+  return [f * (p[0] + cam.t[0]) / depth, f * (p[1] + cam.t[1]) / depth, z];
+}
+function meet(cams, f, sights) {                                  // the point nearest all the lines of sight: [cam index, u, v, weight]
+  const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], b = [0, 0, 0];
+  for (const [v, x, y, w] of sights) {
+    const cam = cams[v], place = timesT(cam.R, cam.t).map((q) => -q), d = unit(timesT(cam.R, [x / f, y / f, 1]));
+    for (let i = 0; i < 3; i++) {
+      for (let j = 0; j < 3; j++) { const m = (i === j ? 1 : 0) - d[i] * d[j]; A[i][j] += w * m; b[i] += w * m * place[j]; }
+    }
+  }
+  const e = eigen(A);
+  if (e.values[0] < 1e-4 * e.values[2]) { return null; }           // the lines of sight run side by side: no telling how far
+  const X = [0, 0, 0];
+  for (let k = 0; k < 3; k++) { const c = dot(e.vectors[k], b) / e.values[k]; for (let i = 0; i < 3; i++) { X[i] += c * e.vectors[k][i]; } }
+  return X;
+}
+
+// Makes cameras and points agree with what was seen, a little better at each round. state: { f, cams, points: Map
+// id -> [x, y, z] }; sightings: [{ v, id, x, y, w }]. The first camera stays where it is. Returns the misfit left.
+function agree(state, sightings, rounds, options = {}) {
+  const ids = [...state.points.keys()], at = new Map(ids.map((id, i) => [id, i]));
+  const V = state.cams.length, nc = 1 + 6 * (V - 1), n = nc + 3 * ids.length;
+  const seen = sightings.filter((s) => at.has(s.id));
+  const scale = options.scale || 0.006, lens = options.lens || LENS, hold = options.hold === undefined ? 4 : options.hold;
+  const miss = (s, cam, f, X) => { const p = shows(cam, f, X); return [p[0] - s.x, p[1] - s.y, p[2]]; };
+  const cost = () => {
+    let sum = 0;
+    for (const s of seen) {
+      const r = miss(s, state.cams[s.v], state.f, state.points.get(s.id));
+      sum += s.w * scale * scale * Math.log(1 + (r[0] * r[0] + r[1] * r[1]) / (scale * scale)) + (r[2] < 0.02 ? s.w : 0);
+    }
+    const a = Math.log(state.f / lens);
+    return sum + hold * scale * scale * a * a * seen.length / 100;
+  };
+  let now = cost(), damp = 1e-3;
+  const H = new Float64Array(n * n), g = new Float64Array(n), J = [new Float64Array(10), new Float64Array(10)], h = 1e-6;
+  for (let round = 0; round < rounds; round++) {
+    H.fill(0); g.fill(0);
+    for (const s of seen) {
+      const cam = state.cams[s.v], X = state.points.get(s.id), r = miss(s, cam, state.f, X);
+      const w = s.w / (1 + (r[0] * r[0] + r[1] * r[1]) / (scale * scale));
+      const slope = (k, cam2, f2, X2) => { const q = miss(s, cam2, f2, X2); J[0][k] = (q[0] - r[0]) / h; J[1][k] = (q[1] - r[1]) / h; };
+      slope(0, cam, state.f * Math.exp(h), X);
+      for (let k = 0; k < 3; k++) { const w3 = [0, 0, 0]; w3[k] = h; slope(1 + k, { R: turned(w3, cam.R), t: cam.t }, state.f, X); }
+      for (let k = 0; k < 3; k++) { const t = cam.t.slice(); t[k] += h; slope(4 + k, { R: cam.R, t }, state.f, X); }
+      for (let k = 0; k < 3; k++) { const Y = X.slice(); Y[k] += h; slope(7 + k, cam, state.f, Y); }
+      const where = [0];
+      for (let k = 0; k < 6; k++) { where.push(s.v ? 1 + 6 * (s.v - 1) + k : -1); }
+      for (let k = 0; k < 3; k++) { where.push(nc + 3 * at.get(s.id) + k); }
+      for (let a = 0; a < 10; a++) {
+        if (where[a] < 0) { continue; }
+        g[where[a]] += w * (J[0][a] * r[0] + J[1][a] * r[1]);
+        for (let b = 0; b <= a; b++) {
+          if (where[b] < 0) { continue; }
+          const v = w * (J[0][a] * J[0][b] + J[1][a] * J[1][b]), i = Math.max(where[a], where[b]), j = Math.min(where[a], where[b]);
+          H[i * n + j] += v;
+        }
+      }
+    }
+    const pull = hold * scale * scale * seen.length / 100;      // the lens is held near an ordinary one, loosely
+    g[0] += pull * Math.log(state.f / lens); H[0] += pull;
+    let moved = false;
+    for (let attempt = 0; attempt < 6 && !moved; attempt++) {
+      const M = Float64Array.from(H);
+      for (let i = 0; i < n; i++) { M[i * n + i] = H[i * n + i] * (1 + damp) + 1e-12; }
+      const step = solve(M, g, n);
+      if (!step) { damp *= 10; continue; }
+      const keep = { f: state.f, cams: state.cams.map((c) => ({ R: c.R, t: c.t })), points: new Map(state.points) };
+      state.f = Math.min(2.2, Math.max(0.35, state.f * Math.exp(-step[0])));
+      for (let v = 1; v < V; v++) {
+        const o = 1 + 6 * (v - 1);
+        state.cams[v] = { R: turned([-step[o], -step[o + 1], -step[o + 2]], state.cams[v].R), t: [state.cams[v].t[0] - step[o + 3], state.cams[v].t[1] - step[o + 4], state.cams[v].t[2] - step[o + 5]] };
+      }
+      ids.forEach((id, i) => { const X = state.points.get(id); state.points.set(id, [X[0] - step[nc + 3 * i], X[1] - step[nc + 3 * i + 1], X[2] - step[nc + 3 * i + 2]]); });
+      const next = cost();
+      if (next < now) { moved = now - next > 1e-12 * now; now = next; damp = Math.max(1e-7, damp / 4); if (!moved) { return now; } } else { state.f = keep.f; state.cams = keep.cams; state.points = keep.points; damp *= 6; }
+    }
+    if (!moved) { break; }
+  }
+  return now;
+}
+
+// Several viewpoints -> the light in 3D. views: what readFilm gave for each place the light was filmed from, in
+// the order they were filmed, walking round the light. options.turn: about how far round each move was, in
+// degrees (as the person was asked to move), if that is known; options.way: 1 if they moved to their right
+// (anticlockwise seen from above), -1 to their left, 0 if that is not known.
+// Returns { ok, problem, coords, tall, parts, found (placed from two places or more), once (placed from one),
+// miss (how far, in pixels, the answer is from what was seen: the usual part), turn and way (how the answer has the
+// person walking), bearings (where each camera stood, in degrees round from the first), lens, unsure }.
+// unsure: two places with no word of how far apart they were; two pictures alone cannot tell how far round the
+// second was taken from, only that it was. The map's depth is then a guess: ask, or film from a third place.
+export function solve3d(views, options = {}) {
+  const P = Math.max(...views.map((v) => v.parts.length));
+  if (views.length < 2) { return { ok: false, problem: 'Film the light from at least two places for a 3D map.' }; }
+  const sightings = [], long = Math.max(views[0].width, views[0].height);
+  const count = new Array(P).fill(0);
+  let heavy = [];
+  views.forEach((view) => view.parts.forEach((p) => { if (p) { heavy.push(p.weight); } }));
+  const usual = percentile(heavy, 0.5) || 1;
+  views.forEach((view, v) => view.parts.forEach((p) => {
+    if (!p) { return; }
+    const side = Math.max(view.width, view.height);
+    sightings.push({ v, id: p.id, x: (p.x - view.width / 2) / side, y: (p.y - view.height / 2) / side, w: Math.min(1, Math.max(0.15, p.weight / usual)) });
+    count[p.id]++;
+  }));
+  const twice = count.filter((c) => c >= 2).length;
+  if (twice < 6) { return { ok: false, problem: 'Too few parts of the light were seen from more than one place. Move less far between films, so that each shares parts with the last.' }; }
+  const byId = new Map();
+  for (const s of sightings) { if (count[s.id] >= 2) { (byId.get(s.id) || byId.set(s.id, []).get(s.id)).push(s); } }
+  // Every sensible guess at how the person walked round is tried, and the one the pictures agree with best is kept.
+  const turns = options.turn ? [options.turn, options.turn * 0.6, options.turn * 1.5] : [90, 60, 45, 30, 120, 20];
+  const ways = options.way ? [options.way, -options.way] : [1, -1];
+  const guesses = [];
+  for (const turn of turns) {
+    if (turn * (views.length - 1) > 345) { continue; }
+    for (const way of ways) { guesses.push({ turn, way }); }
+  }
+  const build = (guess) => {
+    const cams = views.map((_, v) => { const a = guess.way * guess.turn * v * Math.PI / 180; return seeFrom([2.6 * Math.sin(a), 0, 2.6 * Math.cos(a)], [0, 0, 0]); });
+    const state = { f: LENS, cams, points: new Map() };
+    for (const [id, list] of byId) { const X = meet(state.cams, state.f, list.map((s) => [s.v, s.x, s.y, s.w])); if (X) { state.points.set(id, X); } }
+    return state;
+  };
+  const grade = (state) => {
+    const all = [];
+    let behind = 0;
+    for (const s of sightings) { const X = state.points.get(s.id); if (!X) { continue; } const p = shows(state.cams[s.v], state.f, X); all.push(Math.hypot(p[0] - s.x, p[1] - s.y) * long); if (p[2] < 0.05) { behind++; } }
+    return { miss: percentile(all, 0.5), worst: percentile(all, 0.9), behind, seen: all.length };
+  };
+  let tried = [];
+  for (const guess of guesses) {
+    const state = build(guess);
+    if (state.points.size < 6) { continue; }
+    agree(state, sightings, 12, options);
+    tried.push({ guess, state, ...grade(state) });
+  }
+  if (!tried.length) { return { ok: false, problem: 'The films do not fit together. Film from places further apart, keeping the whole light in the picture.' }; }
+  const told = (t) => (options.way && t.guess.way !== options.way ? 1.35 : 1) * (t.miss + 0.3 * t.worst) * (1 + 3 * t.behind / Math.max(1, t.seen));
+  tried.sort((a, b) => told(a) - told(b));
+  const best = tried[0];
+  // finish the best one off, with parts added that have come into reach, and outliers put aside
+  for (let pass = 0; pass < 3; pass++) {
+    for (const [id, list] of byId) { if (!best.state.points.has(id)) { const X = meet(best.state.cams, best.state.f, list.map((s) => [s.v, s.x, s.y, s.w])); if (X) { best.state.points.set(id, X); } } }
+    agree(best.state, sightings, 25, options);
+    const { miss } = grade(best.state), limit = Math.max(3, 4 * miss) / long;
+    for (const s of sightings) { const X = best.state.points.get(s.id); if (X) { const p = shows(best.state.cams[s.v], best.state.f, X); if (Math.hypot(p[0] - s.x, p[1] - s.y) > limit) { s.w = Math.min(s.w, 0.02); } } }
+  }
+  const end = grade(best.state);
+  // -- stand it up: up is up for the cameras (held upright), front is where the first one stood --
+  const state = best.state;
+  let up = [0, 0, 0];
+  for (const c of state.cams) { up = up.map((v, i) => v - c.R[1][i]); }
+  up = unit(up);
+  const ids = [...state.points.keys()];
+  const middle = [0, 1, 2].map((i) => ids.reduce((s, id) => s + state.points.get(id)[i], 0) / ids.length);
+  const place0 = timesT(state.cams[0].R, state.cams[0].t).map((v) => -v);
+  let front = [0, 1, 2].map((i) => place0[i] - middle[i]);
+  const lift = dot(front, up);
+  front = unit(front.map((v, i) => v - lift * up[i]));
+  const right = cross(up, front);
+  // A part seen from one place only is somewhere along that one line of sight. How far along: as far from that
+  // camera as the placed parts nearest it in that camera's picture (what looks close together on a solid thing is
+  // about as far away). Failing those, where the wire, running between the placed parts either side, comes nearest.
+  const along = fillGaps(Array.from({ length: P }, (_, k) => state.points.get(k) || null), P), once = new Map();
+  for (const s of sightings) {
+    if (count[s.id] !== 1 || state.points.has(s.id)) { continue; }
+    const cam = state.cams[s.v], place = timesT(cam.R, cam.t).map((v) => -v), d = unit(timesT(cam.R, [s.x / state.f, s.y / state.f, 1]));
+    const beside = [];
+    for (const o of sightings) {
+      if (o.v !== s.v || !state.points.has(o.id)) { continue; }
+      beside.push([Math.hypot(o.x - s.x, o.y - s.y), dot(cam.R[2], state.points.get(o.id)) + cam.t[2]]);
+    }
+    beside.sort((a, b) => a[0] - b[0]);
+    let far = 0;
+    if (beside.length >= 3) {
+      let sum = 0, total = 0;
+      for (const [gap, depth] of beside.slice(0, 4)) { const w = 1 / (gap + 0.01); sum += w * depth; total += w; }
+      far = sum / total / dot(cam.R[2], d);                        // that depth, reached along this line of sight
+    } else if (along[s.id]) {
+      far = dot(along[s.id].map((v, i) => v - place[i]), d);
+    }
+    if (far > 0.05) { once.set(s.id, place.map((v, i) => v + far * d[i])); }
+  }
+  const points = new Array(P).fill(null);
+  for (const [id, X] of [...state.points, ...once]) { const d = X.map((v, i) => v - middle[i]); points[id] = [dot(d, right), dot(d, up), dot(d, front)]; }
+  const layout = toLayout(points);
+  // how far round each camera stood from the first, as the answer has it (for the person to check against what they did)
+  const bearings = state.cams.map((c) => { const place = timesT(c.R, c.t).map((v, i) => -v - middle[i]); return Math.atan2(dot(place, right), dot(place, front)) * 180 / Math.PI; });
+  const moves = bearings.slice(1).map((b, i) => ((b - bearings[i] + 540) % 360) - 180);
+  const turn = moves.reduce((s, m) => s + m, 0) / moves.length;
+  return { ok: true, problem: '', coords: layout.coords, tall: layout.tall, found: ids.length, once: once.size, parts: P, points, miss: end.miss, worst: end.worst,
+    lens: state.f, turn: Math.abs(turn), way: turn >= 0 ? 1 : -1, bearings, guess: best.guess, unsure: views.length < 3 && !options.turn, runnerUp: tried[1] ? told(tried[1]) / Math.max(1e-9, told(best)) : Infinity };
+}
