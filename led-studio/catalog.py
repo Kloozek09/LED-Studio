@@ -112,6 +112,7 @@ def tries(make, model, most=100):
     `most`, or than the model was seen to take."""
     entry = find(make, model) or {}
     out = []
+    ic = pixels(make, model)
 
     def add(n):
         try:
@@ -119,6 +120,8 @@ def tries(make, model, most=100):
         except (TypeError, ValueError):
             return
         top = min(most, int(entry.get("sections_most") or most)) if n != entry.get("sections") else 255
+        if ic > 1:
+            top = min(top, ic)                      # never more colors than it has LEDs (or bulbs) to show them
         if 1 <= n <= top and n not in out:
             out.append(n)
     add(entry.get("sections"))
@@ -126,8 +129,8 @@ def tries(make, model, most=100):
         add(n)
     # A light whose every LED (or bulb) takes its own color: one section for each, if it can take that many in a
     # frame; else the numbers that share them out evenly, the most first (two to a section, then three...).
-    ic = pixels(make, model)
     if ic > 1:
+        add(entry.get("lan_sections"))                 # what another project found it to take: worth trying first
         for share in range(1, ic + 1):
             if ic % share == 0 and (ic // share >= 8 or share == 1):
                 add(ic // share)

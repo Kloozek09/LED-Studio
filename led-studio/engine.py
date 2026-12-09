@@ -2453,6 +2453,8 @@ def leds_per_section(c):
     string where every bulb is its own light. Only where the model info database has both numbers and they
     divide evenly."""
     make, model = model_of(c)
+    if 0 < getattr(c, "frame", 0) < c.leds:            # mapped LED by LED already (a net, permanent lights): each is one
+        return 1
     try:
         leds, sections = int(catalog.fact(make, model, "leds") or 0), int(catalog.fact(make, model, "sections") or 0)
     except (TypeError, ValueError):
@@ -2474,7 +2476,14 @@ def has_shape(c):
 def spacing_of(c):
     """How far apart a device's lights are, in centimetres: known for its kind, or as it was told; 0 if neither."""
     make, model = model_of(c)
-    return catalog.spacing_cm(make, model, getattr(c, "frame", 0) or c.leds) or getattr(c, "spacing", 0) or 0
+    return catalog.spacing_cm(make, model, lights_drawn(c)) or getattr(c, "spacing", 0) or 0
+
+
+def lights_drawn(c):
+    """How many lights a device's length is shared among: the sections it is sent, which for a strip cut short is
+    more than it now has; but every one of its LEDs for a light mapped LED by LED and sent fewer colors."""
+    frame = getattr(c, "frame", 0) or c.leds
+    return c.leds if frame < c.leds else frame
 
 
 def model_of(c):
@@ -2552,6 +2561,13 @@ GOVEE_ORDERS = {
              ("strands-snake-from-top-star-last", "Strand by strand, zig-zag: down the first strand, up the next; then the star"),
              ("strands-from-bottom-star-last", "Each strand from the ground up to the top, then the star")],
 }
+
+
+def govee_unit(sku):
+    """What the points a light is known by are called, in the Setup Wizard's words: a string's bulbs, permanent
+    lights' lights, anything else's LEDs."""
+    kind = str(catalog.fact("govee", sku, "kind") or "")
+    return "bulbs" if "string" in kind else "lights" if "permanent" in kind else "LEDs"
 
 
 def govee_orders(form):
@@ -2658,9 +2674,10 @@ def setup_govee_find(extra):
         form = catalog.layout("govee", d["sku"]) if pixels else None
         devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
                         "pixels": pixels, "about": (catalog.fact("govee", d["sku"], "note") or "") if pixels else "",
+                        "unit": govee_unit(d["sku"]) if pixels else "",
                         "shaped": {"shape": form["shape"], "orders": govee_orders(form)} if form else None,
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
-                        "spacing": catalog.spacing_cm("govee", d["sku"], (getattr(mine, "frame", 0) or mine.leds) if mine else catalog.fixed_sections("govee", d["sku"])) or (getattr(mine, "spacing", 0) if mine else 0),
+                        "spacing": catalog.spacing_cm("govee", d["sku"], lights_drawn(mine) if mine else (pixels or catalog.fixed_sections("govee", d["sku"]))) or (getattr(mine, "spacing", 0) if mine else 0),
                         "fixed": catalog.fixed_sections("govee", d["sku"]),       # it takes this many sections and no other number: nothing to choose
                         "tries": catalog.tries("govee", d["sku"], govee.MOST),    # numbers of sections worth trying, likeliest first
                         "live": catalog.fact("govee", d["sku"], "live"),          # False: its maker does not list it for live colors

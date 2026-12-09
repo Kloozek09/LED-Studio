@@ -312,28 +312,38 @@ function goveeShape(w, problem) {
       for (const o of d.shaped.orders) { order.append(el('option', { value: o.id, textContent: o.label })); }
       order.value = g.order && d.shaped.orders.some((o) => o.id === g.order) ? g.order : d.shaped.orders[0].id;
     }
-    const keepKnown = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = 'line'; g.spacing = 0;
-      g.order = order ? order.value : ''; };
+    // A string whose bulbs LED Studio knows but not how far apart they are: that is asked, as for any string.
+    const gapAsked = !d.shaped && !d.spacing && !d.gapKnown;
+    const gapInput = gapAsked ? el('input', { type: 'number', min: 0.2, max: 200, step: 0.01, value: g.spacing || '', id: 'govee-gap', inputMode: 'decimal', placeholder: 'cm' }) : null;
+    const keepKnown = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = 'line';
+      g.spacing = gapInput ? Number(gapInput.value) || 0 : 0; g.order = order ? order.value : ''; };
+    const unit = d.unit || 'LEDs';                  // what its points are called: bulbs, lights or LEDs
     const per = () => { const n = Math.round(Number(sections.value)); return n >= 1 && n <= d.pixels ? d.pixels / n : 0; };
     const share = el('p', { className: 'setup-hint' });
-    const tell = () => { const k = per(); share.textContent = !k ? '' : k === 1 ? `One color for each of its ${d.pixels} LEDs.`
-      : `Each color lights a run of about ${Math.round(k * 10) / 10} LEDs; LED Studio still draws all ${d.pixels}.`; };
+    const tell = () => { const k = per(); share.textContent = !k ? '' : k === 1 ? `One color for each of its ${d.pixels} ${unit}.`
+      : `Each color lights a run of about ${Math.round(k * 10) / 10} ${unit}; LED Studio still draws all ${d.pixels}.`; };
     sections.addEventListener('input', tell);
     tell();
     show(w, 2, 'LED Studio knows this light', [
-      el('p', {}, el('b', { textContent: d.product || 'This light' }), `: each of its ${d.pixels} LEDs can show its own color, and LED Studio draws all of them${d.shaped ? ', in the light\'s own shape' : ''}.`),
+      el('p', {}, el('b', { textContent: d.product || 'This light' }), `: each of its ${d.pixels} ${unit} can show its own color, and LED Studio draws all of them${d.shaped ? ', in the light\'s own shape' : ''}.`),
       d.about ? el('p', { className: 'setup-hint', textContent: d.about }) : null,
       d.live === false ? el('p', { className: 'setup-bad', textContent: 'Govee does not list this kind of light for live colors from a computer, which is how LED Studio plays effects. It may show nothing; the next step will tell.' }) : null,
       el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
       el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Colors at a time' }), sections),
-      el('p', { className: 'setup-hint', textContent: `How many colors the light is sent at a time. ${Math.min(100, d.pixels)} is the most LED Studio sends; a light ignores a number it cannot take, and the next step shows whether it took this one.` }),
+      el('p', { className: 'setup-hint', textContent: `How many colors the light is sent at a time: at most ${d.pixels <= 100 ? 'one for each of its ' + d.pixels + ' ' + unit : '100, the most LED Studio sends'}. A light ignores a number it cannot take, and the next step shows whether it took this one.` }),
       share,
+      gapInput ? el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-gap', textContent: 'Distance between lights (cm)' }), gapInput) : null,
+      gapInput ? el('p', { className: 'setup-hint', textContent: 'Govee does not say how far apart this light\'s bulbs are. Measure from the middle of one to the middle of the next.' }) : null,
       order ? el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-order', textContent: 'Wiring order' }), order) : null,
       order ? el('p', { className: 'setup-hint', textContent: 'Govee does not say which way the LEDs are wired, so this is LED Studio\'s best guess. The next step lights one stretch at a time: if the first one is not where this order starts, come back and choose another.' }) : null,
       problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
     ], [
       ['Back', () => { keepKnown(); goveeDevices(w); }, 'quiet'],
-      ['Continue', () => { keepKnown(); g.last = 0; goveeLast(w); }, 'primary']
+      ['Continue', () => {
+        keepKnown();
+        if (gapAsked && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
+        g.last = 0; goveeLast(w);
+      }, 'primary']
     ]);
     return;
   }
@@ -394,7 +404,8 @@ async function goveeLast(w, problem) {
     big.textContent = `White now: section ${k + 1} of ${n}`;
     if (d.pixels && n < d.pixels) {         // which of its LEDs that is, as the light shares the colors out
       const first = Math.floor(k * d.pixels / n) + 1, last = Math.floor((k + 1) * d.pixels / n);
-      big.textContent += first === last ? ` (LED ${first} of ${d.pixels})` : ` (LEDs ${first} to ${last} of ${d.pixels})`;
+      const units = d.unit || 'LEDs', one = units.replace(/s$/, ''), name = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+      big.textContent += first === last ? ` (${name(one)} ${first} of ${d.pixels})` : ` (${name(units)} ${first} to ${last} of ${d.pixels})`;
     }
     try {
       const r = await ask('govee/step', { ip: d.ip, sku: d.sku, sections: n, k });
