@@ -433,6 +433,116 @@ export function flatMap(view) {
   return toLayout(view.parts.map((p) => (p ? [p.x, -p.y, 0] : null)));
 }
 
+// ---------- several films, one flat map ----------
+//
+// A light of an odd shape, or one partly behind something, does not show all of itself from any one place. So a
+// flat map can be put together from several films ("passes"), each from wherever shows what the others missed.
+// The first film's picture is the map. A part it found stays where it found it, whatever later films say. A later
+// film adds only the parts not yet placed: the parts it shares with the map say how its picture lies against the
+// map's, and its new parts are carried across by that. In two steps: first the one squeeze and tilt that best lays
+// the film's picture on the map's (lay), which is all there is to it for a flat light seen from two places; then,
+// part by part, what the shared parts nearest in the picture are still off by (carry), since many a light is not
+// flat.
+//
+// views: what readFilm gave, in the order filmed. Returns { parts: [null or { id, x, y, pass }] in the first film's
+// picture (pass: which film placed it), seen, added: how many parts each film placed, loose: the films that share
+// too few parts with the rest to be laid against them, width, height }.
+export function stackViews(views, options = {}) {
+  const P = Math.max(...views.map((v) => v.parts.length)), power = options.power || 1.5, least = options.least || 4;
+  const placed = new Array(P).fill(null), pass = new Array(P).fill(-1), added = views.map(() => 0), tied = views.map(() => false);
+  views[0].parts.forEach((p, k) => { if (p) { placed[k] = [p.x, p.y]; pass[k] = 0; added[0]++; } });
+  tied[0] = true;
+  for (let moved = true; moved;) {                                  // (a film that shares nothing with the map yet may, once another has been added)
+    moved = false;
+    views.forEach((view, v) => {
+      if (tied[v]) { return; }
+      const pairs = [], fresh = [];
+      view.parts.forEach((p, k) => { if (p) { (placed[k] ? pairs : fresh).push({ k, a: [p.x, p.y], b: placed[k], w: 1 }); } });
+      if (pairs.length < least) { return; }
+      const across = lay(pairs, Math.max(view.width, view.height), options);
+      for (const p of pairs) { p.a = across(p.a); }
+      for (const p of fresh) { p.a = across(p.a); }
+      // how far apart the shared parts lie in this picture: the measure of "near"
+      const nearest = pairs.map((p, i) => { let best = Infinity; pairs.forEach((q, j) => { if (j !== i) { best = Math.min(best, Math.hypot(p.a[0] - q.a[0], p.a[1] - q.a[1])); } }); return best; });
+      const reach = (options.reach || 2) * Math.max(1, percentile(nearest, 0.5));
+      // a shared part that the others would have put somewhere else was misread in one film or the other: left out
+      const off = pairs.map((p, i) => { const q = carry(pairs, p.a, reach, power, i); return Math.hypot(q[0] - p.b[0], q[1] - p.b[1]); });
+      const fair = Math.max(5 * percentile(off, 0.5), 0.012 * Math.max(view.width, view.height));
+      pairs.forEach((p, i) => { if (off[i] > fair) { p.w = 0; } });
+      if (pairs.filter((p) => p.w).length < least) { return; }
+      for (const f of fresh) { placed[f.k] = carry(pairs, f.a, reach, power, -1); pass[f.k] = v; added[v]++; }
+      tied[v] = moved = true;
+    });
+  }
+  return { parts: placed.map((p, k) => (p ? { id: k, x: p[0], y: p[1], pass: pass[k] } : null)), seen: placed.filter(Boolean).length, added,
+    loose: tied.map((t, v) => (t ? -1 : v)).filter((v) => v >= 0), width: views[0].width, height: views[0].height };
+}
+
+// The squeeze and tilt that best lays the pairs' a on their b: what two pictures of a flat thing differ by. Where
+// the pairs cannot say (too few, or all along one line) it stays as near a plain turn, size and slide as they allow.
+// Returns the function that takes a point across.
+function lay(pairs, long, options = {}) {
+  const n = pairs.length, mid = (key, i) => pairs.reduce((sum, p) => sum + p[key][i], 0) / n;
+  const ma = [mid('a', 0), mid('a', 1)], mb = [mid('b', 0), mid('b', 1)];
+  const size = (key, m) => Math.sqrt(pairs.reduce((sum, p) => sum + (p[key][0] - m[0]) ** 2 + (p[key][1] - m[1]) ** 2, 0) / n) || 1;
+  const sa = size('a', ma), sb = size('b', mb);
+  const pts = pairs.map((p) => [(p.a[0] - ma[0]) / sa, (p.a[1] - ma[1]) / sa, (p.b[0] - mb[0]) / sb, (p.b[1] - mb[1]) / sb]);
+  let re = 0, im = 0, all = 0;                                       // the plain turn, size and slide
+  for (const [x, y, u, v] of pts) { re += x * u + y * v; im += x * v - y * u; all += x * x + y * y; }
+  re /= all || 1; im /= all || 1;
+  const plain = [re, -im, 0, im, re, 0, 0, 0, 1];
+  let h = plain;
+  const at = (hh, x, y) => { const d = hh[6] * x + hh[7] * y + hh[8]; return d > 0.25 * hh[8] ? [(hh[0] * x + hh[1] * y + hh[2]) / d, (hh[3] * x + hh[4] * y + hh[5]) / d] : null; };
+  const weight = new Float64Array(n).fill(1);
+  for (let round = 0; round < 4; round++) {
+    const M = new Float64Array(81), heavy = weight.reduce((a, b) => a + b, 0), mu = (options.stiff || 3e-4) * heavy + 1e-9, tilt = (options.tilt || 3e-3) * heavy;      // (the tilt is what a few parts say least about: held nearer none)
+    pts.forEach(([x, y, u, v], i) => {
+      const rows = [[-x, -y, -1, 0, 0, 0, x * u, y * u, u], [0, 0, 0, -x, -y, -1, x * v, y * v, v]];
+      for (const row of rows) { for (let a = 0; a < 9; a++) { for (let b = 0; b <= a; b++) { M[a * 9 + b] += weight[i] * row[a] * row[b]; } } }
+    });
+    for (let a = 0; a < 9; a++) { M[a * 9 + a] += mu + (a === 6 || a === 7 ? tilt : 0); }
+    const got = solve(M, plain.map((v) => mu * v), 9);
+    if (!got || !(got[8] > 0)) { break; }
+    h = Array.from(got);
+    // a pair far off what the rest agree on counts for less in the next round (one film or the other misread it)
+    const off = pts.map(([x, y, u, v]) => { const q = at(h, x, y); return q ? Math.hypot(q[0] - u, q[1] - v) * sb : 1e9; });
+    const fair = Math.max(2 * percentile(off, 0.5), 0.004 * long);
+    off.forEach((o, i) => { weight[i] = 1 / (1 + (o / fair) ** 2); });
+  }
+  return (q) => {
+    const x = (q[0] - ma[0]) / sa, y = (q[1] - ma[1]) / sa, to = at(h, x, y) || at(plain, x, y);
+    return [mb[0] + sb * to[0], mb[1] + sb * to[1]];
+  };
+}
+
+// Where the point q of one picture lies in the other, by the pairs { a: in this picture, b: in the other, w } near it.
+function carry(pairs, q, reach, power, skip) {
+  let sw = 0, ax = 0, ay = 0, bx = 0, by = 0;
+  const w = new Float64Array(pairs.length);
+  pairs.forEach((p, i) => {
+    if (i === skip || !p.w) { return; }
+    w[i] = p.w / Math.pow((p.a[0] - q[0]) ** 2 + (p.a[1] - q[1]) ** 2 + reach * reach, power);
+    sw += w[i]; ax += w[i] * p.a[0]; ay += w[i] * p.a[1]; bx += w[i] * p.b[0]; by += w[i] * p.b[1];
+  });
+  ax /= sw; ay /= sw; bx /= sw; by /= sw;
+  let sxx = 0, sxy = 0, syy = 0, sxu = 0, syu = 0, sxv = 0, syv = 0;
+  pairs.forEach((p, i) => {
+    if (!w[i]) { return; }
+    const cx = p.a[0] - ax, cy = p.a[1] - ay, du = p.b[0] - bx, dv = p.b[1] - by;
+    sxx += w[i] * cx * cx; sxy += w[i] * cx * cy; syy += w[i] * cy * cy;
+    sxu += w[i] * cx * du; syu += w[i] * cy * du; sxv += w[i] * cx * dv; syv += w[i] * cy * dv;
+  });
+  const det = sxx * syy - sxy * sxy, sum = sxx + syy, root = Math.sqrt(Math.max(0, sum * sum / 4 - det)), qx = q[0] - ax, qy = q[1] - ay;
+  if (!(sum > 0)) { return [bx, by]; }
+  // turned, sized and slid: always to be had, and all there is to be had from parts that lie along one line
+  const re = (sxu + syv) / sum, im = (sxv - syu) / sum, plain = [bx + re * qx - im * qy, by + im * qx + re * qy];
+  if (sum / 2 - root < 0.03 * (sum / 2 + root)) { return plain; }
+  // squeezed and sheared as well, as far as the parts round about are spread wide enough to say
+  const full = [bx + (sxu * syy - syu * sxy) / det * qx + (syu * sxx - sxu * sxy) / det * qy, by + (sxv * syy - syv * sxy) / det * qx + (syv * sxx - sxv * sxy) / det * qy];
+  const trust = Math.min(1, ((sum / 2 - root) / (sum / 2 + root) - 0.03) / 0.12);
+  return [plain[0] + trust * (full[0] - plain[0]), plain[1] + trust * (full[1] - plain[1])];
+}
+
 // ---------- small sums on small tables ----------
 
 export function eigen(a) {                                              // a symmetric table -> values, smallest first, and their vectors

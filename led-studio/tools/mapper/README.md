@@ -102,6 +102,27 @@ backed up like any other).
 In test mode the screen offers a pretend camera: `sim.mjs` itself, handed out as `/pretend-camera.js`, filming the
 pretend lights from six places round them. That is how the whole path was tried without a real light or camera.
 
+## Several passes, one flat map
+
+One film seldom catches all of a light of an odd shape, or one partly behind something. So the screen takes
+passes: after each it says how many lights are found so far, and "Do another pass" films again from wherever shows
+the rest. For a flat map the passes are put together by `stackViews` (mapper.js): the first pass's picture is the
+map; a light it found stays exactly where it found it; a later pass adds only lights not placed yet, carried
+across by the lights it shares with the map (first the one squeeze and tilt that fits them all, which is exact for
+a flat light, then what the shared lights nearest by are still off by). A pass that shares fewer than four lights
+with the rest cannot be laid against them and is left out of the flat map (it still counts for a 3D one).
+
+`node stack.mjs` tries it on pretend films, with a stretch of the wire missing from each. Measured (three seeds,
+phone-like films, against the first film's own reading of the lights taken out of it): lights the first pass found
+never moved; added lights were usually 0.3 to 2 px off in a 480 px picture, the worst one in twenty 1 to 10 px.
+Two things make it worse: little shared between passes with the new lights far beyond the shared ones (eaves with
+40% of the run beyond: 2.6 px usual, 13 px worst), and a light with real depth filmed from places far apart
+(bulbs over a patio: 16 px), which is what the 3D map is for.
+
+The camera's picture stays in the page from the moment the camera starts (shown or hidden, never taken out): a
+phone stops a video that leaves the page, which froze the picture after the first film in the first live test
+(9 December 2026, a 600-light Twinkly string).
+
 ## When a real film reads badly
 
 The result screen has "Send this film to the server, to be looked into". The film (every frame's brightness, and
@@ -115,4 +136,4 @@ never leaves that computer. Then:
 A real film that reads badly is worth more than any pretend one: mend mapper.js until `replay` reads it, then run
 the bench to see that nothing else got worse.
 
-Not yet tried with a real camera or a real light (9 December 2026).
+First tried with a real phone and a real light on 9 December 2026; how well real films read is not yet known.

@@ -1,10 +1,12 @@
 // The mobile view's "Map the lights with this phone's camera".
 //
 // The lights of the scene flash a short code; the phone films them; from the film it is worked out where every
-// part of every light is (studio/js/mapper.js, which the server also hands out as /mapper.js). Filmed from one
-// place that is a flat map, enough for lights on a wall or along the eaves. Filmed from three or more places round
-// the lights it is a map in 3D. The map then replaces the scene's map (the one it replaces is kept: LED Studio's
-// mapping tools can bring it back).
+// part of every light is (studio/js/mapper.js, which the server also hands out as /mapper.js). One film ("pass")
+// makes a flat map, enough for lights on a wall or along the eaves. Further passes add to it: each keeps every
+// light already found where it is and adds only those not found yet, so a light of an odd shape, or one partly
+// behind something, is filmed from wherever shows the rest. Passes from three or more places round the lights
+// also make a map in 3D. The map then replaces the scene's map (the one it replaces is kept: LED Studio's mapping
+// tools can bring it back).
 //
 // A browser lets a page use the camera only over a secure connection, so this needs the server's secure port
 // (server.py, secure.py); from the ordinary address it says where to go instead.
@@ -12,7 +14,7 @@
 // TEST MODE (temporary: see testmode.py): a server started with --test has pretend lights, which no camera can
 // film. There this offers a pretend camera (tools/mapper/sim.mjs, handed out as /pretend-camera.js) that films
 // them as a real one would, from six places round them.
-import { flashPlan, readFilm, flatMap, solve3d, toLayout, fillGaps } from './mapper.js';
+import { flashPlan, readFilm, stackViews, solve3d, toLayout, fillGaps } from './mapper.js';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -26,6 +28,7 @@ const STYLE = `
   #map-sheet header h2 { flex: 1; }
   #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; }
   #map-sheet .map-stage { position: relative; background: #05070d; border-radius: 18px; overflow: hidden; margin: 12px 0; }
+  #map-sheet .map-stage[hidden], #map-sheet .map-over[hidden], #map-sheet .map-bar[hidden] { display: none; }
   #map-sheet .map-stage video, #map-sheet .map-stage canvas { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; touch-action: none; }
   #map-sheet .map-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: rgba(5, 7, 13, .72); color: #fff; font-size: 14.5px; font-weight: 600; }
   #map-sheet .map-bar { height: 4px; background: rgba(255, 255, 255, .25); border-radius: 2px; margin-top: 8px; overflow: hidden; }
@@ -42,13 +45,18 @@ export async function openMapper() {
   if (open) { return; }
   if (!document.getElementById('map-style')) { document.head.append(el('style', { id: 'map-style', textContent: STYLE })); }
   const m = open = { about: null, secure: null, takes: [], stream: null, video: null, pretend: null, alive: true, long: 480 };
-  m.body = el('div');
+  // The camera's picture has a place of its own in the sheet, shown or hidden but never taken out of the page: a
+  // phone stops a video that leaves the page, and it stays stopped (frozen on its last picture) when put back.
+  m.top = el('div'); m.body = el('div');
+  m.noteText = el('span'); m.bar = el('i'); m.barBox = el('div', { className: 'map-bar' }, m.bar);
+  m.note = el('div', { className: 'map-over', hidden: true }, m.noteText, m.barBox);
+  m.cam = el('div', { className: 'map-stage', hidden: true }, m.note);
   m.title = el('h2', { textContent: 'Map the lights' });
   const closer = el('button', { type: 'button', className: 'closer' });
   closer.setAttribute('aria-label', 'Close');
   closer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   closer.addEventListener('click', () => close(m));
-  m.root = el('div', { id: 'map-sheet' }, el('div', { className: 'sheet' }, el('header', {}, m.title, closer), m.body));
+  m.root = el('div', { id: 'map-sheet' }, el('div', { className: 'sheet' }, el('header', {}, m.title, closer), m.top, m.cam, m.body));
   m.root.setAttribute('role', 'dialog');
   m.root.setAttribute('aria-modal', 'true');
   document.body.append(m.root);
@@ -72,15 +80,29 @@ function close(m) {
   open = null;
 }
 
-// Replaces what the sheet shows. buttons: [label, handler, 'primary' | 'ghost', disabled]
+// Replaces what the sheet shows. parts: what to show, in order, CAM standing for the camera's picture (left out,
+// the picture is hidden). buttons: [label, handler, 'primary' | 'ghost', disabled]
+const CAM = { camera: true };
 function show(m, parts, buttons = []) {
-  m.body.textContent = '';
-  m.body.append(...parts.filter(Boolean));
+  const at = parts.indexOf(CAM);
+  m.top.textContent = ''; m.body.textContent = '';
+  m.top.append(...(at < 0 ? parts : parts.slice(0, at)).filter(Boolean));
+  m.body.append(...(at < 0 ? [] : parts.slice(at + 1)).filter(Boolean));
+  m.cam.hidden = at < 0;
+  camNote(m, '');
+  if (at >= 0 && m.video && m.video.paused) { m.video.play().catch(() => {}); }
   for (const [label, handler, kind, disabled] of buttons.filter(Boolean)) {
     const b = el('button', { type: 'button', textContent: label, className: kind || 'ghost', disabled: !!disabled });
     b.addEventListener('click', handler);
     m.body.append(b);
   }
+}
+// Words over the bottom of the camera's picture ('' for none), with a bar that fills if asked for.
+function camNote(m, text, bar) {
+  m.note.hidden = !text;
+  m.noteText.textContent = text || '';
+  m.barBox.hidden = !bar;
+  m.bar.style.width = '0';
 }
 const post = async (path, body) => {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -101,11 +123,12 @@ function start(m) {
   m.plan = flashPlan(a.parts);
   m.long = a.parts > 150 ? 640 : 480;                             // many small parts want a finer picture
   const seconds = Math.ceil(m.plan.seconds + 2);
+  m.word = a.parts === a.leds ? 'lights' : 'groups of lights';      // what one part is, in words
   const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
   const what = a.devices.length === 1 ? a.devices[0].name : `${a.devices.length} lights`;
   const intro = [
-    el('p', { textContent: `This finds where the lights of this scene are (${what}: ${a.parts} parts) by filming them flash for about ${seconds} seconds.` }),
-    el('p', { className: 'hint', textContent: 'Lights on a wall, a window or along the eaves: film once, from in front, for a flat map. A tree, a bush or anything you can walk round: film from four to six places round it, for a map in 3D.' }),
+    el('p', { textContent: `This finds where the lights of this scene are (${what}: ${a.parts} ${m.word}) by filming them flash for about ${seconds} seconds.` }),
+    el('p', { className: 'hint', textContent: 'Lights on a wall, a window or along the eaves: film from in front, for a flat map. If one pass does not catch them all, do another from wherever shows the rest: each pass only adds lights not found yet. A tree, a bush or anything you can walk round: film from four to six places round it, for a map in 3D.' }),
     el('p', { className: 'hint', textContent: 'Whatever is playing stops while the lights flash, and carries on afterwards. Best after dark, or with the room lights down.' })
   ];
   const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
@@ -136,12 +159,14 @@ async function camera(m) {
   if (!m.alive) { stopCamera(m); return; }
   m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
   m.video.setAttribute('playsinline', '');
+  m.cam.prepend(m.video);                                          // into the page once, to stay there
   await m.video.play().catch(() => {});
   ready(m);
 }
 
 function stopCamera(m) {
   if (m.stream) { for (const t of m.stream.getTracks()) { t.stop(); } }
+  if (m.video) { m.video.remove(); }
   m.stream = null; m.video = null;
 }
 
@@ -161,7 +186,8 @@ async function pretendCamera(m) {
     const out = truth.solid ? truth.leds.map((p) => { const d = p.map((v, i) => v - mid[i]), n = Math.hypot(...d) || 1; return d.map((v) => v / n); }) : null;
     const scene = { name: 'pretend lights', leds: truth.leds, parts: m.about.parts, part, out, hides: truth.solid ? 1 : 0, flat: false };
     const luck = sim.dice(20261209);
-    m.pretend = { sim, scene, luck, cams: sim.walkRound(scene, 6, luck, { turn: 60, eye: 1.3 }) };
+    m.pretend = { sim, scene, luck, cams: sim.walkRound(scene, 6, luck, { turn: 60, eye: 1.3 }), canvas: el('canvas', { width: 480, height: 270 }) };
+    m.cam.prepend(m.pretend.canvas);
   } catch (err) {
     show(m, [el('p', { className: 'map-bad', textContent: 'The pretend camera could not be fetched.' })], [['Back', () => start(m)]]);
     return;
@@ -171,54 +197,63 @@ async function pretendCamera(m) {
 
 // ---------- filming ----------
 
+// What the passes kept so far come to, put together: { parts, seen, added, loose } (mapper.js's stackViews).
+const stacked = (m, more) => (m.takes.length || more ? stackViews(more ? [...m.takes, more] : m.takes) : { parts: [], seen: 0, added: [], loose: [] });
+
+// Which parts any of the passes kept so far has found (and one more pass, if given): a true or false for each.
+const foundBy = (m, more) => Array.from({ length: m.plan.parts }, (_, k) => (more ? [...m.takes, more] : m.takes).some((view) => !!view.parts[k]));
+
 function ready(m, problem) {
-  const n = m.takes.length, stage = el('div', { className: 'map-stage' });
+  const n = m.takes.length, total = m.plan.parts, found = foundBy(m).filter(Boolean).length, left = total - found;
   if (m.pretend) {
-    // what the pretend camera sees from the place it stands in for this film: every LED, as a dot
-    const cam = m.pretend.cams[Math.min(n, m.pretend.cams.length - 1)], canvas = el('canvas', { width: cam.width, height: cam.height }), c = canvas.getContext('2d');
+    // what the pretend camera sees from the place it stands in for this pass: every LED, as a dot
+    const cam = m.pretend.cams[Math.min(n, m.pretend.cams.length - 1)], canvas = m.pretend.canvas, c = canvas.getContext('2d');
+    canvas.width = cam.width; canvas.height = cam.height;
     c.fillStyle = '#05070d'; c.fillRect(0, 0, cam.width, cam.height);
     c.fillStyle = '#dbeafe';
     for (const p of m.pretend.scene.leds) { const [x, y, z] = m.pretend.sim.seen(cam, p); if (z > 0) { c.fillRect(x - 1, y - 1, 2, 2); } }
-    stage.append(canvas, el('div', { className: 'map-over', textContent: `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights` }));
-  } else {
-    stage.append(m.video);
   }
-  const most = m.pretend ? m.pretend.cams.length : 8;
+  const most = m.pretend ? m.pretend.cams.length : 12;
   show(m, [
-    el('p', { textContent: n === 0 ? 'Fit all of the lights in the picture, then hold the phone still, or prop it against something.'
-      : `Filmed from ${n} place${n === 1 ? '' : 's'}. For a map in 3D, move about a sixth of the way round the lights, to your right, and film again${n < 3 ? ' (three places at least; six is better for something solid)' : ''}.` }),
-    stage,
+    n === 0 ? el('p', { textContent: 'Fit as much of the lights in the picture as you can, then hold the phone still, or prop it against something.' })
+      : el('p', { textContent: `Found so far: ${found} of ${total} ${m.word}` + (left ? ` (${left} to go).` : '. That is all of them.') }),
+    n === 0 ? null : el('p', { className: 'hint', textContent: left
+      ? 'Another pass keeps every light already found where it is, and only adds those not found yet. Move to where the missing ones show, and keep some of the found ones in the picture too: they are what lines the new pass up with the rest.'
+      : 'Make the map, or for a map in 3D film from more places round the lights.' }),
+    CAM,
     problem ? el('p', { className: 'map-bad', textContent: problem }) : null,
-    el('p', { className: 'hint', textContent: `The lights will flash for about ${Math.ceil(m.plan.seconds + 2)} seconds. Keep the phone still until they stop.` })
+    el('p', { className: 'hint', textContent: `The lights will flash for about ${Math.ceil(m.plan.seconds + 2)} seconds. Keep the phone still until they stop.`
+      + (n ? ' For a map in 3D, move about a sixth of the way round the lights, to your right, for each pass (three places at least; six is better for something solid).' : '') })
   ], [
-    n < most ? [n ? 'Film from here too' : 'Film from here', () => film(m), n >= 3 ? 'ghost' : 'primary'] : null,
-    n === 1 ? ['Make a flat map from this film', () => finish(m, false), 'ghost'] : null,
-    n >= 3 ? ['Make the 3D map', () => finish(m, true), 'primary'] : null,
+    n < most ? [n ? 'Do another pass' : 'Film from here', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
+    n ? [n === 1 ? 'Make a flat map from this pass' : `Make a flat map from these ${n} passes`, () => finish(m, false), left ? 'ghost' : 'primary'] : null,
+    n >= 3 ? ['Make the 3D map', () => finish(m, true), 'ghost'] : null,
     n ? ['Start again', () => { m.takes = []; ready(m); }, 'ghost'] : null
   ]);
+  if (m.pretend) { camNote(m, `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights`); }
 }
 
 async function film(m) {
-  const note = el('span', { textContent: 'Getting the lights ready…' }), bar = el('i'), over = el('div', { className: 'map-over' }, note, el('div', { className: 'map-bar' }, bar));
-  const stage = el('div', { className: 'map-stage' }, m.pretend ? el('canvas', { width: 480, height: 270 }) : m.video, over);
-  show(m, [el('p', { textContent: 'Keep the phone still.' }), stage]);
+  show(m, [el('p', { textContent: 'Keep the phone still.' }), CAM]);
+  camNote(m, 'Getting the lights ready…', true);
   let shot;
   try {
-    shot = m.pretend ? await pretendFilm(m, note) : await realFilm(m, note, bar);
+    shot = m.pretend ? await pretendFilm(m) : await realFilm(m);
   } catch (err) {
     if (m.alive) { ready(m, err.message); }
     return;
   }
   if (!m.alive) { return; }
-  note.textContent = 'Reading the film…';
+  camNote(m, 'Reading the film…');
   await wait(0.05);                                               // (lets the words show before the sums start)
   const view = readFilm(shot.frames, shot.width, shot.height, m.plan);
   if (m.alive) { result(m, shot, view); }
 }
 
 // Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
-async function realFilm(m, note, bar) {
+async function realFilm(m) {
   const video = m.video, vw = video.videoWidth, vh = video.videoHeight;
+  if (video.paused) { await video.play().catch(() => {}); }
   if (!vw || !vh) { throw new Error('The camera is not giving a picture yet. Try again in a moment.'); }
   const scale = m.long / Math.max(vw, vh), W = Math.round(vw * scale), H = Math.round(vh * scale);
   const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
@@ -242,11 +277,15 @@ async function realFilm(m, note, bar) {
       return { seconds: s.seconds, lit: btoa(String.fromCharCode(...bits)) };
     });
     const said = await post('api/map/flash', { steps });
-    note.textContent = 'Filming. Keep still…';
+    m.noteText.textContent = 'Filming. Keep still…';
     const total = said.seconds + 1.2, began = performance.now();
     while (m.alive && (performance.now() - began) / 1000 < total) {
-      bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
+      m.bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
       await wait(0.1);
+    }
+    // (a camera that stopped giving pictures part way must not pass for a film that shows nothing)
+    if (m.alive && frames.length < 6 * total) {
+      throw new Error(`The camera gave too few pictures to read (${frames.length} in ${Math.round(total)} seconds). Check that nothing else is using the camera, and film again.`);
     }
   } finally {
     on = false;
@@ -257,8 +296,8 @@ async function realFilm(m, note, bar) {
 
 // TEST MODE (temporary: see testmode.py): the pretend camera's film, made in a moment. The pretend lights are not
 // flashed for it; the film shows what they would have done.
-async function pretendFilm(m, note) {
-  note.textContent = 'TEST MODE: the pretend camera is filming the pretend lights…';
+async function pretendFilm(m) {
+  m.noteText.textContent = 'TEST MODE: the pretend camera is filming the pretend lights…';
   await wait(0.05);
   const p = m.pretend, cam = p.cams[Math.min(m.takes.length, p.cams.length - 1)];
   const shot = p.sim.film(p.scene, cam, m.plan, p.luck, p.sim.PHONE);
@@ -294,34 +333,42 @@ async function sendFilm(m, shot, view, button) {
 // ---------- what a film showed ----------
 
 function result(m, shot, view) {
-  // the film's brightest frame (the lights all on), with a dot where each part was found
+  // the film's brightest frame (the lights all on), with a dot where each part was found: bright where this pass
+  // found one that no pass had before, faint where it was known already
   let best = shot.frames[0], most = -1;
   for (let j = 0; j < shot.frames.length; j += 2) { let s = 0; const a = shot.frames[j].lum; for (let p = 0; p < a.length; p += 37) { s += a[p]; } if (s > most) { most = s; best = shot.frames[j]; } }
   const canvas = el('canvas', { width: shot.width, height: shot.height }), c = canvas.getContext('2d');
   const image = c.createImageData(shot.width, shot.height);
   for (let i = 0, p = 0; i < best.lum.length; i++, p += 4) { const v = Math.min(255, best.lum[i] * 0.6); image.data[p] = image.data[p + 1] = image.data[p + 2] = v; image.data[p + 3] = 255; }
   c.putImageData(image, 0, 0);
-  const total = m.plan.parts;
+  const total = m.plan.parts, n = m.takes.length, before = foundBy(m), after = view.ok ? foundBy(m, view).filter(Boolean).length : 0;
+  const loose = view.ok && n > 0 && stacked(m, view).loose.includes(n);          // shares too little with the earlier passes to be lined up with them
+  let fresh = 0;
   if (view.ok) {
     view.parts.forEach((part, k) => {
       if (!part) { return; }
-      c.fillStyle = `hsl(${205 + 125 * k / Math.max(1, total - 1)} 95% 62%)`;
-      c.beginPath(); c.arc(part.x, part.y, Math.max(2.2, shot.width / 160), 0, 6.2832); c.fill();
+      const known = before[k];
+      if (!known) { fresh++; }
+      c.fillStyle = known ? 'rgba(148, 163, 184, .75)' : `hsl(${205 + 125 * k / Math.max(1, total - 1)} 95% 62%)`;
+      c.beginPath(); c.arc(part.x, part.y, Math.max(known ? 1.6 : 2.2, shot.width / (known ? 220 : 160)), 0, 6.2832); c.fill();
     });
   }
   const share = view.ok ? view.seen / total : 0;
-  const flat = m.takes.length === 0;
   show(m, [
-    el('p', { textContent: view.ok ? `Found ${view.seen} of ${total} parts in this film.` : 'This film could not be read.' }),
+    el('p', { textContent: !view.ok ? 'This film could not be read.'
+      : n === 0 ? `Found ${view.seen} of ${total} ${m.word} in this pass.`
+        : `This pass saw ${view.seen} ${m.word}, ${fresh} of them not found before.` + ` Keeping it makes ${after} of ${total}.` }),
     el('div', { className: 'map-stage' }, canvas),
     !view.ok ? el('p', { className: 'map-bad', textContent: view.problem })
-      : share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half the parts were seen. That is to be expected of something solid seen from one side; for a flat map, move so that all of the lights are in view, closer if they are small in the picture, and film again.' })
-        : view.shake >= 6 ? el('p', { className: 'map-warn', textContent: 'The phone moved a good deal during this film. Propping it against something gives a better map.' }) : null,
-    view.ok ? el('p', { className: 'hint', textContent: 'The dots run from blue at the first part to pink at the last. If they sit on the lights, keep the film.' }) : null
+      : loose ? el('p', { className: 'map-warn', textContent: 'This pass shares too few lights with the earlier ones to be lined up with them for a flat map (it takes at least four that were found before). For a flat map, film again with more of the found lights in the picture. For a map in 3D, keep it: there it counts as it is.' })
+        : view.shake >= 6 ? el('p', { className: 'map-warn', textContent: 'The phone moved a good deal during this film. Propping it against something gives a better map.' })
+          : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half were found. If the rest are out of the picture or hidden from here, keep this and do another pass from where they show. If they were in plain view, move closer and film again.' }) : null,
+    view.ok ? el('p', { className: 'hint', textContent: n === 0 ? 'The dots run from blue at the first light on the wire to pink at the last. If they sit on the lights, keep the pass.'
+      : 'Colored dots are lights this pass adds; gray ones were found before and stay where they were. If the dots sit on the lights, keep the pass.' }) : null
   ], [
-    view.ok ? ['Keep this film', () => { m.takes.push(view); ready(m); }, 'primary'] : null,
+    view.ok ? ['Keep this pass', () => { m.takes.push(view); ready(m); }, 'primary'] : null,
     ['Film again from here', () => film(m), view.ok ? 'ghost' : 'primary'],
-    !flat || !view.ok ? null : ['Keep it and make a flat map', () => { m.takes.push(view); finish(m, false); }, 'ghost'],
+    n ? ['Back without keeping it', () => ready(m), 'ghost'] : null,
     ['Send this film to the server, to be looked into', (ev) => sendFilm(m, shot, view, ev.currentTarget), 'ghost']
   ]);
 }
@@ -358,11 +405,13 @@ async function finish(m, round) {
     const answer = solve3d(m.takes, { turn: 60, way: 1 });
     if (!answer.ok) { ready(m, answer.problem); return; }
     layout = ledPlaces(m.about.devices, answer.points);
-    words = `Placed ${answer.found + answer.once} of ${answer.parts} parts in 3D from ${m.takes.length} films (${answer.once} of them seen from one place only). By the films, you moved about ${Math.round(answer.turn)}° each time, to your ${answer.way > 0 ? 'right' : 'left'}.`;
+    words = `Placed ${answer.found + answer.once} of ${answer.parts} ${m.word} in 3D from ${m.takes.length} passes (${answer.once} of them seen from one place only). By the films, you moved about ${Math.round(answer.turn)}° each time, to your ${answer.way > 0 ? 'right' : 'left'}.`;
   } else {
-    const view = m.takes[0];
-    layout = ledPlaces(m.about.devices, view.parts.map((p) => (p ? [p.x, -p.y, 0] : null)));
-    words = `A flat map from one film: ${view.seen} of ${m.plan.parts} parts were seen, and the rest placed between their neighbors.`;
+    const so = stacked(m), n = m.takes.length, left = m.plan.parts - so.seen;
+    layout = ledPlaces(m.about.devices, Array.from({ length: m.plan.parts }, (_, k) => (so.parts[k] ? [so.parts[k].x, -so.parts[k].y, 0] : null)));
+    words = `A flat map from ${n === 1 ? 'one pass' : n + ' passes'}: ${so.seen} of ${m.plan.parts} ${m.word} were found`
+      + (left ? `, and the other ${left} placed between their neighbors along the wire.` : '.')
+      + (so.loose.length ? ` ${so.loose.length === 1 ? 'One pass' : so.loose.length + ' passes'} could not be lined up with the rest and ${so.loose.length === 1 ? 'was' : 'were'} left out.` : '');
   }
   if (m.alive) { preview(m, layout, words); }
 }
@@ -407,7 +456,7 @@ function preview(m, layout, words) {
         el('p', { className: 'hint', textContent: 'Designs made for the old map still play; their shapes follow the new one. To go back, use LED Studio\'s mapping tools on a computer.' })],
       [['Done', () => close(m), 'primary']]);
     }, 'primary'],
-    ['Film more places', () => ready(m), 'ghost'],
+    ['Do another pass', () => ready(m), 'ghost'],
     ['Start again', () => { m.takes = []; ready(m); }, 'ghost']
   ]);
 }
