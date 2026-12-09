@@ -53,6 +53,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import govee
 import hue
+try:                                                # TEST MODE, temporary: to be removed when the owner says so
+    import testmode
+except ImportError:
+    testmode = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -3287,8 +3291,23 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 ips = [ip for ip in body.get("ips", []) if isinstance(ip, str)][:32] if isinstance(body.get("ips", []), list) else []
+                if testmode is not None and testmode.ACTIVE and (sub.startswith("api/setup/hue/") or sub in ("api/setup/find", "api/setup/read")):
+                    # TEST MODE (temporary: see testmode.py): real Twinkly and Hue lights are left alone
+                    raise StudioError("Test mode: only pretend Govee lights can be set up. Restart the server without --test for real lights.")
                 if sub == "api/setup/govee/find":
-                    self._send(200, setup_govee_find(ips))
+                    found = setup_govee_find(ips)
+                    if testmode is not None and testmode.ACTIVE:        # TEST MODE (temporary: see testmode.py)
+                        found["test"] = testmode.state()
+                    self._send(200, found)
+                elif sub == "api/setup/govee/pretend" and testmode is not None and testmode.ACTIVE:
+                    try:                                                # TEST MODE (temporary: see testmode.py)
+                        if body.get("clear"):
+                            testmode.clear()
+                        else:
+                            testmode.add(body.get("sku"))
+                    except ValueError as e:
+                        raise StudioError(str(e))
+                    self._send(200, testmode.state())
                 elif sub == "api/setup/govee/step":
                     self._send(200, setup_govee_step(body))
                 elif sub == "api/setup/govee/read":

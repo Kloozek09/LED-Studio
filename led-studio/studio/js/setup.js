@@ -221,7 +221,9 @@ async function goveeFind(w) {
   show(w, 2, 'Looking for your Govee lights…', [el('p', { className: 'setup-hint', textContent: 'Asking the Govee lights on your network to answer. This takes a few seconds.' })],
     [['Back', () => welcome(w), 'quiet']]);
   try {
-    w.govee.devices = (await ask('govee/find', { ips: w.govee.extra })).devices;
+    const found = await ask('govee/find', { ips: w.govee.extra });
+    w.govee.devices = found.devices;
+    w.govee.test = found.test || null;                  // TEST MODE (temporary: see testmode.py)
   } catch (err) {
     if (!w.alive || w.at !== 'govee-find') { return; }
     show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => goveeFind(w), 'primary']]);
@@ -264,6 +266,7 @@ function goveeDevices(w, problem) {
   address.addEventListener('keydown', (e) => { if (e.key === 'Enter') { addNow(); } });
   const none = !g.devices.length;
   const row = show(w, 2, none ? 'No Govee lights answered' : 'Choose a Govee light', [
+    g.test ? goveeTestPanel(w) : null,
     none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch.' })
       : el('p', { textContent: g.devices.length === 1 ? 'This light answered. Select it to carry on.' : 'These lights answered. Choose one; the others can be added afterwards, to the same scene or to their own.' }),
     none ? null : list,
@@ -281,6 +284,34 @@ function goveeDevices(w, problem) {
   if (none) { next.hidden = true; }
   g.device = null;
   if (g.devices.length === 1) { pick(g.devices[0], list.firstElementChild); }
+}
+
+// TEST MODE, temporary: to be removed when the owner says so (see testmode.py). A server started with --test finds
+// only pretend Govee lights; this adds one of any model in the model info database, or clears them.
+function goveeTestPanel(w) {
+  const t = w.govee.test;
+  const pick = el('select', { id: 'govee-pretend' });
+  pick.setAttribute('aria-label', 'Model of the pretend light');
+  const group = (label, list) => {
+    const box = el('optgroup', { label });
+    for (const m of list) { box.append(el('option', { value: m.sku, textContent: `${m.sku}${m.name ? ' · ' + m.name : ''}${m.shape ? ' (' + m.shape + ')' : ''}` })); }
+    return box;
+  };
+  pick.append(group('Known light by light', t.models.filter((m) => m.known)), group('Others (set up as before)', t.models.filter((m) => !m.known)));
+  if (w.govee.pretendLast) { pick.value = w.govee.pretendLast; }
+  const said = el('p', { className: 'setup-bad' });
+  const act = async (body) => {
+    try { await ask('govee/pretend', body); } catch (err) { said.textContent = err.message; return; }
+    goveeFind(w);
+  };
+  const add = el('button', { type: 'button', textContent: 'Add pretend light' });
+  add.addEventListener('click', () => { w.govee.pretendLast = pick.value; act({ sku: pick.value }); });
+  const clear = el('button', { type: 'button', textContent: 'Clear pretend lights' });
+  clear.addEventListener('click', () => act({ clear: true }));
+  return el('div', { className: 'setup-more' },
+    el('p', { className: 'setup-warn', textContent: 'TEST MODE: only pretend Govee lights are found here, and nothing is sent to a real light. Add a pretend light of any model, then choose it below and carry on as with a real one.' }),
+    el('div', { className: 'setup-line' }, pick, add, t.lights.length ? clear : null),
+    said);
 }
 
 function goveeShape(w, problem) {
