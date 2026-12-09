@@ -189,19 +189,6 @@
   },
   {
    "make": "govee",
-   "model": "H60A1",
-   "name": "12inch Ceiling Light",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.03 or newer on Wi-Fi hardware 1.02.00",
-   "app_segments": 6500,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
    "model": "H6117",
    "name": "Dream Color strip light, 2 x 5 m",
    "kind": "strip",
