@@ -177,62 +177,6 @@
   },
   {
    "make": "govee",
-   "model": "H6006",
-   "name": "Wi-Fi+BLE RGBWW LED Bulb",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6008",
-   "name": "Wi-Fi+BLE RGBWW LED Bulb",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H600A",
-   "name": "Wi-Fi+BLE RGBWW LED Bulb",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H600D",
-   "name": "Wi-Fi+BLE RGBWW LED Bulb",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6010",
-   "name": "Wi-Fi+BLE RGBWW LED Bulb",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "app_segments": 6500,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
    "model": "H6038",
    "name": "Govee Wall Sconce",
    "live": true,
@@ -1052,24 +996,6 @@
   },
   {
    "make": "govee",
-   "model": "H61C3",
-   "name": "RGBIC neon rope light for desks, 3 m",
-   "kind": "neon rope",
-   "driven": "sections",
-   "length_m": 3,
-   "leds": 252,
-   "led_pitch_cm": 1.19,
-   "source": "https://community.govee.com/support/faqs/specs",
-   "confidence": "official",
-   "note": "The maker gives 42 sections, 14 a metre.",
-   "live": true,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01"
-  },
-  {
-   "make": "govee",
    "model": "H61C5",
    "name": "RGBIC neon rope light for desks, 5 m",
    "kind": "neon rope",
@@ -1329,14 +1255,6 @@
    "source": "https://us.govee.com/products/govee-christmas-outdoor-sphere-net-light",
    "confidence": "official",
    "note": "The larger size of the H6350: one net, 16 strands of 20 LEDs. Drawn 5 ft across. Govee does not publish the order its LEDs are wired in, nor how many colors it takes at a time."
-  },
-  {
-   "make": "govee",
-   "model": "H6631",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
   },
   {
    "make": "govee",
@@ -2605,14 +2523,6 @@
    "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
    "app_segments": 15,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H8048",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "confidence": "community"
   },
   {
