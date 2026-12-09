@@ -85,3 +85,34 @@ camera yet.
   same way each time. Telling the solver which way you moved (`way`) rules out a mirror image, which can otherwise
   come out when the light is small in the picture.
 - Two places are not enough to tell how far round you moved; say so (`turn`), or film from a third.
+
+## Where it runs for real: the mobile view
+
+The mapping screen is in the mobile view, not in LED Studio: "Timers and more" > "Map the lights with this phone's
+camera" (`mapview.js`, fetched only when asked for). It needs the camera, and a phone hands a page its camera only
+over a secure connection, so the server also answers on a secure port with a certificate it makes for itself
+(`secure.py`; the Remote's port + 363, so 8443 beside 8080; `--secure-port` to choose, 0 for none). The first visit
+from each phone shows a "not private" warning to tap through, because no phone can know a home-made certificate.
+
+What the server does for it (`engine.py`, "mapping the lights with a camera"): says what the scene's parts are
+(`GET api/map`), flashes the steps the page sends, each for as long as it says (`POST api/map/flash`; whatever was
+playing stops and comes back afterwards), and keeps the finished map (`POST api/map/save`; the map it replaces is
+backed up like any other).
+
+In test mode the screen offers a pretend camera: `sim.mjs` itself, handed out as `/pretend-camera.js`, filming the
+pretend lights from six places round them. That is how the whole path was tried without a real light or camera.
+
+## When a real film reads badly
+
+The result screen has "Send this film to the server, to be looked into". The film (every frame's brightness, and
+what the phone made of it) is kept in `map-films/` beside the scene's other files, the twelve newest only, and
+never leaves that computer. Then:
+
+    node replay.mjs <film>            what mapper.js makes of it now, beside what the phone found
+    node replay.mjs <film> picture    and a picture of the lights all on, a mark on every part found
+    node replay.mjs <film> frames     and a picture of every step of the code as filmed
+
+A real film that reads badly is worth more than any pretend one: mend mapper.js until `replay` reads it, then run
+the bench to see that nothing else got worse.
+
+Not yet tried with a real camera or a real light (9 December 2026).

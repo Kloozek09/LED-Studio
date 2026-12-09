@@ -35,3 +35,5 @@ led-studio/studio/my-effects/.deleted
 
 # TEST MODE's own files (temporary: to be removed with test mode when the owner says so; see led-studio/testmode.py)
 led-studio/test-mode-data/
+led-studio/secure/
+led-studio/map-films/

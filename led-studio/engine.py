@@ -110,7 +110,12 @@ STATIC = {
     "/runtime/Led.js": (os.path.join("runtime", "Led.js"), "text/javascript; charset=utf-8"),
     "/runtime/Compose.js": (os.path.join("runtime", "Compose.js"), "text/javascript; charset=utf-8"),  # Effect Wizard effects
     "/layout.json": ("layout.json", "application/json; charset=utf-8"),      # the same file LED Studio edits
+    # mapping the lights with the phone's camera: the screen, and the sums that read the film (the Studio's own copy)
+    "/mapview.js": ("mapview.js", "text/javascript; charset=utf-8"),
+    "/mapper.js": (os.path.join("studio", "js", "mapper.js"), "text/javascript; charset=utf-8"),
 }
+if testmode is not None and testmode.ACTIVE:            # TEST MODE (temporary: see testmode.py): a pretend camera for pretend lights
+    STATIC["/pretend-camera.js"] = (os.path.join("tools", "mapper", "sim.mjs"), "text/javascript; charset=utf-8")
 MAX_DESIGN = 40 * 1024 * 1024
 # Sent with the effect runner (effect-worker.js), where effect scripts are run. The browser then lets that
 # worker load nothing and connect to nothing: no requests to this server, the lights or the internet.
@@ -2128,6 +2133,206 @@ def studio_save_layout(raw):
     return {"saved": True, "backup": "layout-backups/" + dated, "remoteCopy": False}
 
 
+# ---------- mapping the lights with a camera ----------
+# The mobile view films the lights flashing a code and works out from the film where each part of them is
+# (mapview.js, studio/js/mapper.js). What is done here: say what the scene's parts are, flash the steps the page
+# asks for, each for exactly as long as it says, and keep the map it sends back.
+#
+# A PART is what can be told apart on film: an LED, or, on a light that is sent fewer colors than it has LEDs, the
+# run of LEDs one color goes to. Parts are numbered through every light of the scene in turn, so that one film
+# places them all, each light where it is beside the others.
+
+MAPPING = {"thread": None, "stop": threading.Event(), "lock": threading.Lock()}
+
+
+def map_runs(c):
+    """Which of a controller's LEDs each of its parts is: [(first, past the last)]."""
+    frame = getattr(c, "frame", 0) or c.leds
+    if c.kind == "govee" and 0 < frame < c.leds:
+        return [(j * c.leds // frame, (j + 1) * c.leds // frame) for j in range(frame)]
+    return [(j, j + 1) for j in range(c.leds)]
+
+
+def map_about():
+    """What the mapping screen needs to know before it starts."""
+    devices, first = [], 0
+    for c in CONTROLLERS:
+        parts = len(map_runs(c))
+        devices.append({"name": c.name, "kind": c.kind, "leds": c.leds, "parts": parts, "first": first})
+        first += parts
+    thread = MAPPING["thread"]
+    return {"parts": first, "leds": sum(c.leds for c in CONTROLLERS), "devices": devices, "busy": bool(thread and thread.is_alive()),
+            "test": bool(testmode is not None and testmode.ACTIVE)}      # TEST MODE (temporary: see testmode.py)
+
+
+def map_flash(body):
+    """Flashes the steps the page asks for: {"steps": [{"seconds", "lit": which parts, a bit each, in base64}]}.
+    Whatever was playing is stopped for it and comes back afterwards. Answers once the lights are taken and the
+    first step is about to show, so the page knows how long to go on filming: {"seconds", "parts"}."""
+    if body.get("stop"):
+        MAPPING["stop"].set()
+        return {"stopped": True}
+    if not CONTROLLERS:
+        raise StudioError("The lights have not been set up yet.")
+    total, steps = map_about()["parts"], []
+    try:
+        for step in body["steps"]:
+            seconds, bits = float(step["seconds"]), base64.b64decode(str(step["lit"]))
+            if not 0.1 <= seconds <= 3 or len(bits) != (total + 7) // 8:
+                raise ValueError
+            steps.append((seconds, [bool(bits[k >> 3] >> (k & 7) & 1) for k in range(total)]))
+        if not 1 <= len(steps) <= 60 or sum(sec for sec, _ in steps) > 45:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise StudioError("Bad request.")
+    with MAPPING["lock"]:
+        if MAPPING["thread"] and MAPPING["thread"].is_alive():
+            raise StudioError("The lights are flashing already. Wait for them to finish.")
+        was = None                                      # what was playing, to carry on with afterwards
+        if STREAMER.feeding() and STREAMER.current not in (ENDS_ID, PREVIEW_ID):
+            was = (STREAMER.current, list(STREAMER.playlist) if STREAMER.playlist else None, STREAMER.seconds)
+        STREAMER.stop()
+        with STREAMER.gate:
+            _, errors = on_all(lambda c: c.go_live())
+        if len(errors) == len(CONTROLLERS):
+            if was:
+                STREAMER.play(*was)
+            raise StudioError(errors[0])
+        stop = MAPPING["stop"] = threading.Event()
+        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop), daemon=True)
+        MAPPING["thread"].start()
+    note("Flashing the mapping code: %d parts, %d steps, %.1f s" % (total, len(steps), sum(sec for sec, _ in steps)))
+    return {"seconds": round(MAP_LEAD + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
+
+
+MAP_LEAD = 0.6              # seconds the lights stay dark before the first step, once they are taken
+
+
+def map_run(steps, was, stop):
+    sock, shading = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
+    try:
+        for c in CONTROLLERS:                           # a Govee light is not to shade one part into the next
+            if c.kind == "govee":
+                shading.append((c, c.blend))
+                c.blend = False
+        pictures = []
+        for _, lit in steps:                            # every step's colors for every controller, ready before the first
+            blocks, part = [], 0
+            for c in CONTROLLERS:
+                block = bytearray(c.leds * c.bytes_per_led)
+                for first, past in map_runs(c):
+                    if lit[part]:
+                        for j in range(first, past):
+                            o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)       # four-color strings take white first
+                            block[o:o + 3] = b"\xff\xff\xff"
+                    part += 1
+                blocks.append(bytes(block))
+            pictures.append(blocks)
+        dark = [bytes(c.leds * c.bytes_per_led) for c in CONTROLLERS]
+
+        def show(blocks, until):
+            # Sent at once and then again a few times a second (a light leaves the frame-by-frame mode if frames
+            # stop coming), but not just before the next step is due: a light takes frames only so fast, and one
+            # sent then would make it miss the step's first.
+            while not stop.is_set():
+                for c, block in zip(CONTROLLERS, blocks):
+                    if c.ready():
+                        c.send(sock, block)
+                left = until - time.monotonic()
+                if left <= 0.22:
+                    stop.wait(max(0.0, left))
+                    return
+                stop.wait(0.12)
+
+        due = time.monotonic() + MAP_LEAD
+        show(dark, due)
+        for (seconds, _), blocks in zip(steps, pictures):
+            due += seconds
+            show(blocks, due)
+        if not stop.is_set():
+            show(dark, time.monotonic() + 0.3)
+    except Exception:
+        note("Flashing the mapping code was stopped by an error:" + chr(10) + traceback.format_exc())
+    finally:
+        sock.close()
+        for c, blend in shading:
+            c.blend = blend
+
+        def hand_back(c):
+            try:
+                c.end_live()
+            except Exception as e:
+                note("%s could not be handed back cleanly (%s: %s)" % (c.name, e.__class__.__name__, e))
+        with STREAMER.gate:
+            if not STREAMER.alive():
+                for waiting in [POOL.submit(hand_back, c) for c in list(CONTROLLERS)]:
+                    waiting.result()
+        note("Flashing the mapping code is over; the lights were handed back")
+        if was and not stop.is_set():
+            STREAMER.play(*was)
+
+
+def map_save(body):
+    """Keeps the map the page worked out: {"coords": [x, up, z for every LED], "tall"}. The map it replaces is kept,
+    as with every change of map (LED Studio's mapping tools can bring it back). Nothing is sent to the lights."""
+    try:
+        with open(LAYOUT, encoding="utf-8") as f:
+            layout = json.load(f)
+        total, coords = int(layout["ledCount"]), body["coords"]
+        if len(coords) != 3 * total or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or abs(v) > 50 for v in coords):
+            raise ValueError
+    except (OSError, KeyError, TypeError, ValueError):
+        raise StudioError("That map does not match these lights.")
+    layout["coords"] = [round(float(v), 5) for v in coords]
+    tall = body.get("tall")
+    if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.02 <= tall <= 6:
+        layout["tall"] = round(float(tall), 4)
+    else:
+        layout.pop("tall", None)
+    layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
+    return studio_save_layout(json.dumps(layout).encode("utf-8"))
+
+
+MAP_FILMS = os.path.join(DATA, "map-films")
+MAX_FILM = 200 * 1024 * 1024
+
+
+def map_film(raw):
+    """Keeps a film the mapping screen sent, at its owner's asking, for finding out why it read badly
+    (tools/mapper/replay.mjs reads it again). A line of JSON, then the frames' brightness; gzipped or not. The
+    twelve newest are kept. They never leave this computer."""
+    zipped = raw[:2] == bytes([0x1f, 0x8b])
+    if not zipped and raw[:1] != b"{":
+        raise StudioError("That is not a film.")
+    os.makedirs(MAP_FILMS, exist_ok=True)
+    name = "film-%s%s" % (time.strftime("%Y%m%d-%H%M%S"), ".lsfilm.gz" if zipped else ".lsfilm")
+    with open(os.path.join(MAP_FILMS, name), "wb") as f:
+        f.write(raw)
+    for old in sorted(n for n in os.listdir(MAP_FILMS) if n.startswith("film-"))[:-12]:
+        try:
+            os.remove(os.path.join(MAP_FILMS, old))
+        except OSError:
+            pass
+    note("A mapping film was kept for looking into: %s (%.1f MB)" % (name, len(raw) / 1048576))
+    return {"saved": name, "bytes": len(raw)}
+
+
+def map_pretend():
+    """TEST MODE (temporary: see testmode.py): where the pretend lights "really" are, for the mobile view's pretend
+    camera to film. A light with a shape of its own has that shape, wired in its secret order; any other runs round
+    a frame. Lights stand side by side. {"leds": [[x, up, z]], "solid": is the far side hidden}."""
+    leds, solid = [], False
+    for n, c in enumerate(CONTROLLERS):
+        form = catalog.layout("govee", c.sku) if c.kind == "govee" else None
+        if form and catalog.pixels("govee", c.sku) == c.leds:
+            coords, tall = govee_shape_places(c.sku, None, testmode.wired(c.ip))
+            solid = solid or form["shape"] == "dome"
+        else:
+            coords, tall = govee_places("frame" if c.leds >= 8 else "line", c.leds), 1.0
+        leds += [[round(coords[3 * i] + 2.6 * n, 4), round(coords[3 * i + 1] * tall, 4), round(coords[3 * i + 2], 4)] for i in range(c.leds)]
+    return {"leds": leds, "solid": solid}
+
+
 # ---------- setting up: finding the lights on the network and reading what they are ----------
 # LED Studio's first-run wizard uses these. Everything here only asks the lights about themselves, the way the
 # Twinkly app does when it looks for them; the one thing that changes is this server's own config.json and layout.json.
@@ -3385,6 +3590,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, f.read(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
             self._send(200, get_state())
+        elif self.path == "/api/map":
+            self._send(200, map_about())
+        elif self.path == "/api/map/pretend" and testmode is not None and testmode.ACTIVE:     # TEST MODE (temporary: see testmode.py)
+            self._send(200, map_pretend())
         elif self.path == "/api/backup":
             data = make_backup()
             self.send_response(200)
@@ -3458,6 +3667,26 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "Bad preview"})
                 return
             self._send(200, {"saved": uid})
+            return
+        if self.path == "/api/map/film":
+            raw = self._upload(MAX_FILM)
+            try:
+                if not raw:
+                    raise StudioError("That film is too long to keep.")
+                self._send(200, map_film(raw))
+            except StudioError as e:
+                self._send(400, {"error": str(e)})
+            return
+        if self.path in ("/api/map/flash", "/api/map/save"):     # mapping the lights with the phone's camera
+            try:
+                body = json.loads(self._upload(4 * 1024 * 1024) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+                self._send(200, map_flash(body) if self.path == "/api/map/flash" else map_save(body))
+            except ValueError:
+                self._send(400, {"error": "Bad request."})
+            except (StudioError, ControllerError) as e:
+                self._send(400, {"error": str(e)})
             return
         if self.path == "/api/restore":
             raw = self._upload(MAX_BACKUP)

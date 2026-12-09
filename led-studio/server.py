@@ -16,6 +16,8 @@ added later keep their files in <data>/scenes/<id>/.
   --config <file>   the first scene's controllers, and the port   LED_STUDIO_CONFIG    default: config.json beside this file
   --data <folder>   library, previews, settings, the scene list   LED_STUDIO_DATA      default: the folder this file is in
   --layout <file>   the first scene's 3D mapping                  LED_STUDIO_LAYOUT    default: layout.json beside this file
+  --secure-port <n> secure (https) port for the mobile view,      LED_STUDIO_SECURE_PORT  default: the Remote's port + 363 (8443)
+                    for its camera; 0 for none
   --port <number>   port to listen on, for both pages             LED_STUDIO_PORT      default: as set on LED Studio's Advanced
                                                                                        page, else the port in the config, else 8080
   --clear-pin       forget the PINs (the mobile view's and Preset Protection's), then stop. A running server notices at once.
@@ -671,6 +673,7 @@ def report():
              "Running for %d h %d min, %s" % (up // 3600, up % 3600 // 60, "started without a window" if NO_WINDOW else "started with somewhere to print"),
              "Program folder: %s" % HERE, "Data folder: %s" % os.path.abspath(MAIN_DATA),
              "Ports: the Remote on %s, LED Studio on %s%s" % (PORTS["remote"], PORTS["studio"], " (fixed with --port)" if FIXED_PORT is not None else ""),
+             "Secure port (https, for the camera): %s" % (SECURE["port"] or "none: " + (SECURE["why"] or "not opened")),
              "PIN: %s; Preset Protection: %s; detailed logging: %s" % (
                  ("on, also for LED Studio" if pin.get("studio") else "on, for the Remote") if pin else "off",
                  "on" if protect_record() else "off", "on" if LOG["detail"] else "off"),
@@ -1304,6 +1307,59 @@ def valid_port(value):
     return isinstance(value, int) and not isinstance(value, bool) and 1024 <= value <= 65535
 
 
+# ---------- the secure port ----------
+# A phone's browser lets a page use the camera only over a secure (https) connection, and the mobile view maps the
+# lights with the camera. So the mobile view is also on a secure port, with a certificate this server makes for
+# itself (secure.py); the first visit from each phone shows a warning to tap through. It is the Remote's port plus
+# 363 (8443 for 8080) unless --secure-port says otherwise (0 for none), and stays where it is until the server is
+# started again, whatever the Advanced page does to the other ports. LED Studio itself is not on it.
+
+SECURE = {"port": 0, "why": "", "addresses": []}
+
+
+class SecureListener(Listener):
+    context = None
+
+    def get_request(self):
+        sock, address = self.socket.accept()
+        sock.settimeout(30)                              # the greeting is done by the thread that answers, not here
+        return self.context.wrap_socket(sock, server_side=True, do_handshake_on_connect=False), address
+
+    def handle_error(self, request, client_address):
+        # A browser that does not know the certificate yet hangs up in the middle of the greeting, and so does
+        # anything that speaks plain http to this port: neither is worth a line in the log.
+        if not isinstance(sys.exc_info()[1], OSError):
+            super().handle_error(request, client_address)
+
+
+def open_secure(remote):
+    """Starts answering on the secure port. Whatever goes wrong is kept in SECURE["why"]; the server runs without."""
+    wanted = option("secure-port", os.environ.get("LED_STUDIO_SECURE_PORT"))
+    try:
+        port = int(wanted) if wanted is not None else (remote + 363 if remote + 363 <= 65535 else remote - 363)
+    except ValueError:
+        port = -1
+    if wanted is not None and port == 0:
+        SECURE["why"] = "switched off (--secure-port 0)"
+        return
+    if not valid_port(port) or port in LISTENERS:
+        SECURE["why"] = "port %s cannot be used for it" % (wanted if wanted is not None else port)
+        return
+    try:
+        import secure
+        import ssl
+        context, named, fresh = secure.context(os.path.join(MAIN_DATA, "secure"))
+        server = SecureListener(("0.0.0.0", port), Front)
+        server.context = context
+    except Exception as e:                               # no ssl in this Python, the port is taken, the folder cannot be written
+        SECURE["why"] = "%s: %s" % (e.__class__.__name__, e)
+        log("The secure port %d could not be opened: %s" % (port, SECURE["why"]))
+        return
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    SECURE.update(port=port, addresses=named, server=server)
+    log("The mobile view is also on the secure port %d%s" % (port, " (a certificate was made for it: %s)" % ", ".join(named) if fresh else ""))
+
+
 def saved_ports():
     """The ports to use: the one given at start-up, else the ones chosen on the Advanced page, else config.json's."""
     if FIXED_PORT is not None:
@@ -1492,6 +1548,9 @@ class Front(BaseHTTPRequestHandler):
                     self._send(200, f.read(), "text/html; charset=utf-8")
             else:
                 self._send(401, {"error": "pin"})
+            return
+        if path == "/api/secure" and self.command == "GET":       # for the mobile view: where its secure port is, and whether this is it
+            self._send(200, {"port": SECURE["port"], "secure": self.server.server_address[1] == SECURE["port"] and bool(SECURE["port"])})
             return
         if path == "/api/unlock" and self.command == "POST":
             pin = (self._json(200) or {}).get("pin")
@@ -1737,6 +1796,7 @@ if __name__ == "__main__":
         print(problem.replace(" Nothing was changed.", "") + " Is LED Studio already running?", flush=True)
         sys.exit(1)
     PORTS["remote"], PORTS["studio"] = remote, studio
+    open_secure(remote)
     try:
         with open(os.path.join(MAIN_DATA, "server.pid"), "w", encoding="utf-8") as f:
             f.write(str(os.getpid()))
@@ -1747,6 +1807,10 @@ if __name__ == "__main__":
         lights = sum(c.leds for c in s["engine"].CONTROLLERS)
         print('Scene "%s": %s' % (s["name"], "%d lights on %d controllers" % (lights, len(s["engine"].CONTROLLERS)) if lights else "not set up yet"), flush=True)
     print("The Remote is on port %d; LED Studio on port %d at /studio/" % (remote, studio), flush=True)
+    if SECURE["port"]:
+        print("The Remote is also on the secure port %d (https), for mapping the lights with a phone's camera" % SECURE["port"], flush=True)
+    else:
+        print("No secure port (%s): mapping the lights with a phone's camera will not work" % (SECURE["why"] or "not opened"), flush=True)
     if not any(s["engine"].CONTROLLERS for s in SCENES):
         print("Not set up yet: open /studio/ in a computer's browser and follow the setup.", flush=True)
     # Until it is told to stop: by Ctrl+C, by the system (SIGTERM, as a service is stopped), or by a file named

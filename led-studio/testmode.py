@@ -56,6 +56,12 @@ def _wired(ip):
     return order
 
 
+def wired(ip):
+    """A pretend light's secret wiring (None if it has no shape of its own, or is no pretend light)."""
+    with _lock:
+        return _wired(ip) if ip in _lights else None
+
+
 def _told(ip, name, data=None):
     """What stands in for govee.command: a pretend light takes in the colors it is sent; nothing leaves this machine."""
     with _lock:

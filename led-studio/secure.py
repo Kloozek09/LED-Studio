@@ -1,0 +1,158 @@
+"""A certificate of LED Studio's own, for a secure (https) port.
+
+A phone's browser lets a page use the camera only over a secure connection. The mobile view maps the lights with
+the camera (mapview.js), so the server also answers on a secure port, with a certificate it makes for itself the
+first time: there is no other kind for a machine on a home network, which has no public name for anyone to vouch
+for. A browser cannot know such a certificate, so the first visit from each phone shows a warning to tap through;
+after that the connection is encrypted like any other.
+
+Only Python's own library is used, so the key and the certificate are built here: a 2048-bit RSA key and an X.509
+certificate naming this machine's addresses on the home network, signed with its own key.
+"""
+import base64
+import hashlib
+import ipaddress
+import json
+import os
+import secrets
+import socket
+import ssl
+import time
+
+DAYS = 397                                  # browsers refuse certificates that last longer than 398 days
+SMALL = [p for p in range(3, 2000, 2) if all(p % q for q in range(3, int(p ** 0.5) + 1, 2))]
+
+
+def _prime(bits):
+    """A random prime of this many bits (Miller-Rabin: the chance of a wrong answer is far below one in 2^80)."""
+    while True:
+        n = secrets.randbits(bits) | (1 << (bits - 1)) | (1 << (bits - 2)) | 1
+        if any(n % p == 0 for p in SMALL):
+            continue
+        d, r = n - 1, 0
+        while d % 2 == 0:
+            d, r = d // 2, r + 1
+        for _ in range(40):
+            x = pow(secrets.randbelow(n - 3) + 2, d, n)
+            if x in (1, n - 1):
+                continue
+            for _ in range(r - 1):
+                x = x * x % n
+                if x == n - 1:
+                    break
+            else:
+                break
+        else:
+            return n
+
+
+def _der(tag, body):
+    n = len(body)
+    return bytes([tag]) + (bytes([n]) if n < 128 else bytes([0x80 | len(n.to_bytes((n.bit_length() + 7) // 8, "big"))]) + n.to_bytes((n.bit_length() + 7) // 8, "big")) + body
+
+
+def _int(n):
+    return _der(0x02, n.to_bytes(n.bit_length() // 8 + 1, "big"))
+
+
+def _seq(*parts):
+    return _der(0x30, b"".join(parts))
+
+
+def _oid(dotted):
+    parts = [int(p) for p in dotted.split(".")]
+    body = bytes([40 * parts[0] + parts[1]])
+    for p in parts[2:]:
+        chunk = [p & 0x7F]
+        while p > 0x7F:
+            p >>= 7
+            chunk.append(0x80 | (p & 0x7F))
+        body += bytes(reversed(chunk))
+    return _der(0x06, body)
+
+
+def _pem(kind, der):
+    text = base64.b64encode(der).decode("ascii")
+    return "-----BEGIN %s-----\n%s\n-----END %s-----\n" % (kind, "\n".join(text[i:i + 64] for i in range(0, len(text), 64)), kind)
+
+
+RSA_SIGNED = _seq(_oid("1.2.840.113549.1.1.11"), _der(0x05, b""))      # sha256WithRSAEncryption
+
+
+def make(names, addresses):
+    """(certificate, key), both as PEM text: for these host names and addresses, signed by its own key."""
+    e = 65537
+    while True:
+        p, q = _prime(1024), _prime(1024)
+        n, phi = p * q, (p - 1) * (q - 1)
+        if p != q and n.bit_length() == 2048 and phi % e:
+            break
+    d = pow(e, -1, phi)
+    key = _seq(_int(0), _int(n), _int(e), _int(d), _int(p), _int(q), _int(d % (p - 1)), _int(d % (q - 1)), _int(pow(q, -1, p)))
+    name = _seq(_der(0x31, _seq(_oid("2.5.4.3"), _der(0x0C, b"LED Studio"))))
+    now = time.time()
+    when = lambda t: _der(0x17, time.strftime("%y%m%d%H%M%SZ", time.gmtime(t)).encode("ascii"))
+    also = b"".join(_der(0x82, h.encode("ascii")) for h in names) + b"".join(_der(0x87, ipaddress.ip_address(a).packed) for a in addresses)
+    extensions = _seq(
+        _seq(_oid("2.5.29.17"), _der(0x04, _seq(also))),                                    # the names it is good for
+        _seq(_oid("2.5.29.19"), _der(0x04, _seq())),                                        # not one that signs others
+        _seq(_oid("2.5.29.15"), _der(0x04, _der(0x03, bytes([5, 0xA0])))),                  # for signing and key exchange
+        _seq(_oid("2.5.29.37"), _der(0x04, _seq(_oid("1.3.6.1.5.5.7.3.1")))))               # for a server
+    body = _seq(_der(0xA0, _int(2)), _int(secrets.randbits(63) | 1), RSA_SIGNED, name, _seq(when(now - 86400), when(now + DAYS * 86400)), name,
+                _seq(_seq(_oid("1.2.840.113549.1.1.1"), _der(0x05, b"")), _der(0x03, b"\x00" + _seq(_int(n), _int(e)))),
+                _der(0xA3, extensions))
+    digest = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(body).digest()
+    padded = b"\x00\x01" + b"\xff" * (256 - 3 - len(digest)) + b"\x00" + digest
+    signature = pow(int.from_bytes(padded, "big"), d, n).to_bytes(256, "big")
+    return _pem("CERTIFICATE", _seq(body, RSA_SIGNED, _der(0x03, b"\x00" + signature))), _pem("RSA PRIVATE KEY", key)
+
+
+def addresses():
+    """This machine's addresses on the home network (never an address out on the internet)."""
+    found = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            found.add(info[4][0])
+    except OSError:
+        pass
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        probe.connect(("192.0.2.1", 9))                  # nothing is sent: this only asks which address would be used
+        found.add(probe.getsockname()[0])
+        probe.close()
+    except OSError:
+        pass
+    return sorted(a for a in found if ipaddress.ip_address(a).is_private and not a.startswith("127."))
+
+
+def context(folder):
+    """What a secure port needs, from the certificate kept in `folder` (made now if there is none, if it is about to
+    run out, or if this machine has an address it does not name). (context, the addresses it names, made afresh?)"""
+    cert, key, about = (os.path.join(folder, n) for n in ("certificate.pem", "key.pem", "certificate.json"))
+    mine, fresh = addresses(), False
+    try:
+        with open(about, encoding="utf-8") as f:
+            said = json.load(f)
+        good = said["until"] - time.time() > 30 * 86400 and set(mine) <= set(said["addresses"]) and os.path.exists(cert) and os.path.exists(key)
+    except (OSError, ValueError, KeyError, TypeError):
+        said, good = {}, False
+    if not good:
+        os.makedirs(folder, exist_ok=True)
+        named = sorted(set(mine) | set(said.get("addresses") or []))[-16:]
+        cert_text, key_text = make(["localhost"], ["127.0.0.1"] + named)
+        with open(key, "w", encoding="ascii") as f:
+            f.write(key_text)
+        try:
+            os.chmod(key, 0o600)                         # the key is this server's alone
+        except OSError:
+            pass
+        with open(cert, "w", encoding="ascii") as f:
+            f.write(cert_text)
+        said = {"addresses": named, "until": time.time() + DAYS * 86400}
+        with open(about, "w", encoding="utf-8") as f:
+            json.dump(said, f)
+        fresh = True
+    made = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    made.minimum_version = ssl.TLSVersion.TLSv1_2
+    made.load_cert_chain(cert, key)
+    return made, said["addresses"], fresh

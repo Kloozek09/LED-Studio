@@ -1,0 +1,413 @@
+// The mobile view's "Map the lights with this phone's camera".
+//
+// The lights of the scene flash a short code; the phone films them; from the film it is worked out where every
+// part of every light is (studio/js/mapper.js, which the server also hands out as /mapper.js). Filmed from one
+// place that is a flat map, enough for lights on a wall or along the eaves. Filmed from three or more places round
+// the lights it is a map in 3D. The map then replaces the scene's map (the one it replaces is kept: LED Studio's
+// mapping tools can bring it back).
+//
+// A browser lets a page use the camera only over a secure connection, so this needs the server's secure port
+// (server.py, secure.py); from the ordinary address it says where to go instead.
+//
+// TEST MODE (temporary: see testmode.py): a server started with --test has pretend lights, which no camera can
+// film. There this offers a pretend camera (tools/mapper/sim.mjs, handed out as /pretend-camera.js) that films
+// them as a real one would, from six places round them.
+import { flashPlan, readFilm, flatMap, solve3d, toLayout, fillGaps } from './mapper.js';
+
+const el = (tag, props, ...kids) => {
+  const node = document.createElement(tag);
+  Object.assign(node, props || {});
+  for (const k of kids) { if (k !== null && k !== undefined && k !== false) { node.append(k); } }
+  return node;
+};
+const STYLE = `
+  #map-sheet { position: fixed; inset: 0; z-index: 30; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; }
+  #map-sheet header { display: flex; align-items: center; gap: 10px; }
+  #map-sheet header h2 { flex: 1; }
+  #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; }
+  #map-sheet .map-stage { position: relative; background: #05070d; border-radius: 18px; overflow: hidden; margin: 12px 0; }
+  #map-sheet .map-stage video, #map-sheet .map-stage canvas { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; touch-action: none; }
+  #map-sheet .map-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: rgba(5, 7, 13, .72); color: #fff; font-size: 14.5px; font-weight: 600; }
+  #map-sheet .map-bar { height: 4px; background: rgba(255, 255, 255, .25); border-radius: 2px; margin-top: 8px; overflow: hidden; }
+  #map-sheet .map-bar i { display: block; height: 100%; width: 0; background: #34d399; }
+  #map-sheet .map-bad { color: var(--bad, #f87171); }
+  #map-sheet .map-warn { color: var(--warn, #fbbf24); font-size: 13px; }
+  #map-sheet .ghost + .primary, #map-sheet .primary + .ghost, #map-sheet .primary + .primary { margin-top: 8px; }
+  #map-sheet a.primary { text-align: center; text-decoration: none; box-sizing: border-box; }
+`;
+
+let open = null;                // the mapper that is showing, if any
+
+export async function openMapper() {
+  if (open) { return; }
+  if (!document.getElementById('map-style')) { document.head.append(el('style', { id: 'map-style', textContent: STYLE })); }
+  const m = open = { about: null, secure: null, takes: [], stream: null, video: null, pretend: null, alive: true, long: 480 };
+  m.body = el('div');
+  m.title = el('h2', { textContent: 'Map the lights' });
+  const closer = el('button', { type: 'button', className: 'closer' });
+  closer.setAttribute('aria-label', 'Close');
+  closer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  closer.addEventListener('click', () => close(m));
+  m.root = el('div', { id: 'map-sheet' }, el('div', { className: 'sheet' }, el('header', {}, m.title, closer), m.body));
+  m.root.setAttribute('role', 'dialog');
+  m.root.setAttribute('aria-modal', 'true');
+  document.body.append(m.root);
+  document.body.style.overflow = 'hidden';
+  show(m, [el('p', { className: 'hint', textContent: 'Asking the server about the lights…' })]);
+  try {
+    [m.about, m.secure] = await Promise.all([fetch('api/map').then((r) => r.json()), fetch('api/secure').then((r) => r.json()).catch(() => ({ port: 0 }))]);
+  } catch (err) {
+    show(m, [el('p', { className: 'map-bad', textContent: 'The server did not answer. Close this and try again.' })]);
+    return;
+  }
+  if (m.alive) { start(m); }
+}
+
+function close(m) {
+  m.alive = false;
+  stopCamera(m);
+  fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+  m.root.remove();
+  document.body.style.overflow = '';
+  open = null;
+}
+
+// Replaces what the sheet shows. buttons: [label, handler, 'primary' | 'ghost', disabled]
+function show(m, parts, buttons = []) {
+  m.body.textContent = '';
+  m.body.append(...parts.filter(Boolean));
+  for (const [label, handler, kind, disabled] of buttons.filter(Boolean)) {
+    const b = el('button', { type: 'button', textContent: label, className: kind || 'ghost', disabled: !!disabled });
+    b.addEventListener('click', handler);
+    m.body.append(b);
+  }
+}
+const post = async (path, body) => {
+  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const said = await res.json().catch(() => ({}));
+  if (!res.ok) { throw new Error(said.error || 'The server did not answer.'); }
+  return said;
+};
+const wait = (seconds) => new Promise((ok) => setTimeout(ok, seconds * 1000));
+
+// ---------- before filming ----------
+
+function start(m) {
+  const a = m.about;
+  if (!a.parts) {
+    show(m, [el('p', { textContent: 'The lights have not been set up yet. Set them up in LED Studio on a computer first.' })]);
+    return;
+  }
+  m.plan = flashPlan(a.parts);
+  m.long = a.parts > 150 ? 640 : 480;                             // many small parts want a finer picture
+  const seconds = Math.ceil(m.plan.seconds + 2);
+  const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  const what = a.devices.length === 1 ? a.devices[0].name : `${a.devices.length} lights`;
+  const intro = [
+    el('p', { textContent: `This finds where the lights of this scene are (${what}: ${a.parts} parts) by filming them flash for about ${seconds} seconds.` }),
+    el('p', { className: 'hint', textContent: 'Lights on a wall, a window or along the eaves: film once, from in front, for a flat map. A tree, a bush or anything you can walk round: film from four to six places round it, for a map in 3D.' }),
+    el('p', { className: 'hint', textContent: 'Whatever is playing stops while the lights flash, and carries on afterwards. Best after dark, or with the room lights down.' })
+  ];
+  const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
+  if (canFilm) {
+    show(m, intro, [['Start the camera', () => camera(m), 'primary'], pretend]);
+    return;
+  }
+  // Not a secure page: the browser will not hand over the camera here. Say where it will.
+  const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}` : '';
+  show(m, [...intro,
+    el('p', { textContent: 'A phone lets a page use its camera only over a secure connection, which this address is not.' }),
+    there ? el('p', { className: 'hint', textContent: 'Open the secure address below. The first time, the phone warns that the connection is not private: that is because the certificate is this server\'s own, which no phone can know. Choose "Advanced" (or "Show details"), then carry on to the site. It is still your own server on your own network.' })
+      : el('p', { className: 'map-bad', textContent: 'This server has no secure port open (LED Studio > Advanced > Problem report says why), so the camera cannot be used.' }),
+    there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null,
+    a.test ? el('p', { className: 'map-warn', textContent: 'TEST MODE: these are pretend lights, which no camera can film. The pretend camera films them as a real one would.' }) : null
+  ], [pretend]);
+}
+
+async function camera(m) {
+  show(m, [el('p', { className: 'hint', textContent: 'Starting the camera. If the phone asks, allow it.' })]);
+  try {
+    m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+  } catch (err) {
+    show(m, [el('p', { className: 'map-bad', textContent: 'The camera could not be started' + (err && err.name === 'NotAllowedError' ? ': it was not allowed. Allow the camera for this page in the browser\'s settings, then try again.' : '.') })],
+      [['Back', () => start(m)]]);
+    return;
+  }
+  if (!m.alive) { stopCamera(m); return; }
+  m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
+  m.video.setAttribute('playsinline', '');
+  await m.video.play().catch(() => {});
+  ready(m);
+}
+
+function stopCamera(m) {
+  if (m.stream) { for (const t of m.stream.getTracks()) { t.stop(); } }
+  m.stream = null; m.video = null;
+}
+
+// ---------- TEST MODE (temporary: see testmode.py): the pretend camera ----------
+
+async function pretendCamera(m) {
+  show(m, [el('p', { className: 'hint', textContent: 'Fetching the pretend camera…' })]);
+  try {
+    const [sim, truth] = await Promise.all([import('./pretend-camera.js'), fetch('api/map/pretend').then((r) => r.json())]);
+    const part = new Int32Array(m.about.leds);
+    let led = 0;
+    for (const d of m.about.devices) {
+      for (let k = 0; k < d.parts; k++) { for (let j = Math.floor(k * d.leds / d.parts); j < Math.floor((k + 1) * d.leds / d.parts); j++) { part[led + j] = d.first + k; } }
+      led += d.leds;
+    }
+    const mid = [0, 1, 2].map((i) => truth.leds.reduce((s, p) => s + p[i], 0) / truth.leds.length);
+    const out = truth.solid ? truth.leds.map((p) => { const d = p.map((v, i) => v - mid[i]), n = Math.hypot(...d) || 1; return d.map((v) => v / n); }) : null;
+    const scene = { name: 'pretend lights', leds: truth.leds, parts: m.about.parts, part, out, hides: truth.solid ? 1 : 0, flat: false };
+    const luck = sim.dice(20261209);
+    m.pretend = { sim, scene, luck, cams: sim.walkRound(scene, 6, luck, { turn: 60, eye: 1.3 }) };
+  } catch (err) {
+    show(m, [el('p', { className: 'map-bad', textContent: 'The pretend camera could not be fetched.' })], [['Back', () => start(m)]]);
+    return;
+  }
+  if (m.alive) { ready(m); }
+}
+
+// ---------- filming ----------
+
+function ready(m, problem) {
+  const n = m.takes.length, stage = el('div', { className: 'map-stage' });
+  if (m.pretend) {
+    // what the pretend camera sees from the place it stands in for this film: every LED, as a dot
+    const cam = m.pretend.cams[Math.min(n, m.pretend.cams.length - 1)], canvas = el('canvas', { width: cam.width, height: cam.height }), c = canvas.getContext('2d');
+    c.fillStyle = '#05070d'; c.fillRect(0, 0, cam.width, cam.height);
+    c.fillStyle = '#dbeafe';
+    for (const p of m.pretend.scene.leds) { const [x, y, z] = m.pretend.sim.seen(cam, p); if (z > 0) { c.fillRect(x - 1, y - 1, 2, 2); } }
+    stage.append(canvas, el('div', { className: 'map-over', textContent: `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights` }));
+  } else {
+    stage.append(m.video);
+  }
+  const most = m.pretend ? m.pretend.cams.length : 8;
+  show(m, [
+    el('p', { textContent: n === 0 ? 'Fit all of the lights in the picture, then hold the phone still, or prop it against something.'
+      : `Filmed from ${n} place${n === 1 ? '' : 's'}. For a map in 3D, move about a sixth of the way round the lights, to your right, and film again${n < 3 ? ' (three places at least; six is better for something solid)' : ''}.` }),
+    stage,
+    problem ? el('p', { className: 'map-bad', textContent: problem }) : null,
+    el('p', { className: 'hint', textContent: `The lights will flash for about ${Math.ceil(m.plan.seconds + 2)} seconds. Keep the phone still until they stop.` })
+  ], [
+    n < most ? [n ? 'Film from here too' : 'Film from here', () => film(m), n >= 3 ? 'ghost' : 'primary'] : null,
+    n === 1 ? ['Make a flat map from this film', () => finish(m, false), 'ghost'] : null,
+    n >= 3 ? ['Make the 3D map', () => finish(m, true), 'primary'] : null,
+    n ? ['Start again', () => { m.takes = []; ready(m); }, 'ghost'] : null
+  ]);
+}
+
+async function film(m) {
+  const note = el('span', { textContent: 'Getting the lights ready…' }), bar = el('i'), over = el('div', { className: 'map-over' }, note, el('div', { className: 'map-bar' }, bar));
+  const stage = el('div', { className: 'map-stage' }, m.pretend ? el('canvas', { width: 480, height: 270 }) : m.video, over);
+  show(m, [el('p', { textContent: 'Keep the phone still.' }), stage]);
+  let shot;
+  try {
+    shot = m.pretend ? await pretendFilm(m, note) : await realFilm(m, note, bar);
+  } catch (err) {
+    if (m.alive) { ready(m, err.message); }
+    return;
+  }
+  if (!m.alive) { return; }
+  note.textContent = 'Reading the film…';
+  await wait(0.05);                                               // (lets the words show before the sums start)
+  const view = readFilm(shot.frames, shot.width, shot.height, m.plan);
+  if (m.alive) { result(m, shot, view); }
+}
+
+// Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
+async function realFilm(m, note, bar) {
+  const video = m.video, vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) { throw new Error('The camera is not giving a picture yet. Try again in a moment.'); }
+  const scale = m.long / Math.max(vw, vh), W = Math.round(vw * scale), H = Math.round(vh * scale);
+  const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
+  const frames = [];
+  let on = true;
+  const grab = () => {
+    if (!on || frames.length >= 700) { return; }
+    c.drawImage(video, 0, 0, W, H);
+    const rgba = c.getImageData(0, 0, W, H).data, lum = new Uint8Array(W * H);
+    for (let i = 0, p = 0; i < lum.length; i++, p += 4) { lum[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8; }
+    frames.push({ t: performance.now() / 1000, lum });
+  };
+  // every frame the camera gives, where the browser says when there is one; else twenty-five times a second
+  const each = video.requestVideoFrameCallback ? () => { grab(); if (on) { video.requestVideoFrameCallback(each); } } : null;
+  const timer = each ? (video.requestVideoFrameCallback(each), 0) : setInterval(grab, 40);
+  try {
+    await wait(0.6);                                              // the film has to begin before the code does
+    const steps = m.plan.steps.map((s) => {
+      const bits = new Uint8Array(Math.ceil(m.plan.parts / 8));
+      s.lit.forEach((v, k) => { if (v) { bits[k >> 3] |= 1 << (k & 7); } });
+      return { seconds: s.seconds, lit: btoa(String.fromCharCode(...bits)) };
+    });
+    const said = await post('api/map/flash', { steps });
+    note.textContent = 'Filming. Keep still…';
+    const total = said.seconds + 1.2, began = performance.now();
+    while (m.alive && (performance.now() - began) / 1000 < total) {
+      bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
+      await wait(0.1);
+    }
+  } finally {
+    on = false;
+    clearInterval(timer);
+  }
+  return { frames, width: W, height: H };
+}
+
+// TEST MODE (temporary: see testmode.py): the pretend camera's film, made in a moment. The pretend lights are not
+// flashed for it; the film shows what they would have done.
+async function pretendFilm(m, note) {
+  note.textContent = 'TEST MODE: the pretend camera is filming the pretend lights…';
+  await wait(0.05);
+  const p = m.pretend, cam = p.cams[Math.min(m.takes.length, p.cams.length - 1)];
+  const shot = p.sim.film(p.scene, cam, m.plan, p.luck, p.sim.PHONE);
+  return { frames: shot.frames, width: shot.width, height: shot.height };
+}
+
+// ---------- a film, sent to the server to be looked into ----------
+
+// When a film reads badly, the film itself says why. This sends it (a line of JSON about it, then every frame's
+// brightness, gzipped where the browser can) to the server, which keeps it on its own computer, where
+// tools/mapper/replay.mjs reads it again. Only when asked: it is, after all, a film of somebody's home.
+async function sendFilm(m, shot, view, button) {
+  button.disabled = true;
+  button.textContent = 'Sending the film…';
+  try {
+    const about = { version: 1, width: shot.width, height: shot.height, parts: m.plan.parts, frames: shot.frames.length,
+      times: shot.frames.map((f) => +f.t.toFixed(4)), pretend: !!m.pretend, take: m.takes.length + 1, devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })),
+      browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null,
+      read: { ok: view.ok, problem: view.problem || '', seen: view.seen, shake: view.shake, noise: view.noise, start: view.start, sync: view.sync } };
+    const pieces = [new TextEncoder().encode(JSON.stringify(about) + String.fromCharCode(10))];
+    for (const f of shot.frames) { pieces.push(f.lum instanceof Uint8Array ? f.lum : Uint8Array.from(f.lum, (v) => Math.max(0, Math.min(255, Math.round(v))))); }
+    let body = new Blob(pieces);
+    if (typeof CompressionStream === 'function') { body = await new Response(body.stream().pipeThrough(new CompressionStream('gzip'))).blob(); }
+    const res = await fetch('api/map/film', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body });
+    const said = await res.json().catch(() => ({}));
+    button.textContent = res.ok ? `Sent (${(said.bytes / 1048576).toFixed(1)} MB), kept on the server as ${said.saved}` : (said.error || 'The film could not be sent.');
+  } catch (err) {
+    button.textContent = 'The film could not be sent.';
+    button.disabled = false;
+  }
+}
+
+// ---------- what a film showed ----------
+
+function result(m, shot, view) {
+  // the film's brightest frame (the lights all on), with a dot where each part was found
+  let best = shot.frames[0], most = -1;
+  for (let j = 0; j < shot.frames.length; j += 2) { let s = 0; const a = shot.frames[j].lum; for (let p = 0; p < a.length; p += 37) { s += a[p]; } if (s > most) { most = s; best = shot.frames[j]; } }
+  const canvas = el('canvas', { width: shot.width, height: shot.height }), c = canvas.getContext('2d');
+  const image = c.createImageData(shot.width, shot.height);
+  for (let i = 0, p = 0; i < best.lum.length; i++, p += 4) { const v = Math.min(255, best.lum[i] * 0.6); image.data[p] = image.data[p + 1] = image.data[p + 2] = v; image.data[p + 3] = 255; }
+  c.putImageData(image, 0, 0);
+  const total = m.plan.parts;
+  if (view.ok) {
+    view.parts.forEach((part, k) => {
+      if (!part) { return; }
+      c.fillStyle = `hsl(${205 + 125 * k / Math.max(1, total - 1)} 95% 62%)`;
+      c.beginPath(); c.arc(part.x, part.y, Math.max(2.2, shot.width / 160), 0, 6.2832); c.fill();
+    });
+  }
+  const share = view.ok ? view.seen / total : 0;
+  const flat = m.takes.length === 0;
+  show(m, [
+    el('p', { textContent: view.ok ? `Found ${view.seen} of ${total} parts in this film.` : 'This film could not be read.' }),
+    el('div', { className: 'map-stage' }, canvas),
+    !view.ok ? el('p', { className: 'map-bad', textContent: view.problem })
+      : share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half the parts were seen. That is to be expected of something solid seen from one side; for a flat map, move so that all of the lights are in view, closer if they are small in the picture, and film again.' })
+        : view.shake >= 6 ? el('p', { className: 'map-warn', textContent: 'The phone moved a good deal during this film. Propping it against something gives a better map.' }) : null,
+    view.ok ? el('p', { className: 'hint', textContent: 'The dots run from blue at the first part to pink at the last. If they sit on the lights, keep the film.' }) : null
+  ], [
+    view.ok ? ['Keep this film', () => { m.takes.push(view); ready(m); }, 'primary'] : null,
+    ['Film again from here', () => film(m), view.ok ? 'ghost' : 'primary'],
+    !flat || !view.ok ? null : ['Keep it and make a flat map', () => { m.takes.push(view); finish(m, false); }, 'ghost'],
+    ['Send this film to the server, to be looked into', (ev) => sendFilm(m, shot, view, ev.currentTarget), 'ghost']
+  ]);
+}
+
+// ---------- the map ----------
+
+// A place for every LED, from a place for every part. A light that is sent fewer colors than it has LEDs has a run
+// of LEDs to each part: they are spread along the line from one part's place to the next, as the wire runs.
+export function ledPlaces(devices, parts) {
+  const filled = fillGaps(parts, parts.length), out = [];
+  for (const d of devices) {
+    const mine = filled.slice(d.first, d.first + d.parts);
+    if (d.parts === d.leds) { out.push(...mine); continue; }
+    const gaps = [];
+    for (let k = 1; k < mine.length; k++) { if (mine[k] && mine[k - 1]) { gaps.push(Math.hypot(...mine[k].map((v, i) => v - mine[k - 1][i]))); } }
+    gaps.sort((a, b) => a - b);
+    const usual = gaps[gaps.length >> 1] || 0;
+    for (let j = 0; j < d.leds; j++) {
+      const f = Math.min(d.parts - 1, Math.max(0, (j + 0.5) * d.parts / d.leds - 0.5)), k = Math.min(d.parts - 1, Math.floor(f)), a = mine[k], b = mine[Math.min(d.parts - 1, k + 1)];
+      if (!a || !b) { out.push(a || b || null); continue; }
+      const apart = Math.hypot(...b.map((v, i) => v - a[i]));
+      // (where the wire jumps, from the end of one strand to the start of the next, an LED stays with its own part)
+      out.push(apart > 3 * usual ? (f - k < 0.5 ? a : b) : a.map((v, i) => v + (b[i] - v) * (f - k)));
+    }
+  }
+  return toLayout(out);
+}
+
+async function finish(m, round) {
+  show(m, [el('p', { className: 'hint', textContent: round ? 'Working out the map from the films. This takes a few seconds…' : 'Working out the map…' })]);
+  await wait(0.05);
+  let layout, words;
+  if (round) {
+    const answer = solve3d(m.takes, { turn: 60, way: 1 });
+    if (!answer.ok) { ready(m, answer.problem); return; }
+    layout = ledPlaces(m.about.devices, answer.points);
+    words = `Placed ${answer.found + answer.once} of ${answer.parts} parts in 3D from ${m.takes.length} films (${answer.once} of them seen from one place only). By the films, you moved about ${Math.round(answer.turn)}° each time, to your ${answer.way > 0 ? 'right' : 'left'}.`;
+  } else {
+    const view = m.takes[0];
+    layout = ledPlaces(m.about.devices, view.parts.map((p) => (p ? [p.x, -p.y, 0] : null)));
+    words = `A flat map from one film: ${view.seen} of ${m.plan.parts} parts were seen, and the rest placed between their neighbors.`;
+  }
+  if (m.alive) { preview(m, layout, words); }
+}
+
+function preview(m, layout, words) {
+  const canvas = el('canvas', { width: 600, height: 420 }), c = canvas.getContext('2d'), n = layout.coords.length / 3;
+  let turn = 0.5, drag = null;
+  const draw = () => {
+    c.fillStyle = '#05070d'; c.fillRect(0, 0, 600, 420);
+    const tall = layout.tall, size = Math.min(240, 320 / Math.max(tall, 0.2)), points = [];
+    for (let i = 0; i < n; i++) {
+      const x = layout.coords[3 * i], y = layout.coords[3 * i + 1] * tall, z = layout.coords[3 * i + 2];
+      const depth = z * Math.cos(turn) - x * Math.sin(turn);     // towards the eye, which looks from a little above
+      points.push([300 + size * (x * Math.cos(turn) + z * Math.sin(turn)), 370 - size * y + 0.16 * size * depth, depth, i]);
+    }
+    points.sort((a, b) => a[2] - b[2]);
+    for (const [px, py, depth, i] of points) {
+      c.globalAlpha = 0.55 + 0.45 * Math.min(1, Math.max(0, (depth + 1) / 2));
+      c.fillStyle = `hsl(${205 + 125 * i / Math.max(1, n - 1)} 95% 64%)`;
+      c.beginPath(); c.arc(px, py, n > 600 ? 1.6 : 2.6, 0, 6.2832); c.fill();
+    }
+    c.globalAlpha = 1;
+  };
+  canvas.addEventListener('pointerdown', (e) => { drag = e.clientX; canvas.setPointerCapture(e.pointerId); });
+  canvas.addEventListener('pointermove', (e) => { if (drag !== null) { turn += (e.clientX - drag) * 0.012; drag = e.clientX; draw(); } });
+  canvas.addEventListener('pointerup', () => { drag = null; });
+  draw();
+  show(m, [
+    el('p', { textContent: words }),
+    el('div', { className: 'map-stage' }, canvas),
+    el('p', { className: 'hint', textContent: 'This is the map: blue is the first light on the wire, pink the last. Drag to turn it. Using it replaces the scene\'s map; the old one is kept, and LED Studio\'s mapping tools can bring it back.' })
+  ], [
+    ['Use this map', async () => {
+      try {
+        await post('api/map/save', { coords: layout.coords, tall: layout.tall });
+      } catch (err) {
+        preview(m, layout, words + ' ' + err.message);
+        return;
+      }
+      stopCamera(m);
+      show(m, [el('p', { textContent: 'The map was saved. Designs play on it from now on.' }),
+        el('p', { className: 'hint', textContent: 'Designs made for the old map still play; their shapes follow the new one. To go back, use LED Studio\'s mapping tools on a computer.' })],
+      [['Done', () => close(m), 'primary']]);
+    }, 'primary'],
+    ['Film more places', () => ready(m), 'ghost'],
+    ['Start again', () => { m.takes = []; ready(m); }, 'ghost']
+  ]);
+}

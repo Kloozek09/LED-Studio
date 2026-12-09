@@ -6,7 +6,9 @@
 // adds: blur and glare round each LED, noise, a wandering hand, exposure that breathes, frames caught half way
 // through a change, a light that answers late, reflections, a lamp or a television in the background, the far side
 // of a tree hidden by the tree. What mapper.js makes of the film is then measured against the truth.
-import { eigen } from '../../studio/js/mapper.js';
+//
+// It imports nothing, so that in TEST MODE (temporary: see testmode.py) the server can hand this one file to the
+// mobile view as its pretend camera (/pretend-camera.js).
 
 export function dice(seed) {                                      // the same numbers every time for the same seed
   let a = seed >>> 0;
@@ -284,6 +286,28 @@ export function film(sc, cam, plan, r, options = {}) {
 }
 
 // ---------- how good was the answer ----------
+
+// (the same sum as mapper.js's, kept here too so that this file needs no other)
+function eigen(a) {                                              // a symmetric table -> values, smallest first, and their vectors
+  const n = a.length, A = a.map((r) => r.slice()), V = A.map((_, i) => A.map((__, j) => (i === j ? 1 : 0)));
+  for (let sweep = 0; sweep < 80; sweep++) {
+    let off = 0;
+    for (let i = 0; i < n; i++) { for (let j = i + 1; j < n; j++) { off += A[i][j] * A[i][j]; } }
+    if (off < 1e-24) { break; }
+    for (let p = 0; p < n - 1; p++) {
+      for (let q = p + 1; q < n; q++) {
+        if (Math.abs(A[p][q]) < 1e-300) { continue; }
+        const theta = (A[q][q] - A[p][p]) / (2 * A[p][q]);
+        const t = (theta >= 0 ? 1 : -1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1)), c = 1 / Math.sqrt(t * t + 1), s = t * c;
+        for (let k = 0; k < n; k++) { const x = A[k][p], y = A[k][q]; A[k][p] = c * x - s * y; A[k][q] = s * x + c * y; }
+        for (let k = 0; k < n; k++) { const x = A[p][k], y = A[q][k]; A[p][k] = c * x - s * y; A[q][k] = s * x + c * y; }
+        for (let k = 0; k < n; k++) { const x = V[k][p], y = V[k][q]; V[k][p] = c * x - s * y; V[k][q] = s * x + c * y; }
+      }
+    }
+  }
+  const order = A.map((_, i) => i).sort((i, j) => A[i][i] - A[j][j]);
+  return { values: order.map((i) => A[i][i]), vectors: order.map((i) => V.map((row) => row[i])) };
+}
 
 // One viewpoint: which parts were found, and how far from where they truly are (in pixels, after allowing for the
 // whole picture having been slid by the hand: the middle miss is taken off).

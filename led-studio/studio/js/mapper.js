@@ -399,7 +399,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
 // ---------- 3. from pictures to LED Studio's map ----------
 
 // Places for parts that were not found: between their neighbors along the wire, which is where they must be.
-function fillGaps(points, count) {
+export function fillGaps(points, count) {
   const out = points.slice();
   let before = -1;
   for (let k = 0; k <= count; k++) {

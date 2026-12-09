@@ -506,6 +506,10 @@
       <p class="hint">These were put on the lights by their own app. Hiding one only takes it off this remote; nothing on the lights changes.</p>
     </div>
 
+    <h3>Where the lights are</h3>
+    <button type="button" class="ghost" id="map-open">Map the lights with this phone's camera…</button>
+    <p class="hint" id="map-note">The lights flash a code, the camera films them, and LED Studio works out where each one is.</p>
+
     <h3>Backup</h3>
     <a class="ghost" id="backup-get" href="api/backup" download>Download a backup</a>
     <button type="button" class="ghost" id="backup-put">Restore from a backup…</button>
@@ -1411,6 +1415,16 @@
   $('transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('transition').value }); });
   $('pl-transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('pl-transition').value }); });
   $('sched-add').addEventListener('click', () => { if (state) { addSchedRow(state, { time: '17:00', action: 'on', what: '' }); drawSchedEmpty(); sendSchedule(); } });
+  $('map-open').addEventListener('click', async () => {
+    // the mapping screen is a file of its own, fetched only when it is asked for
+    try {
+      const mapper = await import('./mapview.js');
+      closeMore();
+      mapper.openMapper();
+    } catch (err) {
+      $('map-note').textContent = 'The mapping screen could not be fetched. Try again.';
+    }
+  });
   $('backup-put').addEventListener('click', () => $('backup-file').click());
   $('backup-file').addEventListener('change', async () => {
     const file = $('backup-file').files[0];
