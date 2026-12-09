@@ -100,22 +100,6 @@
   },
   {
    "make": "govee",
-   "model": "H2A40",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H2A41",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
    "model": "H3511",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
@@ -256,17 +240,6 @@
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "app_segments": 12,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H605D",
-   "name": "Govee DreamView T1S Pro TV Backlight",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -546,44 +519,6 @@
   },
   {
    "make": "govee",
-   "model": "H6167",
-   "name": "2.4m RGBIC TV Backlight",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
-   "app_segments": 12,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6168",
-   "name": "2*0.7m+2*1.2m RGBIC TV Backlight",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6169",
-   "name": "4.6m RGBIC TV Backlight",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
-   "app_segments": 15,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
    "model": "H616C",
    "name": "10m RGBIC Outdoor Strip Lights 2",
    "live": false,
@@ -692,18 +627,6 @@
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6182",
-   "name": "Wi-Fi MultiColor  TV  Strip Light",
-   "live": false,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
   {
@@ -1409,20 +1332,6 @@
   },
   {
    "make": "govee",
-   "model": "H6609",
-   "name": "Govee Gaming Light Strip G1",
-   "live": true,
-   "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "app_segments": 18,
-   "blend": false,
-   "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
    "model": "H6631",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
@@ -1451,23 +1360,6 @@
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "app_segments": 14,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6671",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "app_segments": 14,
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H6672",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "confidence": "community"
   },
   {
@@ -3136,40 +3028,6 @@
    "length_m": 1.464,
    "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambiance-play-gradient-light-tube-large/8719514407626",
    "confidence": "official"
-  },
-  {
-   "make": "hue",
-   "model": "Play gradient lightstrip 55",
-   "name": "Play gradient lightstrip, 55 inch",
-   "kind": "strip",
-   "length_m": 2.164,
-   "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambience-play-gradient-lightstrip-55-inch/8718699784751",
-   "confidence": "official",
-   "note": "Length from the maker. How many separate colors it shows is read from the bridge when it is set up.",
-   "zones": 7,
-   "zones_source": "community (hueblog.com)"
-  },
-  {
-   "make": "hue",
-   "model": "Play gradient lightstrip 65",
-   "name": "Play gradient lightstrip, 65 inch",
-   "kind": "strip",
-   "length_m": 2.54,
-   "source": "https://www.philips-hue.com/en-sg/p/hue-white-and-color-ambiance-play-gradient-lightstrip-65/8718699784775",
-   "confidence": "official",
-   "zones": 7,
-   "zones_source": "community (hueblog.com)"
-  },
-  {
-   "make": "hue",
-   "model": "Play gradient lightstrip 75",
-   "name": "Play gradient lightstrip, 75 inch",
-   "kind": "strip",
-   "length_m": 3.023,
-   "source": "https://www.philips-hue.com/en-au/p/hue-white-and-color-ambiance-play-gradient-lightstrip-75--and-larger/8718699784850",
-   "confidence": "official",
-   "zones": 7,
-   "zones_source": "community (hueblog.com)"
   },
   {
    "make": "hue",
