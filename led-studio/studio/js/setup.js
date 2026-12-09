@@ -267,10 +267,10 @@ function goveeDevices(w, problem) {
   const none = !g.devices.length;
   const row = show(w, 2, none ? 'No Govee lights answered' : 'Choose a Govee light', [
     g.test ? goveeTestPanel(w) : null,
-    none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch.' })
+    none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' })
       : el('p', { textContent: g.devices.length === 1 ? 'This light answered. Select it to carry on.' : 'These lights answered. Choose one; the others can be added afterwards, to the same scene or to their own.' }),
     none ? null : list,
-    none ? null : el('p', { className: 'setup-hint', textContent: 'A light that is missing needs "LAN Control" switched on in its settings in the Govee Home app. Not every model has that switch.' }),
+    none ? null : el('p', { className: 'setup-hint', textContent: 'A light that is missing needs "LAN Control" switched on in its settings in the Govee Home app. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' }),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
     el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Know its address?' }),
       el('p', { className: 'setup-hint', textContent: 'Type the light\'s address to ask it directly. LAN Control still has to be on.' }),
