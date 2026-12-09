@@ -155,10 +155,10 @@ def pixels(make, model):
 
 
 def layout(make, model):
-    """Where the lights of a light with a shape of its own sit ({"shape": "dome", "grid" or "cone", ...}), or None
-    for a light that is laid out as a string."""
+    """Where the lights of a light with a shape of its own sit ({"shape": "dome", "grid", "cone" or "icicle", ...}),
+    or None for a light that is laid out as a string."""
     found = (find(make, model) or {}).get("layout")
-    return found if isinstance(found, dict) and found.get("shape") in ("dome", "grid", "cone") else None
+    return found if isinstance(found, dict) and found.get("shape") in ("dome", "grid", "cone", "icicle") else None
 
 
 def fact(make, model, key, default=None):

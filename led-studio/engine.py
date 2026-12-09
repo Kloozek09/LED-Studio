@@ -2561,6 +2561,7 @@ GOVEE_ORDERS = {
              ("columns", "Each drop from the top, left to right"),
              ("rows-snake", "Row by row, zig-zag: along the top row from the left, back along the next"),
              ("rows", "Each row from the left, top to bottom")],
+    "icicle": [(name, words) for name, words, _, _ in wiring.ICICLE],
     "cone": [("strands-from-top-star-last", "Each strand from the top down to the ground, then the star"),
              ("strands-from-top-star-first", "The star first, then each strand from the top down"),
              ("strands-snake-from-top-star-last", "Strand by strand, zig-zag: down the first strand, up the next; then the star"),
@@ -2606,7 +2607,7 @@ def govee_shape_places(sku, order=None, found=None):
     mid_x, mid_z = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
     half = max(max(xs) - min(xs), max(zs) - min(zs)) / 2 or high
     coords = [round(v, 5) for p in places for v in ((p[0] - mid_x) / half, (p[1] - low) / high, (p[2] - mid_z) / half)]
-    return coords, round(min(6.0, max(0.2, high / half)), 4)
+    return coords, round(min(6.0, max(0.02 if form["shape"] == "icicle" else 0.2, high / half)), 4)
 
 
 def setup_govee_find(extra):

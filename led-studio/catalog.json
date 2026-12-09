@@ -2390,46 +2390,124 @@
    "model": "H70D1",
    "name": "Icicle lights, 10 m",
    "kind": "icicle",
-   "driven": "sections",
    "length_m": 10,
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-icicle-lights",
    "confidence": "official",
-   "note": "Hangs in drops; the spacing of the drops is not given.",
+   "note": "80 drops hanging from a line 10 m long, 400 LEDs in all. Drawn as one straight run; the lengths of the drops and the wiring order are guesses.",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "app_segments": 10
+   "app_segments": 10,
+   "leds": 400,
+   "lights": 400,
+   "ic": 400,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json): 400 points",
+   "grid_cm": {
+    "across": 12.5,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "icicle",
+    "drops": 80,
+    "pattern": [
+     5,
+     6,
+     4,
+     3,
+     6,
+     5,
+     6,
+     3,
+     6,
+     6
+    ],
+    "order": "drops-from-left"
+   },
+   "layout_source": "Govee: 160 drops and 800 LEDs for the 20 m kit of two 10 m rolls (us.govee.com/products/govee-icicle-lights), so 80 drops and 400 LEDs to a roll, a drop every 12.5 cm and 5 LEDs to a drop on average. How long each drop is, and how far apart its LEDs are, is not published: the drops here are staggered from 3 to 6 LEDs as Govee's picture shows them, made to add up, and 7.5 cm from LED to LED is read off that picture. A guess until someone counts a real one."
   },
   {
    "make": "govee",
    "model": "H70D2",
    "name": "Icicle lights, 20 m",
    "kind": "icicle",
-   "driven": "sections",
    "length_m": 20,
    "leds": 800,
    "lan_sections": 10,
    "source": "https://us.govee.com/products/govee-icicle-lights",
    "confidence": "official",
-   "note": "Two rolls, 160 drops; the spacing of the drops is not given.",
+   "note": "160 drops hanging from a line 20 m long, 800 LEDs in all; it comes as 2 rolls of 10 m. Drawn as one straight run; the lengths of the drops and the wiring order are guesses.",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "app_segments": 10
+   "app_segments": 10,
+   "lights": 800,
+   "ic": 800,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json): 800 points",
+   "grid_cm": {
+    "across": 12.5,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "icicle",
+    "drops": 160,
+    "pattern": [
+     5,
+     6,
+     4,
+     3,
+     6,
+     5,
+     6,
+     3,
+     6,
+     6
+    ],
+    "order": "drops-from-left"
+   },
+   "layout_source": "Govee: 160 drops and 800 LEDs for the 20 m kit of two 10 m rolls (us.govee.com/products/govee-icicle-lights), so 80 drops and 400 LEDs to a roll, a drop every 12.5 cm and 5 LEDs to a drop on average. How long each drop is, and how far apart its LEDs are, is not published: the drops here are staggered from 3 to 6 LEDs as Govee's picture shows them, made to add up, and 7.5 cm from LED to LED is read off that picture. A guess until someone counts a real one."
   },
   {
    "make": "govee",
    "model": "H70D3",
-   "name": "30m RGBIC Outdoor Icicle Lights",
+   "name": "Icicle lights, 30 m",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "the Govee Home app's product table (name and points) and Govee's page for its icicle lights (us.govee.com/products/govee-icicle-lights)",
+   "confidence": "community",
+   "kind": "icicle",
+   "length_m": 30,
+   "leds": 1200,
+   "lights": 1200,
+   "ic": 1200,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json): 1200 points",
+   "grid_cm": {
+    "across": 12.5,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "icicle",
+    "drops": 240,
+    "pattern": [
+     5,
+     6,
+     4,
+     3,
+     6,
+     5,
+     6,
+     3,
+     6,
+     6
+    ],
+    "order": "drops-from-left"
+   },
+   "layout_source": "Govee: 160 drops and 800 LEDs for the 20 m kit of two 10 m rolls (us.govee.com/products/govee-icicle-lights), so 80 drops and 400 LEDs to a roll, a drop every 12.5 cm and 5 LEDs to a drop on average. How long each drop is, and how far apart its LEDs are, is not published: the drops here are staggered from 3 to 6 LEDs as Govee's picture shows them, made to add up, and 7.5 cm from LED to LED is read off that picture. A guess until someone counts a real one.",
+   "note": "240 drops hanging from a line 30 m long, 1200 LEDs in all; it comes as 3 rolls of 10 m. Drawn as one straight run; the lengths of the drops and the wiring order are guesses."
   },
   {
    "make": "govee",
@@ -2692,14 +2770,42 @@
   {
    "make": "govee",
    "model": "H80D1",
-   "name": "10m RGBIC Outdoor Icicle Lights",
+   "name": "Icicle lights, 10 m (sold by Best Buy)",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "app_segments": 0,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "the Govee Home app's product table (name and points) and Govee's page for its icicle lights (us.govee.com/products/govee-icicle-lights)",
+   "confidence": "community",
+   "kind": "icicle",
+   "length_m": 10,
+   "leds": 400,
+   "lights": 400,
+   "ic": 400,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json): 400 points",
+   "grid_cm": {
+    "across": 12.5,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "icicle",
+    "drops": 80,
+    "pattern": [
+     5,
+     6,
+     4,
+     3,
+     6,
+     5,
+     6,
+     3,
+     6,
+     6
+    ],
+    "order": "drops-from-left"
+   },
+   "layout_source": "Govee: 160 drops and 800 LEDs for the 20 m kit of two 10 m rolls (us.govee.com/products/govee-icicle-lights), so 80 drops and 400 LEDs to a roll, a drop every 12.5 cm and 5 LEDs to a drop on average. How long each drop is, and how far apart its LEDs are, is not published: the drops here are staggered from 3 to 6 LEDs as Govee's picture shows them, made to add up, and 7.5 cm from LED to LED is read off that picture. A guess until someone counts a real one.",
+   "note": "80 drops hanging from a line 10 m long, 400 LEDs in all. Drawn as one straight run; the lengths of the drops and the wiring order are guesses."
   },
   {
    "make": "govee",

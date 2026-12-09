@@ -7,6 +7,7 @@ whatever order the LEDs are wired in.
   dome   strand * per_strand + k            k = 0 at the hub on top, per_strand - 1 at the rim
   cone   strand * per_strand + k            k = 0 at the top of the strand; then the star's LEDs, strands * per_strand on
   grid   column * rows + row                column 0 at the left, row 0 at the top
+  icicle the drops one after another from the left, each from its top LED down (drops are of different lengths)
 
 A WIRING is the list of spots in the order the light's own wire reaches them: wiring[0] is the spot of the first
 LED, and so on. Makers do not publish it, and the light's maker's app never needs it (the light itself turns a
@@ -33,12 +34,24 @@ GRID = (("columns-snake", "Drop by drop, zig-zag", True, True),
         ("columns", "Each drop the same way", True, False),
         ("rows-snake", "Row by row, zig-zag", False, True),
         ("rows", "Each row the same way", False, False))
+ICICLE = (("drops-from-left", "Drop by drop from the left end, each from the top down", False, False),
+          ("drops-from-right", "Drop by drop from the right end, each from the top down", True, False),
+          ("drops-from-left-upward", "Drop by drop from the left end, each from its tip up", False, True),
+          ("drops-from-right-upward", "Drop by drop from the right end, each from its tip up", True, True))
 CORNERS = (("", "top left", False, False), ("-from-right", "top right", True, False),
            ("-from-bottom", "bottom left", False, True), ("-from-bottom-right", "bottom right", True, True))
 
 
+def drops(form):
+    """How many LEDs each drop of an icicle string has, from the left: its "pattern" of lengths, over and over."""
+    pattern = [max(1, int(n)) for n in (form.get("pattern") or [5])]
+    return [pattern[d % len(pattern)] for d in range(max(1, int(form["drops"])))]
+
+
 def count(form):
     """How many LEDs (spots) a layout has."""
+    if form["shape"] == "icicle":
+        return sum(drops(form))
     if form["shape"] == "grid":
         return max(1, int(form["columns"])) * max(1, int(form["rows"]))
     strands, per = max(3, int(form["strands"])), max(1, int(form["per_strand"]))
@@ -48,6 +61,17 @@ def count(form):
 def spots(form, grid=None):
     """Where each spot is: [(x, up, z)], in the layout's own measure (it is fitted to LED Studio's map afterwards)."""
     places = []
+    if form["shape"] == "icicle":
+        # A line along the top with drops hanging from it, of different lengths; the distance from drop to drop
+        # (across) and from LED to LED down a drop from the database, else even.
+        try:
+            across, down = float((grid or {}).get("across") or 1), float((grid or {}).get("down") or 1)
+        except (TypeError, ValueError, AttributeError):
+            across, down = 1.0, 1.0
+        for d, many in enumerate(drops(form)):
+            for k in range(many):
+                places.append((d * across, -(k + 1) * down, 0.0))
+        return places
     if form["shape"] == "dome":
         # Strands from a hub at the top down to a rim `rim_deg` round from the top, their LEDs spread evenly along
         # them; every other strand's LEDs half a step lower, as the knots of the net's diamonds sit.
@@ -95,6 +119,13 @@ def flat(form, grid=None):
     from 0 to 1, "wide" (how many times wider than high to draw it) and what its edges are. A dome or a cone is
     seen from above: the hub in the middle, the rim or the ground round the edge. A grid is seen from the front."""
     out = []
+    if form["shape"] == "icicle":
+        lengths = drops(form)
+        longest = max(lengths)
+        for d, many in enumerate(lengths):
+            for k in range(many):
+                out.append([round((d + 0.5) / len(lengths), 5), round((k + 0.5) / longest, 5)])
+        return {"spots": out, "wide": 4.0, "view": "Seen from the front: the line along the top, its drops hanging down. The drops are drawn longer than they are, to be clicked on."}
     if form["shape"] == "grid":
         cols, rows = max(1, int(form["columns"])), max(1, int(form["rows"]))
         try:
@@ -129,6 +160,16 @@ def usual(form):
     turned, so ids do not carry it). The ids without "-anticlockwise", and a grid's without a corner, are the ones
     the model info database and the wizard's list of orders use."""
     out = []
+    if form["shape"] == "icicle":
+        lengths = drops(form)
+        first = [sum(lengths[:d]) for d in range(len(lengths))]        # the spot of each drop's top LED
+        for name, words, right, upward in ICICLE:
+            wiring = []
+            for d in (range(len(lengths) - 1, -1, -1) if right else range(len(lengths))):
+                run = range(first[d], first[d] + lengths[d])
+                wiring += list(reversed(run)) if upward else list(run)
+            out.append({"id": name, "label": words, "start": 0, "wiring": wiring})
+        return out
     if form["shape"] == "grid":
         cols, rows = max(1, int(form["columns"])), max(1, int(form["rows"]))
         for base, words, by_column, snake in GRID:
