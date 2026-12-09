@@ -41,22 +41,6 @@
  "models": [
   {
    "make": "govee",
-   "model": "H1401",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
-   "model": "H14A1",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
-  },
-  {
-   "make": "govee",
    "model": "H1A42",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
@@ -2508,14 +2492,6 @@
    },
    "layout_source": "Govee: 160 drops and 800 LEDs for the 20 m kit of two 10 m rolls (us.govee.com/products/govee-icicle-lights), so 80 drops and 400 LEDs to a roll, a drop every 12.5 cm and 5 LEDs to a drop on average. How long each drop is, and how far apart its LEDs are, is not published: the drops here are staggered from 3 to 6 LEDs as Govee's picture shows them, made to add up, and 7.5 cm from LED to LED is read off that picture. A guess until someone counts a real one.",
    "note": "240 drops hanging from a line 30 m long, 1200 LEDs in all; it comes as 3 rolls of 10 m. Drawn as one straight run; the lengths of the drops and the wiring order are guesses."
-  },
-  {
-   "make": "govee",
-   "model": "H8015",
-   "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
   },
   {
    "make": "govee",
