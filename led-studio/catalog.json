@@ -2249,7 +2249,7 @@
   {
    "make": "govee",
    "model": "H70BC",
-   "name": "400LED Curtain Lights",
+   "name": "Curtain lights (Netflix edition), 400 LEDs, 1.5 x 1.5 m",
    "live": true,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
@@ -2257,8 +2257,25 @@
    "lan_firmware": "Wi-Fi firmware 2.00.30 or newer on Wi-Fi hardware 1.02.00",
    "blend": false,
    "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "the Govee Home app (product table and drawing grid) and retailers' listings (1.5 x 1.5 m, 400 LEDs)",
+   "confidence": "community",
+   "kind": "curtain",
+   "leds": 400,
+   "lights": 400,
+   "ic": 400,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json): \"400LED Curtain Lights\", 400 points",
+   "grid_cm": {
+    "across": 7.9,
+    "down": 7.9
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 20,
+    "rows": 20,
+    "order": "columns-snake"
+   },
+   "layout_source": "the Govee Home app's drawing screen for this model is a grid of 20 by 20 (its code, version 7.8.01: H70BCParamsCommon); 1.5 m wide and 1.5 m high with 400 LEDs (retailers: mediamarkt.be, digitec.ch, walmart.com), so the distances between LEDs are worked out from the size",
+   "note": "20 drops of 20 LEDs hanging from a bar along the top: Govee's curtain made with Netflix. The wiring order is a guess, as for the other curtains (down the first drop, up the next). How many colors it takes at a time has not been seen on a real one; the 520-LED curtain (H70B1) takes 20, one to each drop."
   },
   {
    "make": "govee",
