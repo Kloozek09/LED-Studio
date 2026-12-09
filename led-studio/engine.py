@@ -2547,6 +2547,10 @@ GOVEE_ORDERS = {
              ("columns", "Each drop from the top, left to right"),
              ("rows-snake", "Row by row, zig-zag: along the top row from the left, back along the next"),
              ("rows", "Each row from the left, top to bottom")],
+    "cone": [("strands-from-top-star-last", "Each strand from the top down to the ground, then the star"),
+             ("strands-from-top-star-first", "The star first, then each strand from the top down"),
+             ("strands-snake-from-top-star-last", "Strand by strand, zig-zag: down the first strand, up the next; then the star"),
+             ("strands-from-bottom-star-last", "Each strand from the ground up to the top, then the star")],
 }
 
 
@@ -2559,11 +2563,13 @@ def govee_orders(form):
 
 
 def govee_shape_places(sku, order=None):
-    """Where each LED of a light with a shape of its own sits, in the order they are wired: [x, up, z, ...] inside a
-    box one unit high. None if the database has no shape for it."""
+    """Where each LED of a light with a shape of its own sits, in the order they are wired, as LED Studio keeps a
+    map (as a Twinkly map is): [x, up, z, ...] with x and z from -1 to 1 across its widest and up from 0 to 1, and
+    how tall it is to be drawn for that ("tall" in a layout), so that it keeps its real proportions. (None, None)
+    if the database has no shape for it."""
     form = catalog.layout("govee", sku)
     if not form:
-        return None
+        return None, None
     ids = [c["id"] for c in govee_orders(form)]
     order = order if order in ids else ids[0]
     places = []
@@ -2582,6 +2588,30 @@ def govee_shape_places(sku, order=None):
             for k in run:
                 angle = rim * (k + 0.5 + 0.5 * (i % 2)) / (per + 0.5)
                 places.append((math.sin(angle) * math.cos(turn), math.cos(angle), math.sin(angle) * math.sin(turn)))
+    elif form["shape"] == "cone":
+        # A cone tree: strands staked out round a pole from a hub at the top to a ring on the ground, their LEDs
+        # spread evenly along them, and a star plugged in above the hub (its LEDs round the star's outline, as you
+        # face the tree). Sizes in metres: the whole height with the star, the width at the ground, the star's height.
+        strands, per = max(3, int(form["strands"])), max(1, int(form["per_strand"]))
+        topper = max(0, int(form.get("topper") or 0))
+        tall, base = float(form["height_m"]), float(form["base_m"])
+        star = min(tall / 3, float(form.get("star_m") or 0)) if topper else 0.0
+        top = tall - star                                   # where the strands meet, below the star
+        tree = []
+        for i in range(strands):
+            turn = 2 * math.pi * i / strands
+            run = list(range(per))                          # 0 nearest the top
+            if order == "strands-from-bottom-star-last" or (order == "strands-snake-from-top-star-last" and i % 2 == 1):
+                run = run[::-1]
+            for k in run:
+                down = (k + 0.5) / per                      # how far down the strand, 0 at the top to 1 at the ground
+                tree.append((base / 2 * down * math.cos(turn), top * (1 - down), base / 2 * down * math.sin(turn)))
+        crown = []
+        for j in range(topper):                             # round the outline from the top point, points and dips in turn
+            reach = star / 2 * (1.0 if j % 2 == 0 else 0.45)
+            angle = math.pi / 2 - 2 * math.pi * j / topper
+            crown.append((reach * math.cos(angle), top + star / 2 + reach * math.sin(angle), 0.0))
+        places = crown + tree if order == "strands-from-top-star-first" else tree + crown
     else:
         # Drops hanging side by side, the first at the left (where the cord comes in, at the top left), LEDs from
         # the top row down; the distances across and down from the database, else even.
@@ -2600,13 +2630,15 @@ def govee_shape_places(sku, order=None):
             for r in range(rows):
                 run = range(cols) if order == "rows" or r % 2 == 0 else range(cols - 1, -1, -1)
                 places += [at(c, r) for c in run]
-    # Standing on its base, centred across and in depth (as LED Studio's views look at the middle), and as tall as
-    # it really is for its width: the map is drawn at height 1 ("tall" in the layout), not stretched like a tree.
+    # Standing on its base, centred across and in depth (as LED Studio's views look at the middle), its widest
+    # reaching from -1 to 1 and its height from 0 to 1; "tall" says how much higher than that to draw it.
     low = min(p[1] for p in places)
     high = (max(p[1] for p in places) - low) or 1.0
-    mid_x = (min(p[0] for p in places) + max(p[0] for p in places)) / 2
-    mid_z = (min(p[2] for p in places) + max(p[2] for p in places)) / 2
-    return [round(v, 5) for p in places for v in ((p[0] - mid_x) / high, (p[1] - low) / high, (p[2] - mid_z) / high)]
+    xs, zs = [p[0] for p in places], [p[2] for p in places]
+    mid_x, mid_z = (min(xs) + max(xs)) / 2, (min(zs) + max(zs)) / 2
+    half = max(max(xs) - min(xs), max(zs) - min(zs)) / 2 or high
+    coords = [round(v, 5) for p in places for v in ((p[0] - mid_x) / half, (p[1] - low) / high, (p[2] - mid_z) / half)]
+    return coords, round(min(6.0, max(0.2, high / half)), 4)
 
 
 def setup_govee_find(extra):
@@ -2691,17 +2723,18 @@ def setup_govee_read(body):
     device = {"name": name, "ip": ip, "leds": seen, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}
     if seen != n:
         device["frame"] = n                             # more than it has (a cut strip) or fewer (a run of LEDs to each)
+    tall = None
     if known:
         coords = known["coords"]
     elif form:
-        coords = govee_shape_places(sku, order)
+        coords, tall = govee_shape_places(sku, order)
     else:
         coords = govee_places(shape, seen)
     layout = {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": seen, "offset": 0,
                            "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
               "ledCount": seen, "strings": known["strings"] if known else [[0, seen]], "coords": coords}
-    if form:
-        layout["tall"] = 1.0                            # drawn as tall as it is for its width, not stretched like a tree
+    if tall:
+        layout["tall"] = tall                           # drawn as tall as it really is for its width, not as a tree
     return {"controllers": [device],
             "report": [{"name": name, "leds": seen, "strands": 1, "source": "govee", "mapped3d": True}],
             "layout": layout}

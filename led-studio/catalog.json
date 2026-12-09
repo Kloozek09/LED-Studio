@@ -2637,21 +2637,56 @@
   {
    "make": "govee",
    "model": "H6840",
-   "name": "Govee Cone Tree Lights",
+   "name": "Cone tree lights, 6.1 ft, 316 LEDs",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "https://us.govee.com/products/govee-cone-tree-lights",
+   "confidence": "official",
+   "kind": "cone tree",
+   "leds": 316,
+   "lights": 316,
+   "ic": 316,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "layout": {
+    "shape": "cone",
+    "strands": 18,
+    "per_strand": 17,
+    "topper": 10,
+    "height_m": 1.87,
+    "base_m": 0.8,
+    "star_m": 0.22,
+    "order": "strands-from-top-star-last"
+   },
+   "layout_source": "Govee's size picture (us.govee.com): 1.87 m (6.1 ft) tall, strands 1.7 m (5.57 ft), 0.8 m (2.62 ft) across at the ground, the star above the strands; 18 strands and a star (Govee: '18 string lights with shining star lights on the top'); how the LEDs are shared between them is not published, and 316 = 18 x 17 + 10 is the only even share that leaves a star of the usual size",
+   "note": "A tree made of the lights themselves: 18 strands staked out from a hub at the top of a pole, and a star plugged in above it. Govee does not publish how many LEDs are in the star, nor the order they are wired in."
   },
   {
    "make": "govee",
    "model": "H6841",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
+   "source": "https://us.govee.com/products/govee-cone-tree-lights",
+   "confidence": "official",
+   "name": "Cone tree lights, 7.5 ft, 370 LEDs",
+   "kind": "cone tree",
+   "leds": 370,
+   "lights": 370,
+   "ic": 370,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "layout": {
+    "shape": "cone",
+    "strands": 18,
+    "per_strand": 20,
+    "topper": 10,
+    "height_m": 2.28,
+    "base_m": 0.98,
+    "star_m": 0.22,
+    "order": "strands-from-top-star-last"
+   },
+   "layout_source": "Govee's box (us.govee.com): 370 LEDs, 7.5 ft (2.28 m) tall; its width at the ground is not published, so it is drawn in the H6840's proportions (0.98 m); 18 strands and a star (Govee: '18 string lights with shining star lights on the top'); how the LEDs are shared between them is not published, and 370 = 18 x 20 + 10 is the only even share that leaves a star of the usual size",
+   "note": "A tree made of the lights themselves: 18 strands staked out from a hub at the top of a pole, and a star plugged in above it. Govee does not publish how many LEDs are in the star, nor the order they are wired in. Its width at the ground is not published either: it is drawn in the proportions of the 6 ft tree."
   },
   {
    "make": "govee",
@@ -3464,71 +3499,172 @@
   {
    "make": "govee",
    "model": "H70B1",
-   "name": "1.5*2m 520LED Curtain Lights",
+   "name": "Curtain lights, 520 LEDs, 1.5 x 2 m",
    "live": true,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "sections": 20,
    "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
-   "note": "LedFx's notes say it stops working above about 20 colors in a frame.",
+   "note": "20 drops of 26 LEDs hanging from a bar along the top. With 20 colors at a time (the most it was seen to take), each color is one drop.",
    "source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
-   "confidence": "community"
+   "confidence": "community",
+   "kind": "curtain",
+   "leds": 520,
+   "lights": 520,
+   "ic": 520,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "grid_cm": {
+    "across": 7.9,
+    "down": 8.0
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 20,
+    "rows": 26,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee: 520 LEDs, 1.5 m wide and 2 m high (us.govee.com); 20 drops (LedFx's Govee notes: one segment to each vertical drop, 20 in all), so 26 to a drop; the distances between them worked out from the size"
   },
   {
    "make": "govee",
    "model": "H70B3",
-   "name": "520LED Curtain Lights",
+   "name": "Curtain lights 2, 520 LEDs, 1.5 x 2 m",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "https://us.govee.com/products/refurbished-govee-curtain-lights-2",
+   "confidence": "official",
+   "kind": "curtain",
+   "leds": 520,
+   "lights": 520,
+   "ic": 520,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "grid_cm": {
+    "across": 7.9,
+    "down": 8.0
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 20,
+    "rows": 26,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee's pictures (us.govee.com): '520 LEDs ... 20x26 Pixel', 1.5 m wide and 2 m high, the cord coming in at the top left; the distances between them worked out from the size",
+   "note": "20 drops of 26 LEDs hanging from a bar along the top; the controller's cord comes in at the top left. Govee does not publish the order its LEDs are wired in."
   },
   {
    "make": "govee",
    "model": "H70B4",
-   "name": "1040LED Curtain Lights",
+   "name": "Curtain lights 2, 1040 LEDs, two curtains of 1.5 x 2 m",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "https://us.govee.com/products/refurbished-govee-curtain-lights-2",
+   "confidence": "official",
+   "kind": "curtain",
+   "leds": 1040,
+   "lights": 1040,
+   "ic": 1040,
+   "ic_source": "Govee's picture: two curtains of 20 drops of 26 side by side, the second fed from the end of the first's top bar (the Govee Home app's own table gives 520, one curtain's worth)",
+   "grid_cm": {
+    "across": 7.9,
+    "down": 8.0
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 40,
+    "rows": 26,
+    "panels": 2,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee's size picture (us.govee.com): two curtains of 1.5 x 2 m side by side, 3 m wide in all",
+   "note": "Two of the 520-LED curtains side by side, each fed from the one before. The Govee app counts 520 points, so they may show one picture between them or the same picture each; Govee does not say which. Stepping along it shows it: if the white lights on both curtains at once, they show the same picture."
   },
   {
    "make": "govee",
    "model": "H70B5",
-   "name": "1560LED Curtain Lights",
+   "name": "Curtain lights 2, 1560 LEDs, three curtains of 1.5 x 2 m",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "app_segments": 3,
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "https://us.govee.com/products/refurbished-govee-curtain-lights-2",
+   "confidence": "official",
+   "kind": "curtain",
+   "leds": 1560,
+   "lights": 1560,
+   "ic": 1560,
+   "ic_source": "Govee's picture: three curtains of 20 drops of 26 side by side, each fed from the one before (the Govee Home app's own table gives 520, one curtain's worth)",
+   "grid_cm": {
+    "across": 7.9,
+    "down": 8.0
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 60,
+    "rows": 26,
+    "panels": 3,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee's size picture (us.govee.com): three curtains of 1.5 x 2 m side by side, 4.5 m wide in all; the box says 1560 LEDs",
+   "note": "Three of the 520-LED curtains side by side, each fed from the one before. The Govee app counts 520 points, so they may show one picture between them or the same picture each; Govee does not say which. Stepping along it shows it: if the white lights on every curtain at once, they show the same picture."
   },
   {
    "make": "govee",
    "model": "H70B6",
-   "name": "Curtain lights Pro, 1.59 x 1.76 m",
+   "name": "Curtain lights Pro, 960 LEDs, 1.59 x 1.76 m",
    "kind": "curtain",
    "leds": 960,
    "spacing_cm": 5.31,
    "source": "https://us.govee.com/products/govee-curtain-lights",
    "confidence": "official",
-   "note": "960 LEDs, 2.09 inches apart.",
+   "note": "30 drops of 32 LEDs, 960 in all. Govee does not publish the order its LEDs are wired in.",
    "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses"
+   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
+   "ic": 960,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "lights": 960,
+   "grid_cm": {
+    "across": 5.48,
+    "down": 5.31
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 30,
+    "rows": 32,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee's picture (us.govee.com): '30x32', 960 LEDs, 2.09 in (5.31 cm) apart down a drop; 1.59 m wide, so 5.48 cm between drops (worked out)"
   },
   {
    "make": "govee",
    "model": "H70B8",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
+   "source": "https://us.govee.com/products/govee-lightwall",
+   "confidence": "official",
+   "name": "Lightwall, 1536 LEDs, 2.41 x 1.62 m",
+   "kind": "curtain",
+   "leds": 1536,
+   "lights": 1536,
+   "ic": 1536,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "grid_cm": {
+    "across": 5.1,
+    "down": 5.2
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 48,
+    "rows": 32,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee (us.govee.com): 1536 LEDs, a '32x48 Pixel Grid', the light curtain 7.9 x 5.3 ft (2.41 x 1.62 m) on a stand of 8.5 x 6.2 ft, wider than it is high; the distances between them worked out from the size",
+   "note": "A wall of light on its own stand: 48 columns of 32 LEDs, in three curtains. Govee does not publish the order its LEDs are wired in."
   },
   {
    "make": "govee",
@@ -4235,21 +4371,56 @@
   {
    "make": "govee",
    "model": "H8840",
-   "name": "Cone Tree Lights",
+   "name": "Cone tree lights, 6 ft, 316 LEDs",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "source": "the Govee Home app's own product table (version 7.8.01), as the H6840",
+   "confidence": "official",
+   "kind": "cone tree",
+   "leds": 316,
+   "lights": 316,
+   "ic": 316,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "layout": {
+    "shape": "cone",
+    "strands": 18,
+    "per_strand": 17,
+    "topper": 10,
+    "height_m": 1.87,
+    "base_m": 0.8,
+    "star_m": 0.22,
+    "order": "strands-from-top-star-last"
+   },
+   "layout_source": "the H6840 under another number (with Matter): the Govee Home app gives both the same name, count, screens and picture; sizes as the H6840's",
+   "note": "A tree made of the lights themselves: 18 strands staked out from a hub at the top of a pole, and a star plugged in above it. Govee does not publish how many LEDs are in the star, nor the order they are wired in."
   },
   {
    "make": "govee",
    "model": "H8841",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
+   "source": "the Govee Home app's own product table (version 7.8.01), as the H6841",
+   "confidence": "official",
+   "name": "Cone tree lights, 7.5 ft, 370 LEDs",
+   "kind": "cone tree",
+   "leds": 370,
+   "lights": 370,
+   "ic": 370,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "layout": {
+    "shape": "cone",
+    "strands": 18,
+    "per_strand": 20,
+    "topper": 10,
+    "height_m": 2.28,
+    "base_m": 0.98,
+    "star_m": 0.22,
+    "order": "strands-from-top-star-last"
+   },
+   "layout_source": "the H6841 under another number: the Govee Home app gives both the same name, count and screens; sizes as the H6841's",
+   "note": "A tree made of the lights themselves: 18 strands staked out from a hub at the top of a pole, and a star plugged in above it. Govee does not publish how many LEDs are in the star, nor the order they are wired in."
   },
   {
    "make": "hue",
