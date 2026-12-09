@@ -225,15 +225,19 @@ export function film(sc, cam, plan, r, options = {}) {
   const shown = plan.steps.map((s) => lead + s.at + o.late + Math.abs(r.bell()) * o.jitter + (r() < o.hiccup ? r.between(0.08, 0.16) : 0));
   for (let i = 1; i < shown.length; i++) { shown[i] = Math.max(shown[i], shown[i - 1] + 0.02); }
   const stepAt = (t) => { let i = -1; while (i + 1 < shown.length && shown[i + 1] <= t) { i++; } return i < 0 || t > lead + plan.seconds + o.late ? -1 : i; };
+  // (a plan in colors is filmed in colors: each of red, green and blue as a picture of its own, the camera seeing a
+  // little of each color in the others, `cross`, and every one burning out at full white as a real one does)
+  const colors = plan.color ? 3 : 1, level = o.level === undefined ? 1 : o.level, cross = o.cross === undefined ? 0.12 : o.cross;
   const stepLight = new Map();
-  const lightOf = (i) => {
-    if (!stepLight.has(i)) {
+  const lightOf = (i, c = 0) => {
+    const key = i * 3 + c;
+    if (!stepLight.has(key)) {
       const a = new Float32Array(N);
-      if (i >= 0) { plan.steps[i].lit.forEach((on, k) => { if (on) { for (const [p, v] of light[k]) { a[p] += v; } } }); }
-      stepLight.set(i, a);
-      if (stepLight.size > 24) { stepLight.delete(stepLight.keys().next().value); }
+      if (i >= 0) { plan.steps[i].lit.forEach((on, k) => { if (plan.color ? (plan.steps[i].rgb[k] >> c) & 1 : on) { for (const [p, v] of light[k]) { a[p] += v * level; } } }); }
+      stepLight.set(key, a);
+      if (stepLight.size > 24 * colors) { stepLight.delete(stepLight.keys().next().value); }
     }
-    return stepLight.get(i);
+    return stepLight.get(key);
   };
   // -- frame by frame --
   const frames = [], end = lead + plan.seconds + r.between(0.5, 1.0), gap = 1 / o.fps, open = gap * o.exposure;
@@ -247,7 +251,7 @@ export function film(sc, cam, plan, r, options = {}) {
   for (let i = 0; i < bells.length; i++) { bells[i] = r.bell(); }
   let pick = (r() * 4294967296) >>> 0 || 1;
   const fast = () => { pick ^= pick << 13; pick ^= pick >>> 17; pick ^= pick << 5; return bells[pick & 65535]; };
-  const blend = new Float32Array(N);
+  const blend = new Float32Array(N), blends = plan.color ? [blend, new Float32Array(N), new Float32Array(N)] : [blend];
   for (let t = 0; t < end; t += gap) {
     // the hand wanders, pulled back towards where it was
     sx += -sx * gap / 0.6 + r.bell() * o.shake * Math.sqrt(2 * gap / 0.6); sy += -sy * gap / 0.6 + r.bell() * o.shake * Math.sqrt(2 * gap / 0.6);
@@ -255,18 +259,18 @@ export function film(sc, cam, plan, r, options = {}) {
     // from one step to the next, taking `fade` seconds over it, shows a mixture for that long.)
     const b = stepAt(t), began = b >= 0 ? shown[b] : lead + plan.seconds + o.late;
     const a = o.fade && t - open / 2 < began + o.fade ? (b >= 0 ? b - 1 : shown.length - 1) : stepAt(t - open);
-    blend.set(lightOf(b));
+    for (let c = 0; c < colors; c++) { blends[c].set(lightOf(b, c)); }
     let lit = b >= 0 ? plan.steps[b].share : 0;
     if (a !== b) {
-      const part = o.fade ? Math.min(1, Math.max(0, (began + o.fade - (t - open / 2)) / o.fade)) : Math.min(1, Math.max(0, (began - (t - open)) / open)), old = lightOf(a);
-      for (let p = 0; p < N; p++) { blend[p] = blend[p] * (1 - part) + old[p] * part; }
+      const part = o.fade ? Math.min(1, Math.max(0, (began + o.fade - (t - open / 2)) / o.fade)) : Math.min(1, Math.max(0, (began - (t - open)) / open));
+      for (let c = 0; c < colors; c++) { const old = lightOf(a, c), mix = blends[c]; for (let p = 0; p < N; p++) { mix[p] = mix[p] * (1 - part) + old[p] * part; } }
       lit = lit * (1 - part) + (a >= 0 ? plan.steps[a].share : 0) * part;
     }
     share += (lit - share) * Math.min(1, gap / 0.25);              // the exposure follows the brightness, a little behind
     eye = 1 - o.breathe * (share - 0.5) * 1.6 * sway;
     if (r() < o.drop && frames.length > 3) { continue; }
     if (telly && t > telly.until) { telly.level = r.between(30, 230); telly.until = t + r.between(0.15, 0.7); }
-    const lum = new Uint8Array(N), fx = Math.floor(sx), fy = Math.floor(sy), ax = sx - fx, ay = sy - fy;
+    const lum = new Uint8Array(N), rgb = plan.color ? new Uint8Array(3 * N) : null, fx = Math.floor(sx), fy = Math.floor(sy), ax = sx - fx, ay = sy - fy;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const x0 = Math.min(W - 1, Math.max(0, x + fx)), y0 = Math.min(H - 1, Math.max(0, y + fy)), x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
@@ -274,11 +278,23 @@ export function film(sc, cam, plan, r, options = {}) {
         let v = (blend[p00] + room[p00]) * (1 - ax) * (1 - ay) + (blend[p01] + room[p01]) * ax * (1 - ay) + (blend[p10] + room[p10]) * (1 - ax) * ay + (blend[p11] + room[p11]) * ax * ay;
         if (telly && x0 >= telly.x && x0 < telly.x + telly.w && y0 >= telly.y && y0 < telly.y + telly.h) { v += telly.level; }
         if (car) { const cx = W * (1.4 - (t - car.at) * 1.1), d2 = (x0 - cx) ** 2 + (y0 - car.y) ** 2; if (d2 < 400) { v += 260 * Math.exp(-d2 / 50); } }
+        if (rgb) {
+          // the same again for green and blue (v so far is red's), then what the camera makes of the three
+          const one = (mix) => mix[p00] * (1 - ax) * (1 - ay) + mix[p01] * ax * (1 - ay) + mix[p10] * (1 - ax) * ay + mix[p11] * ax * ay;
+          const red = one(blends[0]), green = one(blends[1]), blue = one(blends[2]), rest = v - red, q = 3 * (y * W + x);
+          let sum = 0;
+          [red + cross * (green + blue), green + cross * (red + blue), blue + cross * (red + green)].forEach((own, c) => {
+            const w = (own + rest) * eye + fast() * (o.noise + 0.12 * Math.sqrt(Math.max(0, own + rest))), kept = w < 0 ? 0 : w > 255 ? 255 : w;
+            rgb[q + c] = kept; sum += kept * [77, 150, 29][c];
+          });
+          lum[y * W + x] = sum >> 8;
+          continue;
+        }
         v = v * eye + fast() * (o.noise + 0.12 * Math.sqrt(Math.max(0, v)));
         lum[y * W + x] = v < 0 ? 0 : v > 255 ? 255 : v;
       }
     }
-    frames.push({ t, lum, hand: [sx, sy], step: b });
+    frames.push(rgb ? { t, lum, rgb, hand: [sx, sy], step: b } : { t, lum, hand: [sx, sy], step: b });
   }
   // the truth, as the steadied film has it: mapper.js steadies every frame onto the first all-on picture, which the
   // hand had already moved by then; that is not an error of the map, so it is left out of the reckoning

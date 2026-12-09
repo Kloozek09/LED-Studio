@@ -123,6 +123,46 @@ The camera's picture stays in the page from the moment the camera starts (shown 
 phone stops a video that leaves the page, which froze the picture after the first film in the first live test
 (9 December 2026, a 600-light Twinkly string).
 
+## What the first real films taught (9 December 2026)
+
+Three films of a 600-light Twinkly string draped about a lit room, phone in the hand (Samsung browser, 720x1280
+camera, filmed at 360x640, 25 to 28 frames a second). The code was found and timed in all three. But the reader
+found only 262, 218 and 105 lights, and the 3D map made from them was a tangle. What was changed, each measured on
+those same films:
+
+- **Which sightings to believe.** Two films of the same lights are tied by one rule (`agreeing` in mapper.js: the
+  rule most shared lights keep, found by trying eight at a time). A light that breaks it was misread in one film
+  or the other. Between films 1 and 2, 86% of shared lights kept the rule; film 3, in which the hand drifted 14 px,
+  agreed with the others on a third. `checkViews` sorts every light by it: not found, found but not agreed, agreed
+  by two films. That is what the screen shows as red, yellow and green.
+- **A looser reader.** With that check to catch misreadings, the reader can let fainter and less certain lights
+  through (`sureFrom` 0.2 to 0.05, `faint` 0.06 to 0.02): 335, 302 and 200 found, and lights agreed by two films
+  up from 136 to 184. The bench is no worse for it.
+- **A 3D solver that is not dragged about.** `solve3d` sets aside the sightings another film contradicts, places
+  the cameras from the rest, then takes back any set-aside sighting whose line of sight meets another's of the
+  same light. A light seen from one place only is believed, where films check each other, only if its line of
+  sight passes where the wire has room for it. A light put far outside all the rest is left out.
+- **Tried and dropped:** steadying by the room's own edges in place of the lights (the room changes too much as 600
+  lights flash), and following a drifting hand from frame to frame (it wanders off). The hand drifting more than
+  8 px in a film is still not coped with.
+
+## Flashing in colors
+
+`flashPlan(parts, { color: true })`: each step shows every light in one of eight colors, red, green and blue each
+carrying one bit of its number, so 600 lights take 4 steps and their opposites in place of 10: about 7 seconds
+of flashing in place of 12.5, and that much less time for the hand to drift. The film is then kept in colors
+(`rgb` beside `lum`, at 15 frames a second to keep its size down) and read color by color. On pretend films it
+reads as well as white, at full brightness and at 40% (`node bench.mjs flat color=1 level=0.4`). Whether a real
+camera, which burns a bright light out to white, reads it as well is not known: the screen offers colors or
+white, and full, medium or low brightness, to find out.
+
+## What the phone sends
+
+The film never leaves the phone. Each kept pass sends what it came to (`api/map/pass`: where in the picture each
+light was found, how surely, and one small still; about 5 to 60 KB), kept in `map-passes/` beside the scene's
+files. `node passes.mjs [out=<folder>] <pass.json> ...` works the map out again from them. The whole film goes
+only when asked for on the result screen, for fixing the reader, as before.
+
 ## When a real film reads badly
 
 The result screen has "Send this film to the server, to be looked into". The film (every frame's brightness, and

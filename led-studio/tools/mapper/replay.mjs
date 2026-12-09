@@ -15,17 +15,20 @@ let raw = readFileSync(file);
 if (raw[0] === 0x1f && raw[1] === 0x8b) { raw = gunzipSync(raw); }
 const cut = raw.indexOf(10), about = JSON.parse(raw.subarray(0, cut).toString('utf8'));
 const { width: W, height: H } = about, N = W * H;
-const frames = about.times.map((t, j) => ({ t, lum: new Uint8Array(raw.buffer, raw.byteOffset + cut + 1 + j * N, N) }));
+// (a film in colors has, after each frame's brightness, its red, green and blue)
+const each = about.color ? 4 * N : N;
+const frames = about.times.map((t, j) => ({ t, lum: new Uint8Array(raw.buffer, raw.byteOffset + cut + 1 + j * each, N), ...(about.color ? { rgb: new Uint8Array(raw.buffer, raw.byteOffset + cut + 1 + j * each + N, 3 * N) } : {}) }));
 const gaps = frames.slice(1).map((f, j) => f.t - frames[j].t).sort((a, b) => a - b);
 const long = frames[frames.length - 1].t - frames[0].t;
 
 console.log(`${file}`);
+console.log(`  flashed in ${about.color ? 'colors' : 'white'}${about.level ? ' at ' + Math.round(100 * about.level) + '%' : ''}`);
 console.log(`  ${about.parts} parts (${about.devices.map((d) => `${d.kind} ${d.leds} LEDs in ${d.parts}`).join('; ')}), film ${about.take}${about.pretend ? ', PRETEND camera' : ''}`);
 console.log(`  ${frames.length} frames of ${W}x${H} over ${long.toFixed(1)} s: ${(frames.length / long).toFixed(1)} a second; between frames usually ${(1000 * gaps[gaps.length >> 1]).toFixed(0)} ms, at most ${(1000 * gaps[gaps.length - 1]).toFixed(0)} ms`);
 console.log(`  camera ${about.camera ? about.camera.join('x') : '-'}; ${about.browser}`);
 const said = (v) => (v.ok ? `found ${v.seen} of ${about.parts}` : `NOT READ: ${v.problem}`) + `; shake ${v.shake === undefined ? '-' : (+v.shake).toFixed(1)}, noise ${v.noise === undefined ? '-' : (+v.noise).toFixed(1)}, code began ${v.start === undefined || v.start === null ? '-' : (+v.start - frames[0].t).toFixed(2)} s into the film`;
 console.log(`  on the phone: ${said(about.read)}`);
-const plan = flashPlan(about.parts), began = Date.now(), view = readFilm(frames, W, H, plan, { tell: wants.includes('tell') });
+const plan = flashPlan(about.parts, { color: !!about.color }), began = Date.now(), view = readFilm(frames, W, H, plan, { tell: wants.includes('tell') });
 console.log(`  here, now:    ${said(view)}  (${((Date.now() - began) / 1000).toFixed(1)} s)`);
 console.log(`  how well the film follows the code (1 is exactly): phone ${about.read.sync === undefined ? '-' : (+about.read.sync).toFixed(2)}, here ${view.sync === undefined ? '-' : (+view.sync).toFixed(2)}`);
 if (view.ok) { console.log(`  not found: ${view.parts.map((p, k) => (p ? null : k)).filter((k) => k !== null).join(' ') || 'none'}`); }

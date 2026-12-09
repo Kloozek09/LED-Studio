@@ -11,6 +11,8 @@ import { SCENES, dice, film, walkRound, standBefore, grade2d, grade3d, seen, EAS
 
 const args = Object.fromEntries(process.argv.slice(3).map((a) => a.split('=')));
 const what = process.argv[2] || 'all', seeds = Number(args.seeds || 3), only = args.only || '';
+// color=1: the code flashed in colors (a third as many steps); level=0.4: the lights that much dimmer than full
+const CODE = args.color ? { color: true } : {}, LEVEL = args.level ? { level: Number(args.level) } : {};
 const failures = [];
 const pad = (s, n) => String(s).padEnd(n), num = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : String(v));
 const mid = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };
@@ -85,9 +87,9 @@ function flat() {
     const share = [], middle = [], fair = [], bad = [], wrong = [], notes = new Set();
     let seconds = 0;
     for (let seed = 1; seed <= seeds; seed++) {
-      const r = dice(seed * 1291 + parts), sc = SCENES[name](r, parts), plan = flashPlan(parts);
+      const r = dice(seed * 1291 + parts), sc = SCENES[name](r, parts), plan = flashPlan(parts, CODE);
       const cam = sc.flat || name === 'bulbs' ? standBefore(sc, r, name === 'bulbs' ? { far: 1.3 } : {}) : walkRound(sc, 1, r, {})[0];
-      const shot = film(sc, cam, plan, r, CAMERAS[kind]);
+      const shot = film(sc, cam, plan, r, { ...CAMERAS[kind], ...LEVEL });
       const view = readFilm(shot.frames, shot.width, shot.height, plan);
       seconds = plan.seconds;
       if (!view.ok) { notes.add(view.problem.slice(0, 50)); share.push(0); middle.push(99); fair.push(99); bad.push(99); wrong.push(parts); continue; }
@@ -124,8 +126,8 @@ function round() {
     if (only && !name.includes(only)) { continue; }
     const placed = [], middle = [], bad = [], near = [], lean = [], notes = new Set();
     for (let seed = 1; seed <= seeds; seed++) {
-      const r = dice(seed * 3571 + parts + views), sc = SCENES[name](r, parts), plan = flashPlan(parts), cams = walkRound(sc, views, r, walk);
-      const seenFrom = cams.map((cam) => { const shot = film(sc, cam, plan, r, CAMERAS[kind]); return readFilm(shot.frames, shot.width, shot.height, plan); });
+      const r = dice(seed * 3571 + parts + views), sc = SCENES[name](r, parts), plan = flashPlan(parts, CODE), cams = walkRound(sc, views, r, walk);
+      const seenFrom = cams.map((cam) => { const shot = film(sc, cam, plan, r, { ...CAMERAS[kind], ...LEVEL }); return readFilm(shot.frames, shot.width, shot.height, plan); });
       const good = seenFrom.filter((v) => v.ok);
       if (good.length < seenFrom.length) { notes.add(`${seenFrom.length - good.length} film(s) unread`); }
       const answer = good.length >= 2 ? solve3d(good, {}) : { ok: false, problem: 'films unread' };

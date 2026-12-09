@@ -27,6 +27,11 @@ const gray = (k) => k ^ (k >> 1);
 function ungray(g) { let k = 0; for (; g; g >>= 1) { k ^= g; } return k; }
 
 // options.step: seconds each step of the code is shown (0.45).
+// options.color: the code in colors. A light's red, green and blue are three lamps a camera tells apart, so one
+// step carries three bits of the number where a white step carries one: the code is a third as long, and with it
+// the time a hand has to drift in. (Each step is still followed by its opposite, color by color.) A step then has
+// rgb: for each part which of red (1), green (2) and blue (4) it shows, added up, and bits: which bit of the
+// number each color carries (-1: none). The film must be in colors too (frames with `rgb`, see readFilm).
 export function flashPlan(parts, options = {}) {
   const seconds = options.step || 0.45;
   const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, parts))));
@@ -40,12 +45,25 @@ export function flashPlan(parts, options = {}) {
     }
     steps.push({ kind, bit: bit === undefined ? -1 : bit, inverse: !!inverse, lit, seconds: time, share: n / parts, at: 0 });
   };
+  const addColors = (three, inverse) => {
+    const lit = new Uint8Array(parts), rgb = new Uint8Array(parts);
+    let n = 0;
+    for (let k = 0; k < parts; k++) {
+      for (let c = 0; c < 3; c++) { if (three[c] >= 0 && (((gray(k) >> three[c]) & 1) ^ (inverse ? 1 : 0))) { rgb[k] |= 1 << c; n++; } }
+      lit[k] = rgb[k] ? 1 : 0;
+    }
+    steps.push({ kind: 'bit', bit: three[0], bits: three, inverse: !!inverse, lit, rgb, seconds, share: n / parts / 3, at: 0 });
+  };
   add('on', 1.0); add('off', 0.6); add('on', 0.4); add('off', 0.6);
-  for (let b = 0; b < bits; b++) { add('bit', seconds, b, false); add('bit', seconds, b, true); }
+  if (options.color) {
+    for (let b = 0; b < bits; b += 3) { const three = [b, b + 1 < bits ? b + 1 : -1, b + 2 < bits ? b + 2 : -1]; addColors(three, false); addColors(three, true); }
+  } else {
+    for (let b = 0; b < bits; b++) { add('bit', seconds, b, false); add('bit', seconds, b, true); }
+  }
   add('on', 0.4); add('off', 0.5);
   let at = 0;
-  for (const s of steps) { s.at = at; at += s.seconds; }
-  return { parts, bits, steps, seconds: at };
+  for (const s of steps) { s.at = at; at += s.seconds; if (options.color && !s.rgb) { s.rgb = s.lit.map((v) => (v ? 7 : 0)); } }
+  return { parts, bits, steps, seconds: at, color: !!options.color };
 }
 
 // ---------- 2. reading one viewpoint's film ----------
@@ -56,7 +74,8 @@ function percentile(values, p) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))];
 }
 
-// frames: [{ t: seconds, lum: Uint8Array or Float32Array of width * height brightness values }], in order of time,
+// frames: [{ t: seconds, lum: Uint8Array or Float32Array of width * height brightness values, and for a plan in
+// colors also rgb: Uint8Array of 3 * width * height, red green blue for each pixel }], in order of time,
 // all filmed from one place. Returns { ok, problem, parts: [null or { id, x, y, weight, pixels, ax, ay }], seen,
 // width, height, start, shake } with x, y in pixels of the frames.
 export function readFilm(frames, width, height, plan, options = {}) {
@@ -283,31 +302,62 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const label = new Int32Array(N).fill(-1), weight = new Float32Array(N);
   const strength = new Float32Array(L), sure = new Float32Array(L), which = new Int32Array(L).fill(-1);
   {
-    const pairs = [];
-    for (let i = 0; i < plan.steps.length; i++) { if (plan.steps[i].kind === 'bit' && !plan.steps[i].inverse) { pairs.push([picture[i], picture[i + 1], plan.steps[i].bit]); } }
-    const gaps = new Float64Array(pairs.length);
+    const pairs = [], inColors = !!plan.color && !!frames[0].rgb;
+    // In colors, each step and its opposite are compared color by color: a step carries a bit in each. A camera
+    // does not see the three colors equally (and a light is not equally bright in them), so how far apart a pixel's
+    // two readings are is measured against how far that pixel swings in that color between all on and all off.
+    const swing = [];
+    if (inColors) {
+      const colorOf = (list, c) => {                                // a step's frames, steadied and averaged, in one color
+        const sum = new Float32Array(L);
+        for (const j of list) {
+          const [dx, dy] = shift(j), a = frames[j].rgb;
+          for (let n = 0; n < L; n++) { const q = live[n], x = Math.min(width - 1, Math.max(0, q % width + dx)), y = Math.min(height - 1, Math.max(0, (q / width | 0) + dy)); sum[n] += a[3 * (y * width + x) + c]; }
+        }
+        for (let n = 0; n < L; n++) { sum[n] /= list.length; }
+        return sum;
+      };
+      for (let c = 0; c < 3; c++) { const on = colorOf(settled[onSteps[0]], c), off = colorOf(settled[offSteps[0]], c); swing.push(on.map((v, n) => v - off[n])); }
+      for (let i = 0; i < plan.steps.length; i++) {
+        const step = plan.steps[i];
+        if (step.kind !== 'bit' || step.inverse) { continue; }
+        for (let c = 0; c < 3; c++) { if (step.bits[c] >= 0) { pairs.push([colorOf(settled[i], c), colorOf(settled[i + 1], c), step.bits[c], c]); } }
+      }
+    } else {
+      for (let i = 0; i < plan.steps.length; i++) { if (plan.steps[i].kind === 'bit' && !plan.steps[i].inverse) { pairs.push([picture[i], picture[i + 1], plan.steps[i].bit]); } }
+    }
+    const gaps = new Float64Array(pairs.length), fair = new Float64Array(pairs.length);
     for (let n = 0; n < L; n++) {
       let code = 0, least = 1e9;
+      const full = inColors ? Math.max(swing[0][n], swing[1][n], swing[2][n]) : 0;
       for (let b = 0; b < pairs.length; b++) {
         const d = pairs[b][0][n] - pairs[b][1][n];
         if (d > 0) { code |= 1 << pairs[b][2]; }
         gaps[b] = Math.abs(d);
-        if (gaps[b] < least) { least = gaps[b]; }
+        // (a color the pixel hardly swings in at all, burnt out to white or not seen, is measured against a
+        // quarter of its best color's swing: it then counts as an unsure bit, which is what it is)
+        fair[b] = inColors ? gaps[b] / Math.max(swing[pairs[b][3]][n], 0.25 * full, 1) : gaps[b];
+        if (fair[b] < least) { least = fair[b]; }
       }
-      const usual = percentile(gaps, 0.5);
-      strength[n] = usual; sure[n] = usual > 0 ? least / usual : 0;
+      const usual = percentile(gaps, 0.5), usualFair = inColors ? percentile(fair, 0.5) : usual;
+      strength[n] = usual; sure[n] = usualFair > 0 ? least / usualFair : 0;
       const k = ungray(code);
       which[n] = k < P ? k : -1;
     }
   }
   const strong = percentile(strength, 0.98);
   const least = Math.max((options.noise || 5) * noise / Math.sqrt(Math.max(1, settled[settled.length >> 1].length)), 0.05 * strong);
+  const stages = { live: L, strong: 0, sure: 0, numbers: 0 };     // (for options.tell: where pixels and parts are lost)
+  const sureFrom = options.sureFrom === undefined ? 0.05 : options.sureFrom;
   for (let n = 0; n < L; n++) {
     if (which[n] < 0 || strength[n] < least) { continue; }
-    const s = Math.min(1, Math.max(0, (sure[n] - 0.2) / 0.5));
+    stages.strong++;
+    const s = Math.min(1, Math.max(0, (sure[n] - sureFrom) / 0.5));
     if (s <= 0) { continue; }
+    stages.sure++;
     label[live[n]] = which[n]; weight[live[n]] = strength[n] * s;
   }
+  stages.numbers = new Set(label).size - 1;
   // -- pixels of one number that touch are one patch; a part is its heaviest patch and any others close by --
   // (Only a number's brighter pixels count: the faint ones are glare round an LED, or its reflection in wet ground
   // or a window, and would join an LED to its own reflection in one patch.)
@@ -389,11 +439,12 @@ export function readFilm(frames, width, height, plan, options = {}) {
   }
   const usual = percentile(out.filter(Boolean).map((o) => o.weight), 0.75);
   let seen = 0;
-  for (let k = 0; k < P; k++) { if (out[k] && out[k].weight < 0.06 * usual) { out[k] = null; } if (out[k]) { seen++; } }
+  stages.patched = out.filter(Boolean).length;
+  for (let k = 0; k < P; k++) { if (out[k] && out[k].weight < (options.faint === undefined ? 0.02 : options.faint) * usual) { out[k] = null; } if (out[k]) { seen++; } }
   if (!seen) { return fail('The flashing was seen, but no part of the light could be told from the rest. Move closer, or steady the camera.'); }
   // (options.tell: also how each frame was slid and which frames stood for each step, for tools/mapper/look.mjs)
   return { ok: true, problem: '', parts: out, seen, width, height, start, shake, noise, sync: line.best, strays: strays.length,
-    slides: options.tell ? [...shiftOf] : undefined, settled: options.tell ? settled : undefined };
+    slides: options.tell ? [...shiftOf] : undefined, settled: options.tell ? settled : undefined, stages: options.tell ? stages : undefined };
 }
 
 // ---------- 3. from pictures to LED Studio's map ----------
@@ -597,6 +648,110 @@ function solve(H, g, n) {                                         // H x = g for
   return x;
 }
 
+// ---------- two pictures of the same parts ----------
+// Whatever two cameras see of the same points, the two pictures are tied by one rule (for every point, its place
+// in one picture puts it on one line of the other). The rule is found from the parts both pictures show, by
+// trying it on eight of them at a time and keeping the one most of the rest agree with. A part that does not agree
+// was misread in one picture or the other: this is the check that tells a true sighting from a false one, which
+// nothing in one picture alone can.
+//
+// pairs: [[x1, y1, x2, y2]] in units of the picture's longer side, from its middle. Returns { F, fits: true or
+// false for each pair, good: how many fit } or null if there are too few to say (fewer than 12).
+function chance(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function ruleFrom(pairs, pick) {                                  // the rule that fits these pairs best (eight or more)
+  const mid = [0, 0, 0, 0];
+  for (const i of pick) { for (let k = 0; k < 4; k++) { mid[k] += pairs[i][k] / pick.length; } }
+  let s1 = 0, s2 = 0;
+  for (const i of pick) { s1 += Math.hypot(pairs[i][0] - mid[0], pairs[i][1] - mid[1]) / pick.length; s2 += Math.hypot(pairs[i][2] - mid[2], pairs[i][3] - mid[3]) / pick.length; }
+  if (!(s1 > 0) || !(s2 > 0)) { return null; }
+  const k1 = Math.SQRT2 / s1, k2 = Math.SQRT2 / s2, M = Array.from({ length: 9 }, () => new Array(9).fill(0));
+  for (const i of pick) {
+    const x = (pairs[i][0] - mid[0]) * k1, y = (pairs[i][1] - mid[1]) * k1, u = (pairs[i][2] - mid[2]) * k2, v = (pairs[i][3] - mid[3]) * k2;
+    const row = [u * x, u * y, u, v * x, v * y, v, x, y, 1];
+    for (let a = 0; a < 9; a++) { for (let b = 0; b < 9; b++) { M[a][b] += row[a] * row[b]; } }
+  }
+  const f = eigen(M).vectors[0];
+  let F = [[f[0], f[1], f[2]], [f[3], f[4], f[5]], [f[6], f[7], f[8]]];
+  // (such a rule has no way out for one direction: made so, by taking out what it does to the direction it does least to)
+  const least = eigen([0, 1, 2].map((a) => [0, 1, 2].map((b) => F[0][a] * F[0][b] + F[1][a] * F[1][b] + F[2][a] * F[2][b]))).vectors[0], Fv = times(F, least);
+  F = F.map((row, a) => row.map((v, b) => v - Fv[a] * least[b]));
+  // back to the pictures' own measure: F = T2' F T1
+  const T1 = [[k1, 0, -k1 * mid[0]], [0, k1, -k1 * mid[1]], [0, 0, 1]], T2 = [[k2, 0, -k2 * mid[2]], [0, k2, -k2 * mid[3]], [0, 0, 1]];
+  const FT = F.map((row) => [0, 1, 2].map((b) => row[0] * T1[0][b] + row[1] * T1[1][b] + row[2] * T1[2][b]));
+  return [0, 1, 2].map((a) => [0, 1, 2].map((b) => T2[0][a] * FT[0][b] + T2[1][a] * FT[1][b] + T2[2][a] * FT[2][b]));
+}
+function offRule(F, p) {                                          // how far a pair is from keeping the rule, in the pictures' measure
+  const a = [p[0], p[1], 1], b = [p[2], p[3], 1], Fa = times(F, a), Ftb = timesT(F, b), e = dot(b, Fa);
+  return Math.abs(e) / Math.sqrt(Fa[0] * Fa[0] + Fa[1] * Fa[1] + Ftb[0] * Ftb[0] + Ftb[1] * Ftb[1] + 1e-18);
+}
+export function agreeing(pairs, options = {}) {
+  const n = pairs.length, near = options.near || 0.004, luck = chance(options.seed || 7);
+  if (n < 12) { return null; }
+  let best = null;
+  // (as many tries as it takes to be all but sure of one with eight true pairs, going by the best so far)
+  let rounds = options.rounds || 6000;
+  for (let round = 0; round < rounds; round++) {
+    const pick = new Set();
+    while (pick.size < 8) { pick.add(Math.floor(luck() * n)); }
+    const F = ruleFrom(pairs, [...pick]);
+    if (!F) { continue; }
+    let good = 0;
+    for (const p of pairs) { if (offRule(F, p) < near) { good++; } }
+    if (!best || good > best.good) { best = { F, good }; rounds = Math.min(rounds, Math.max(200, Math.ceil(Math.log(0.002) / Math.log(1 - Math.pow(Math.max(0.1, good / n), 8))))); }
+  }
+  if (!best) { return null; }
+  for (let round = 0; round < 3; round++) {                         // the rule again from all that agree with it
+    const pick = pairs.map((_, i) => i).filter((i) => offRule(best.F, pairs[i]) < near);
+    if (pick.length < 8) { break; }
+    const F = ruleFrom(pairs, pick);
+    if (!F) { break; }
+    best.F = F;
+  }
+  const fits = pairs.map((p) => offRule(best.F, p) < near);
+  return { F: best.F, fits, good: fits.filter(Boolean).length };
+}
+
+// Which sightings of which parts can be believed, going by every two films that share enough parts to say.
+// views: what readFilm gave for each film. Returns { marks: for each view, a Map from part to 'true' (another film
+// agrees with it), 'false' (another film that agrees with most of this one disagrees with it) or 'alone' (no other
+// film to say); state: for each part 0 (no film found it), 1 (found, but not yet agreed by two films) or 2 (two
+// films agree where it is); pairs: [{ a, b, shared, good, sound }]; counts: [none, unsure, sure] }.
+// (Two films that share fewer than sixteen parts cannot check each other at all, as with any small light: a part
+// they both found is then taken as agreed. Two that share more and still keep no rule do not agree on anything.)
+export function checkViews(views, options = {}) {
+  const P = Math.max(0, ...views.map((v) => v.parts.length));
+  const spot = (v, p) => { const side = Math.max(v.width, v.height); return [(p.x - v.width / 2) / side, (p.y - v.height / 2) / side]; };
+  const marks = views.map((v) => new Map(v.parts.filter(Boolean).map((p) => [p.id, 'alone']))), pairs = [], agreed = new Uint8Array(P);
+  for (let a = 0; a < views.length; a++) {
+    for (let b = a + 1; b < views.length; b++) {
+      const ids = [], both = [];
+      views[a].parts.forEach((p, k) => { const q = views[b].parts[k]; if (p && q) { ids.push(k); both.push([...spot(views[a], p), ...spot(views[b], q)]); } });
+      // (options.memo: a Map to keep each two films' rule in, for films that carry a `stamp` of their own, so that
+      // asking again after one more film works out only what is new)
+      const key = options.memo && views[a].stamp && views[b].stamp ? views[a].stamp + '|' + views[b].stamp : '';
+      const rule = key && options.memo.has(key) ? options.memo.get(key) : agreeing(both, options);
+      if (key) { options.memo.set(key, rule); }
+      // (eight pairs fit any rule, and a few more by chance: a rule is sound when plainly more agree than that)
+      const sound = !!rule && rule.good >= 14 + 0.06 * both.length;
+      pairs.push({ a, b, shared: both.length, good: rule ? rule.good : 0, sound });
+      if (!sound) { if (both.length < 16) { for (const k of ids) { agreed[k] = 1; } } continue; }
+      ids.forEach((k, i) => {
+        if (rule.fits[i]) { agreed[k] = 1; }
+        for (const v of [a, b]) {
+          if (rule.fits[i]) { marks[v].set(k, 'true'); } else if (marks[v].get(k) === 'alone') { marks[v].set(k, 'false'); }
+        }
+      });
+    }
+  }
+  const state = new Uint8Array(P), counts = [0, 0, 0];
+  for (let k = 0; k < P; k++) {
+    const kinds = marks.map((m) => m.get(k)).filter(Boolean);
+    state[k] = agreed[k] ? 2 : kinds.length ? 1 : 0;
+    counts[state[k]]++;
+  }
+  return { marks, state, pairs, counts };
+}
+
 // ---------- cameras ----------
 // A camera: where a point X of the room lands in its picture is (f x / z, f y / z) for (x, y, z) = R X + t, with x
 // to the right, y down and z out of the lens. Pictures are measured from their middle in units of their longer
@@ -718,6 +873,19 @@ export function solve3d(views, options = {}) {
     sightings.push({ v, id: p.id, x: (p.x - view.width / 2) / side, y: (p.y - view.height / 2) / side, w: Math.min(1, Math.max(0.15, p.weight / usual)) });
     count[p.id]++;
   }));
+  // A sighting that another film disagrees with is not built on (checkViews): a misread part would otherwise be
+  // put somewhere in mid air, and drag the cameras with it. (It may be taken back later, once the cameras are
+  // placed and can judge it better.) Where two films share too few parts to check each other, as with a small
+  // light, their sightings are taken as they are.
+  const check = options.check === false ? null : checkViews(views, options);
+  const checked = !!check && check.pairs.some((p) => p.sound);
+  const doubted = [];
+  if (checked) {
+    for (let n = sightings.length - 1; n >= 0; n--) {
+      const s = sightings[n];
+      if (check.marks[s.v].get(s.id) === 'false') { count[s.id]--; doubted.push(s); sightings.splice(n, 1); }
+    }
+  }
   const twice = count.filter((c) => c >= 2).length;
   if (twice < 6) { return { ok: false, problem: 'Too few parts of the light were seen from more than one place. Move less far between films, so that each shares parts with the last.' }; }
   const byId = new Map();
@@ -753,9 +921,40 @@ export function solve3d(views, options = {}) {
   const told = (t) => (options.way && t.guess.way !== options.way ? 1.35 : 1) * (t.miss + 0.3 * t.worst) * (1 + 3 * t.behind / Math.max(1, t.seen));
   tried.sort((a, b) => told(a) - told(b));
   const best = tried[0];
+  // Once the cameras are placed, they are a better judge of a sighting than two films were on their own: a
+  // sighting that was doubted is taken back if its line of sight meets another's of the same part (or passes
+  // where the part has been put).
+  const takeBack = () => {
+    if (!doubted.length) { return; }
+    const state = best.state, limit = Math.max(3, 4 * grade(state).miss) / long, posed = new Set(sightings.map((s) => s.v)), groups = new Map();
+    for (const s of doubted) { if (posed.has(s.v)) { (groups.get(s.id) || groups.set(s.id, []).get(s.id)).push(s); } }
+    const fitsAt = (s, X) => { const q = shows(state.cams[s.v], state.f, X); return q[2] > 0.05 && Math.hypot(q[0] - s.x, q[1] - s.y) < limit; };
+    const back = new Set();
+    for (const [id, loose] of groups) {
+      const firm = byId.get(id) || [], all = [...firm, ...loose];
+      if (all.length < 2) { continue; }
+      if (state.points.has(id)) { for (const s of loose) { if (fitsAt(s, state.points.get(id))) { back.add(s); } } continue; }
+      let pick = null;
+      for (let i = 0; i < all.length; i++) {
+        for (let j = i + 1; j < all.length; j++) {
+          if (all[i].v === all[j].v) { continue; }
+          const X = meet(state.cams, state.f, [all[i], all[j]].map((q) => [q.v, q.x, q.y, q.w]));
+          if (!X) { continue; }
+          const fit = all.filter((q) => fitsAt(q, X));
+          if (fit.length >= 2 && new Set(fit.map((q) => q.v)).size >= 2 && (!pick || fit.length > pick.fit.length)) { pick = { X, fit }; }
+        }
+      }
+      if (pick) { state.points.set(id, pick.X); for (const q of pick.fit) { if (loose.includes(q)) { back.add(q); } } }
+    }
+    for (const q of back) {
+      doubted.splice(doubted.indexOf(q), 1); sightings.push(q); count[q.id]++;
+      (byId.get(q.id) || byId.set(q.id, []).get(q.id)).push(q);
+    }
+  };
   // finish the best one off, with parts added that have come into reach, and outliers put aside
   for (let pass = 0; pass < 3; pass++) {
-    for (const [id, list] of byId) { if (!best.state.points.has(id)) { const X = meet(best.state.cams, best.state.f, list.map((s) => [s.v, s.x, s.y, s.w])); if (X) { best.state.points.set(id, X); } } }
+    for (const [id, list] of byId) { if (!best.state.points.has(id) && list.length >= 2) { const X = meet(best.state.cams, best.state.f, list.map((s) => [s.v, s.x, s.y, s.w])); if (X) { best.state.points.set(id, X); } } }
+    takeBack();
     agree(best.state, sightings, 25, options);
     const { miss } = grade(best.state), limit = Math.max(3, 4 * miss) / long;
     for (const s of sightings) { const X = best.state.points.get(s.id); if (X) { const p = shows(best.state.cams[s.v], best.state.f, X); if (Math.hypot(p[0] - s.x, p[1] - s.y) > limit) { s.w = Math.min(s.w, 0.02); } } }
@@ -766,8 +965,15 @@ export function solve3d(views, options = {}) {
   let up = [0, 0, 0];
   for (const c of state.cams) { up = up.map((v, i) => v - c.R[1][i]); }
   up = unit(up);
+  // (a part put far outside all the rest is a mistake that got through: left out, to be placed along the wire)
+  {
+    const all = [...state.points.values()], mid = [0, 1, 2].map((i) => percentile(all.map((X) => X[i]), 0.5));
+    const out = (X) => Math.hypot(X[0] - mid[0], X[1] - mid[1], X[2] - mid[2]), wide = 3 * percentile(all.map(out), 0.9);
+    for (const [id, X] of [...state.points]) { if (out(X) > wide) { state.points.delete(id); } }
+  }
   const ids = [...state.points.keys()];
   const middle = [0, 1, 2].map((i) => ids.reduce((s, id) => s + state.points.get(id)[i], 0) / ids.length);
+  const size = 2 * percentile(ids.map((id) => Math.hypot(...state.points.get(id).map((v, i) => v - middle[i]))), 0.9);
   const place0 = timesT(state.cams[0].R, state.cams[0].t).map((v) => -v);
   let front = [0, 1, 2].map((i) => place0[i] - middle[i]);
   const lift = dot(front, up);
@@ -776,10 +982,29 @@ export function solve3d(views, options = {}) {
   // A part seen from one place only is somewhere along that one line of sight. How far along: as far from that
   // camera as the placed parts nearest it in that camera's picture (what looks close together on a solid thing is
   // about as far away). Failing those, where the wire, running between the placed parts either side, comes nearest.
+  //
+  // Where films check each other, a part seen from one place only has had no check, and may be a misreading. It
+  // is believed only if its line of sight passes where the wire has room for the part: near the straight run
+  // between the placed parts either side of it on the wire.
   const along = fillGaps(Array.from({ length: P }, (_, k) => state.points.get(k) || null), P), once = new Map();
-  for (const s of sightings) {
-    if (count[s.id] !== 1 || state.points.has(s.id)) { continue; }
+  const placedCams = new Set(sightings.map((s) => s.v));
+  const lone = sightings.filter((s) => count[s.id] === 1 && placedCams.has(s.v)).map((s) => [s, checked]);
+  const roomFor = (id) => {                                        // how far apart the placed parts either side of it on the wire are
+    let a = id - 1, b = id + 1;
+    while (a >= 0 && !state.points.has(a)) { a--; }
+    while (b < P && !state.points.has(b)) { b++; }
+    return a >= 0 && b < P ? Math.hypot(...state.points.get(a).map((v, i) => v - state.points.get(b)[i])) : 0.25 * size;
+  };
+  for (const [s, doubt] of lone) {
+    if (state.points.has(s.id) || once.has(s.id)) { continue; }
     const cam = state.cams[s.v], place = timesT(cam.R, cam.t).map((v) => -v), d = unit(timesT(cam.R, [s.x / state.f, s.y / state.f, 1]));
+    if (doubt) {
+      if (!along[s.id]) { continue; }
+      const reach = dot(along[s.id].map((v, i) => v - place[i]), d), foot = place.map((v, i) => v + reach * d[i]);
+      const off = Math.hypot(...foot.map((v, i) => v - along[s.id][i]));
+      if (reach > 0.05 && off <= 0.6 * roomFor(s.id) + 0.03 * size) { once.set(s.id, foot); }
+      continue;
+    }
     const beside = [];
     for (const o of sightings) {
       if (o.v !== s.v || !state.points.has(o.id)) { continue; }
@@ -804,5 +1029,5 @@ export function solve3d(views, options = {}) {
   const moves = bearings.slice(1).map((b, i) => ((b - bearings[i] + 540) % 360) - 180);
   const turn = moves.reduce((s, m) => s + m, 0) / moves.length;
   return { ok: true, problem: '', coords: layout.coords, tall: layout.tall, found: ids.length, once: once.size, parts: P, points, miss: end.miss, worst: end.worst,
-    lens: state.f, turn: Math.abs(turn), way: turn >= 0 ? 1 : -1, bearings, guess: best.guess, unsure: views.length < 3 && !options.turn, runnerUp: tried[1] ? told(tried[1]) / Math.max(1e-9, told(best)) : Infinity };
+    check, lens: state.f, turn: Math.abs(turn), way: turn >= 0 ? 1 : -1, bearings, guess: best.guess, unsure: views.length < 3 && !options.turn, runnerUp: tried[1] ? told(tried[1]) / Math.max(1e-9, told(best)) : Infinity };
 }

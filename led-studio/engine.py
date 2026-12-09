@@ -2166,9 +2166,11 @@ def map_about():
 
 
 def map_flash(body):
-    """Flashes the steps the page asks for: {"steps": [{"seconds", "lit": which parts, a bit each, in base64}]}.
-    Whatever was playing is stopped for it and comes back afterwards. Answers once the lights are taken and the
-    first step is about to show, so the page knows how long to go on filming: {"seconds", "parts"}."""
+    """Flashes the steps the page asks for: {"steps": [{"seconds", "lit": which parts, a bit each, in base64}],
+    "level": how bright, 0.05 to 1}. A step in colors has "r", "g" and "b" in place of "lit": which parts show red,
+    which green, which blue (a part in all three is white). Whatever was playing is stopped for it and comes back
+    afterwards. Answers once the lights are taken and the first step is about to show, so the page knows how long
+    to go on filming: {"seconds", "parts"}."""
     if body.get("stop"):
         MAPPING["stop"].set()
         return {"stopped": True}
@@ -2176,11 +2178,16 @@ def map_flash(body):
         raise StudioError("The lights have not been set up yet.")
     total, steps = map_about()["parts"], []
     try:
+        level = float(body.get("level", 1))
+        if not 0.05 <= level <= 1:
+            raise ValueError
         for step in body["steps"]:
-            seconds, bits = float(step["seconds"]), base64.b64decode(str(step["lit"]))
-            if not 0.1 <= seconds <= 3 or len(bits) != (total + 7) // 8:
+            seconds = float(step["seconds"])
+            masks = [base64.b64decode(str(step[key])) for key in (("lit", "lit", "lit") if "lit" in step else ("r", "g", "b"))]
+            if not 0.1 <= seconds <= 3 or any(len(bits) != (total + 7) // 8 for bits in masks):
                 raise ValueError
-            steps.append((seconds, [bool(bits[k >> 3] >> (k & 7) & 1) for k in range(total)]))
+            # each part's color in this step: red 1, green 2, blue 4, added up
+            steps.append((seconds, [sum((masks[c][k >> 3] >> (k & 7) & 1) << c for c in range(3)) for k in range(total)]))
         if not 1 <= len(steps) <= 60 or sum(sec for sec, _ in steps) > 45:
             raise ValueError
     except (KeyError, TypeError, ValueError):
@@ -2199,7 +2206,7 @@ def map_flash(body):
                 STREAMER.play(*was)
             raise StudioError(errors[0])
         stop = MAPPING["stop"] = threading.Event()
-        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop), daemon=True)
+        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop, level), daemon=True)
         MAPPING["thread"].start()
     note("Flashing the mapping code: %d parts, %d steps, %.1f s" % (total, len(steps), sum(sec for sec, _ in steps)))
     return {"seconds": round(MAP_LEAD + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
@@ -2208,14 +2215,15 @@ def map_flash(body):
 MAP_LEAD = 0.6              # seconds the lights stay dark before the first step, once they are taken
 
 
-def map_run(steps, was, stop):
+def map_run(steps, was, stop, level=1.0):
     sock, shading = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
     try:
         for c in CONTROLLERS:                           # a Govee light is not to shade one part into the next
             if c.kind == "govee":
                 shading.append((c, c.blend))
                 c.blend = False
-        pictures = []
+        pictures, full = [], max(1, min(255, round(255 * level)))
+        shades = [bytes(full if color >> c & 1 else 0 for c in range(3)) for color in range(8)]
         for _, lit in steps:                            # every step's colors for every controller, ready before the first
             blocks, part = [], 0
             for c in CONTROLLERS:
@@ -2224,7 +2232,7 @@ def map_run(steps, was, stop):
                     if lit[part]:
                         for j in range(first, past):
                             o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)       # four-color strings take white first
-                            block[o:o + 3] = b"\xff\xff\xff"
+                            block[o:o + 3] = shades[lit[part]]
                     part += 1
                 blocks.append(bytes(block))
             pictures.append(blocks)
@@ -2291,6 +2299,29 @@ def map_save(body):
         layout.pop("tall", None)
     layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
     return studio_save_layout(json.dumps(layout).encode("utf-8"))
+
+
+MAP_PASSES = os.path.join(DATA, "map-passes")
+
+
+def map_pass(body):
+    """Keeps what the phone read from one pass: where in its picture it found each part, how sure, and a small
+    still of the lights all on. A few tens of kilobytes, in place of the film, which stays on the phone. With these
+    the map can be worked out again on this computer (tools/mapper/passes.mjs). The sixty newest are kept."""
+    raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
+    if not isinstance(body.get("found"), list) or len(raw) > 2 * 1024 * 1024:
+        raise StudioError("Bad request.")
+    session = "".join(ch for ch in str(body.get("session", "")) if ch.isalnum())[:24] or "session"
+    os.makedirs(MAP_PASSES, exist_ok=True)
+    name = "pass-%s-%s-%02d.json" % (time.strftime("%Y%m%d-%H%M%S"), session, int(body.get("take", 0)) % 100)
+    with open(os.path.join(MAP_PASSES, name), "wb") as f:
+        f.write(raw)
+    for old in sorted(n for n in os.listdir(MAP_PASSES) if n.startswith("pass-"))[:-60]:
+        try:
+            os.remove(os.path.join(MAP_PASSES, old))
+        except OSError:
+            pass
+    return {"saved": name, "bytes": len(raw)}
 
 
 MAP_FILMS = os.path.join(DATA, "map-films")
@@ -3677,12 +3708,12 @@ class Handler(BaseHTTPRequestHandler):
             except StudioError as e:
                 self._send(400, {"error": str(e)})
             return
-        if self.path in ("/api/map/flash", "/api/map/save"):     # mapping the lights with the phone's camera
+        if self.path in ("/api/map/flash", "/api/map/save", "/api/map/pass"):     # mapping the lights with the phone's camera
             try:
                 body = json.loads(self._upload(4 * 1024 * 1024) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError
-                self._send(200, map_flash(body) if self.path == "/api/map/flash" else map_save(body))
+                self._send(200, map_flash(body) if self.path == "/api/map/flash" else map_pass(body) if self.path == "/api/map/pass" else map_save(body))
             except ValueError:
                 self._send(400, {"error": "Bad request."})
             except (StudioError, ControllerError) as e:
