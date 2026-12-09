@@ -215,7 +215,7 @@ def scene_list(current):
                     "group": group_of(s), "with": [o["name"] for o in partners(s)],
                     "away": sum(1 for c in controllers if c.down),          # how many of its devices are not answering
                     "playing": s["engine"].now_playing(),                   # what its feed is showing, for the Sync and Playlists pages
-                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "per": s["engine"].leds_per_section(c), "online": not c.down}
+                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "per": s["engine"].leds_per_section(c), "shaped": s["engine"].has_shape(c), "online": not c.down}
                                 for c in controllers]})
     return {"scenes": out, "current": current}
 

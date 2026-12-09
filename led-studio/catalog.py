@@ -106,9 +106,10 @@ def fixed_sections(make, model):
 
 
 def tries(make, model, most=100):
-    """Numbers of sections worth trying on a light, likeliest first: what it is known to take, then what its
-    kind suggests (lights seen so far take twice or four times the segments the maker's app shows, or exactly
-    that), then the numbers most lights take. Never more than `most`, or than the model was seen to take."""
+    """Numbers of sections worth trying on a light, likeliest first: what it is known to take, then one for each
+    of its LEDs ("ic") or an even share of them, then what its kind suggests (lights seen so far take twice or four
+    times the segments the maker's app shows, or exactly that), then the numbers most lights take. Never more than
+    `most`, or than the model was seen to take."""
     entry = find(make, model) or {}
     out = []
 
@@ -123,6 +124,13 @@ def tries(make, model, most=100):
     add(entry.get("sections"))
     for n in entry.get("accepts") or []:
         add(n)
+    # A light whose every LED (or bulb) takes its own color: one section for each, if it can take that many in a
+    # frame; else the numbers that share them out evenly, the most first (two to a section, then three...).
+    ic = pixels(make, model)
+    if ic > 1:
+        for share in range(1, ic + 1):
+            if ic % share == 0 and (ic // share >= 8 or share == 1):
+                add(ic // share)
     app = entry.get("app_segments")
     if isinstance(app, int) and app > 0:
         for n in (app * 2, app * 4, app):
@@ -130,6 +138,24 @@ def tries(make, model, most=100):
     for n in (20, 10, 15, 12, 40, 30):
         add(n)
     return out[:8]
+
+
+def pixels(make, model):
+    """How many points the maker's app colors one by one ("ic"): the LEDs or bulbs of a net, string or curtain,
+    or 0 if that is not known. LED Studio draws that many."""
+    entry = find(make, model) or {}
+    try:
+        n = int(entry.get("ic") or 0)
+    except (TypeError, ValueError):
+        return 0
+    return n if 1 <= n <= 5000 else 0
+
+
+def layout(make, model):
+    """Where the lights of a light with a shape of its own sit ({"shape": "dome" or "grid", ...}), or None for a
+    light that is laid out as a string."""
+    found = (find(make, model) or {}).get("layout")
+    return found if isinstance(found, dict) and found.get("shape") in ("dome", "grid") else None
 
 
 def fact(make, model, key, default=None):

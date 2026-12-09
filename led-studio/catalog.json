@@ -30,7 +30,11 @@
   "live_source": "where 'live' came from",
   "lan_source": "where 'lan' and 'app_segments' came from",
   "sections_source": "where 'sections' came from, if not the entry's main source",
-  "blend_source": "where 'blend' came from"
+  "blend_source": "where 'blend' came from",
+  "ic": "how many points the maker's app colors one by one (Govee: from the Govee Home app's own product table): for a net, string or curtain, its LEDs or bulbs. LED Studio draws that many and, where the light takes fewer colors in a frame, gives each color to a run of them",
+  "ic_source": "where 'ic' came from",
+  "layout": "where the lights of a light with a shape of its own sit (a net over a shrub, a net on a wall), so that LED Studio can draw it as the thing itself: see govee_shape_places in engine.py. 'order' is the likeliest order its lights are wired in; the Setup Wizard offers the others, since makers do not publish it",
+  "layout_source": "where 'layout' came from"
  },
  "models": [
   {
@@ -2395,6 +2399,56 @@
   },
   {
    "make": "govee",
+   "model": "H6350",
+   "name": "Sphere net lights, 160 LEDs (for shrubs 1.8 to 3 ft across)",
+   "kind": "sphere net",
+   "leds": 160,
+   "lights": 160,
+   "ic": 160,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "led_pitch_cm": 12.5,
+   "layout": {
+    "shape": "dome",
+    "strands": 16,
+    "per_strand": 10,
+    "diameter_m": 0.91,
+    "rim_deg": 150,
+    "order": "strands-snake-from-rim"
+   },
+   "layout_source": "Govee's size diagram (160 LEDs, 0.41 ft between them, for shrubs 1.8 to 3 ft across), the box and the flat-net photo on us.govee.com (16 strands from a hub at the top, the cable at the rim), and the maker's FCC filing 2A7VD-H6350 (16 strands of 10 LEDs, each 1.3 m)",
+   "lan": true,
+   "lan_source": "Govee's own LAN Control list (app-h5.govee.com/user-manual/wlan-guide)",
+   "source": "https://us.govee.com/products/govee-christmas-outdoor-sphere-net-light",
+   "confidence": "official",
+   "note": "One net pulled over a round shrub, not a ball and not a pack of balls (Govee's ball lights are the H6850). Its 16 strands run from a hub at the top down to the rim, where the cable comes in; it is drawn 3 ft across, the largest shrub it is made for. Govee does not publish the order its LEDs are wired in, nor how many colors it takes at a time."
+  },
+  {
+   "make": "govee",
+   "model": "H6351",
+   "name": "Sphere net lights, 320 LEDs (for shrubs 3 to 5 ft across)",
+   "kind": "sphere net",
+   "leds": 320,
+   "lights": 320,
+   "ic": 320,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "led_pitch_cm": 12.5,
+   "layout": {
+    "shape": "dome",
+    "strands": 16,
+    "per_strand": 20,
+    "diameter_m": 1.52,
+    "rim_deg": 150,
+    "order": "strands-snake-from-rim"
+   },
+   "layout_source": "Govee's size diagram (320 LEDs, 0.41 ft between them, for shrubs 3 to 5 ft across) and the maker's FCC filing 2A7VD-H6350 (16 strands of 20 LEDs, each 2.6 m)",
+   "lan": true,
+   "lan_source": "Govee's own LAN Control list (app-h5.govee.com/user-manual/wlan-guide)",
+   "source": "https://us.govee.com/products/govee-christmas-outdoor-sphere-net-light",
+   "confidence": "official",
+   "note": "The larger size of the H6350: one net, 16 strands of 20 LEDs. Drawn 5 ft across. Govee does not publish the order its LEDs are wired in, nor how many colors it takes at a time."
+  },
+  {
+   "make": "govee",
    "model": "H6601",
    "name": "Govee AI Gaming Sync Box Kit",
    "live": false,
@@ -2525,18 +2579,35 @@
   {
    "make": "govee",
    "model": "H6810",
-   "name": "240LED Net Lights",
+   "name": "Net lights, 240 LEDs (4.7 x 2.8 ft)",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "confidence": "community",
+   "kind": "net",
+   "leds": 240,
+   "lights": 240,
+   "ic": 240,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "grid_cm": {
+    "across": 7.57,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 20,
+    "rows": 12,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee's dimension picture of the 240-LED net (us.govee.com): 4.7 ft wide and 2.8 ft high, drops 2.98 in apart, an LED where each tie crosses a drop and one between (ties 5.91 in apart); 20 drops of 12 make the 240. The cord comes in at the top left",
+   "note": "A net to lay over a hedge or hang on a wall: 20 drops of 12 LEDs. Govee does not publish the order its LEDs are wired in."
   },
   {
    "make": "govee",
    "model": "H6811",
-   "name": "480LED Net Lights",
+   "name": "Net lights, 480 LEDs (9.4 x 2.8 ft)",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
@@ -2544,7 +2615,24 @@
    "sections_most": 82,
    "sections_source": "LedFx's Govee notes (github.com/LedFx/LedFx, docs/devices/govee.md): 82 is the most it takes",
    "source": "LedFx's Govee notes (github.com/LedFx/LedFx, docs/devices/govee.md): 82 is the most it takes",
-   "confidence": "community"
+   "confidence": "community",
+   "kind": "net",
+   "leds": 480,
+   "lights": 480,
+   "ic": 480,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "grid_cm": {
+    "across": 7.4,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 40,
+    "rows": 12,
+    "order": "columns-snake"
+   },
+   "layout_source": "Govee's dimension picture of the 480-LED net (us.govee.com, uk.govee.com): 9.4 ft (2.9 m) wide and 2.8 ft high, the same mesh as the 240-LED net; 40 drops of 12 make the 480",
+   "note": "The 240-LED net twice as wide: 40 drops of 12 LEDs. Govee does not publish the order its LEDs are wired in."
   },
   {
    "make": "govee",
@@ -2569,17 +2657,33 @@
    "make": "govee",
    "model": "H6860",
    "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
+   "lan_source": "Govee's own LAN Control list (app-h5.govee.com/user-manual/wlan-guide)",
+   "source": "Govee's dimension picture of the 49 ft C9 string (us.govee.com) and the maker's manual in FCC filing 2A7VD-H6861",
+   "confidence": "official",
+   "name": "C9 string lights, 50 bulbs (49 ft)",
+   "kind": "string",
+   "length_m": 14.7,
+   "lights": 50,
+   "ic": 50,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "spacing_cm": 30,
+   "note": "50 C9 bulbs 30 cm (0.98 ft) apart, one LED each and each its own color: 14.7 m from the first bulb to the last. The adapter's cord is 1.5 m to the controller, and the string's lead 3 m from there to the first bulb. The far end is sealed: it cannot be cut or joined to another."
   },
   {
    "make": "govee",
    "model": "H6861",
    "lan": true,
-   "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "confidence": "community"
+   "lan_source": "Govee's own LAN Control list (app-h5.govee.com/user-manual/wlan-guide)",
+   "source": "Govee's dimension picture of the 98 ft C9 string (us.govee.com) and the maker's manual in FCC filing 2A7VD-H6861 ('String Light x2')",
+   "confidence": "official",
+   "name": "C9 string lights, 100 bulbs (two strings of 49 ft)",
+   "kind": "string",
+   "length_m": 29.4,
+   "lights": 100,
+   "ic": 100,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "spacing_cm": 30,
+   "note": "Two strings of 50 C9 bulbs, 30 cm apart, on one controller: 0.1 m after the controller the cord splits in two, and each branch runs 2.9 m to its first bulb. All 100 bulbs take their own color. LED Studio lays it out as one string of 100; bend it in the Scene Builder to run both ways from the split. Which branch comes first is not published."
   },
   {
    "make": "govee",
@@ -4101,13 +4205,32 @@
   {
    "make": "govee",
    "model": "H8811",
-   "name": "480LED Net Lights",
+   "name": "Net lights, 480 LEDs (9.4 x 2.8 ft)",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
-   "confidence": "community"
+   "confidence": "community",
+   "kind": "net",
+   "leds": 480,
+   "lights": 480,
+   "ic": 480,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "grid_cm": {
+    "across": 7.4,
+    "down": 7.5
+   },
+   "layout": {
+    "shape": "grid",
+    "columns": 40,
+    "rows": 12,
+    "order": "columns-snake"
+   },
+   "layout_source": "the H6811 under another number (the Govee Home app gives both the same name, picture, count and screens)",
+   "note": "The H6811 net (with Matter) under another number: 40 drops of 12 LEDs.",
+   "sections_most": 82,
+   "sections_source": "taken from the H6811, the same net under another number: LedFx's Govee notes (github.com/LedFx/LedFx, docs/devices/govee.md) say 82 is the most it takes"
   },
   {
    "make": "govee",
@@ -4338,6 +4461,22 @@
    "length_m": 0.553,
    "source": "https://www.philips-hue.com/en-gb/p/hue-white-and-colour-ambiance-gradient-signe-table-lamp/8718696176238",
    "confidence": "official"
+  },
+  {
+   "make": "govee",
+   "model": "R6861",
+   "name": "C9 string lights, 50 bulbs (49 ft)",
+   "kind": "string",
+   "length_m": 14.7,
+   "lights": 50,
+   "ic": 50,
+   "ic_source": "the Govee Home app's own product table (version 7.8.01: assets/sku_ic.json and categories.json)",
+   "spacing_cm": 30,
+   "lan": true,
+   "lan_source": "Govee's own LAN Control list (app-h5.govee.com/user-manual/wlan-guide)",
+   "source": "the maker's manual for the R6861 in FCC filing 2A7VD-H6861",
+   "confidence": "official",
+   "note": "Another issue of the 50-bulb C9 string (as the H6860), with a 2.8 m lead to the first bulb."
   }
  ],
  "families": [

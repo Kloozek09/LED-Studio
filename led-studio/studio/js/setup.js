@@ -302,6 +302,41 @@ function goveeShape(w, problem) {
     ]);
     return;
   }
+  if (d.pixels) {
+    // A light LED Studio knows LED by LED (a net, a string of bulbs): it is drawn with all of them, in its own shape
+    // if it has one. What is asked: how many colors to send it at a time (it may take fewer than it has LEDs, and
+    // then each color goes to an even run of them), and for a shape, the order its LEDs are wired in.
+    sections.max = Math.min(100, d.pixels);
+    const order = d.shaped ? el('select', { id: 'govee-order' }) : null;
+    if (order) {
+      for (const o of d.shaped.orders) { order.append(el('option', { value: o.id, textContent: o.label })); }
+      order.value = g.order && d.shaped.orders.some((o) => o.id === g.order) ? g.order : d.shaped.orders[0].id;
+    }
+    const keepKnown = () => { g.name = nameInput.value.trim(); g.sections = Math.round(Number(sections.value)); g.shape = 'line'; g.spacing = 0;
+      g.order = order ? order.value : ''; };
+    const per = () => { const n = Math.round(Number(sections.value)); return n >= 1 && n <= d.pixels ? d.pixels / n : 0; };
+    const share = el('p', { className: 'setup-hint' });
+    const tell = () => { const k = per(); share.textContent = !k ? '' : k === 1 ? `One color for each of its ${d.pixels} LEDs.`
+      : `Each color lights a run of about ${Math.round(k * 10) / 10} LEDs; LED Studio still draws all ${d.pixels}.`; };
+    sections.addEventListener('input', tell);
+    tell();
+    show(w, 2, 'LED Studio knows this light', [
+      el('p', {}, el('b', { textContent: d.product || 'This light' }), `: each of its ${d.pixels} LEDs can show its own color, and LED Studio draws all of them${d.shaped ? ', in the light\'s own shape' : ''}.`),
+      d.about ? el('p', { className: 'setup-hint', textContent: d.about }) : null,
+      d.live === false ? el('p', { className: 'setup-bad', textContent: 'Govee does not list this kind of light for live colors from a computer, which is how LED Studio plays effects. It may show nothing; the next step will tell.' }) : null,
+      el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-name', textContent: 'Name' }), nameInput),
+      el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-sections', textContent: 'Colors at a time' }), sections),
+      el('p', { className: 'setup-hint', textContent: `How many colors the light is sent at a time. ${Math.min(100, d.pixels)} is the most LED Studio sends; a light ignores a number it cannot take, and the next step shows whether it took this one.` }),
+      share,
+      order ? el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-order', textContent: 'Wiring order' }), order) : null,
+      order ? el('p', { className: 'setup-hint', textContent: 'Govee does not say which way the LEDs are wired, so this is LED Studio\'s best guess. The next step lights one stretch at a time: if the first one is not where this order starts, come back and choose another.' }) : null,
+      problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
+    ], [
+      ['Back', () => { keepKnown(); goveeDevices(w); }, 'quiet'],
+      ['Continue', () => { keepKnown(); g.last = 0; goveeLast(w); }, 'primary']
+    ]);
+    return;
+  }
   // How far apart its lights are: LED Studio knows it for some kinds; for the rest it has to be told, so that the
   // Scene Builder can draw the light at its real length and bend it without stretching it.
   const gap = el('input', { type: 'number', min: 0.2, max: 200, step: 0.01, value: g.spacing || '', id: 'govee-gap', inputMode: 'decimal', placeholder: 'cm' });
@@ -350,12 +385,17 @@ async function goveeLast(w, problem) {
   if (!(g.sections >= 1 && (g.sections <= 100 || g.sections === d.sections))) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
   w.at = 'govee-last';
   const n = g.sections;
-  let k = Math.min(n - 1, Math.max(0, (g.last || n) - 1));
+  // (from the first section for a light known LED by LED, to see where its wiring starts; else from the last)
+  let k = d.pixels ? 0 : Math.min(n - 1, Math.max(0, (g.last || n) - 1));
   const big = el('p', { className: 'setup-count' }), said = el('p', { className: 'setup-hint' });
   const done = () => ask('govee/step', { ip: d.ip, done: true }).catch(() => {});
   const go = async (to) => {
     k = Math.min(n - 1, Math.max(0, to));
     big.textContent = `White now: section ${k + 1} of ${n}`;
+    if (d.pixels && n < d.pixels) {         // which of its LEDs that is, as the light shares the colors out
+      const first = Math.floor(k * d.pixels / n) + 1, last = Math.floor((k + 1) * d.pixels / n);
+      big.textContent += first === last ? ` (LED ${first} of ${d.pixels})` : ` (LEDs ${first} to ${last} of ${d.pixels})`;
+    }
     try {
       const r = await ask('govee/step', { ip: d.ip, sku: d.sku, sections: n, k });
       if (w.at !== 'govee-last') { return; }
@@ -378,16 +418,21 @@ async function goveeLast(w, problem) {
     b.addEventListener('click', () => { g.sections = count; g.last = 0; goveeLast(w); });
     others.append(b);
   }
-  show(w, 2, 'Find the last light', [
+  const order = d.shaped && d.shaped.orders.find((o) => o.id === g.order);
+  show(w, 2, d.pixels ? 'Check the light' : 'Find the last light', [
     el('p', { textContent: 'One section of the light is white now, and the rest dim blue. Go and look at it; this page works on a phone too.' }),
     big, moves,
     el('p', { className: 'setup-hint', textContent: d.fixed ? 'If nothing changes on the light when you step, check that LAN Control is on for it in the Govee Home app.'
       : 'If nothing changes on the light when you step, it does not take this number of sections (a light ignores a number it cannot do). Try another:' }),
     d.fixed ? null : others,
-    el('p', { className: 'setup-hint', textContent: 'If the light has been cut short, the last sections are missing: step back from Last until the white one is the last light you can see, then press "This is the last light".' }),
+    order ? el('p', { className: 'setup-hint', textContent: `Wiring order chosen: ${order.label}. Press "First": the white should be where that order starts, and each "+1" should move it on that way. If it does not, go Back and choose another order.` }) : null,
+    d.pixels ? null : el('p', { className: 'setup-hint', textContent: 'If the light has been cut short, the last sections are missing: step back from Last until the white one is the last light you can see, then press "This is the last light".' }),
     said,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
-  ], [
+  ], d.pixels ? [
+    ['Back', () => { done(); goveeShape(w); }, 'quiet'],
+    ['It takes this number', async () => { g.last = 0; await done(); goveeRead(w); }, 'primary']
+  ] : [
     ['Back', () => { done(); goveeShape(w); }, 'quiet'],
     ['It is all there', async () => { g.last = 0; await done(); goveeRead(w); }],
     ['This is the last light', async () => { g.last = k + 1; await done(); goveeRead(w); }, 'primary']
@@ -402,7 +447,7 @@ async function goveeRead(w) {
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
   try {
-    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0 });
+    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0, order: g.order || '' });
   } catch (err) {
     if (!w.alive || w.at !== 'govee-read') { return; }
     goveeShape(w, err.message);
@@ -674,6 +719,7 @@ function check(w, problem) {
   ]);
   w.viewer = new TreeViewer(canvas);
   w.viewer.setLayout(Float64Array.from(L.coords), L.strings);
+  if (typeof L.tall === 'number' && L.tall > 0) { w.viewer.setOption('yScale', L.tall); }      // a light with a shape of its own, at its own height
   w.viewer.setOption('hideFar', false);
   w.viewer.resetCamera();
   w.viewer.dist *= 0.82;      // a little closer than the main view: this picture is small
@@ -696,7 +742,10 @@ const kindOf = (controllers) => { const kinds = new Set((controllers || []).map(
 function holders(controllers, count) {
   const kind = kindOf(controllers);
   if (kind === 'hue') { return `in ${count} entertainment area${count === 1 ? '' : 's'}`; }
-  if (kind === 'govee') { return `(the sections of ${count} Govee light${count === 1 ? '' : 's'})`; }
+  if (kind === 'govee') {      // (each LED, for a light mapped LED by LED that takes fewer colors than it has LEDs)
+    const each = (controllers || []).some((c) => c.frame && c.frame < c.leds) ? 'LEDs' : 'sections';
+    return `(the ${each} of ${count} Govee light${count === 1 ? '' : 's'})`;
+  }
   return `on ${count} controller${count === 1 ? '' : 's'}`;
 }
 

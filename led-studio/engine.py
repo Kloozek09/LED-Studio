@@ -559,7 +559,10 @@ class GoveeLight:
         self.sku = sku
         # How many colors it is sent in a frame. More than `leds` for a strip that has been cut short: the light
         # still spreads a frame over all the sections it was made with, so the ones that are gone are sent dark.
+        # Fewer than `leds` for a light mapped LED by LED (a net of 160) that takes fewer colors in a frame: the
+        # light spreads each color over an even run of its LEDs, so each is sent the average of its run.
         self.frame = leds
+        self.runs = None                            # [(first, past the last)] LED of each color, when fewer
         self.blend = None
         self.token = None                           # (a sign-in is a thing of another kind of device)
         self.lock = threading.Lock()
@@ -621,12 +624,25 @@ class GoveeLight:
             block = bytes(block).translate(self.dimmer[1])
         if self.frame > self.leds:
             block = bytes(block) + bytes(3 * (self.frame - self.leds))
+        elif self.frame < self.leds:
+            block = self.squeezed(block)
         if self.blend is None:                          # some kinds want their colors as they are, not shaded into each other
             self.blend = catalog.fact("govee", self.sku, "blend") is not False
         try:
             sock.sendto(govee.live_text(govee.frame(block, self.blend, most=self.frame)), (self.ip, govee.COMMAND_PORT))
         except OSError:
             pass                                    # this machine's own network dropped for a moment: carry on
+
+    def squeezed(self, block):
+        """A frame of `leds` colors made `frame` colors: each the average of the run of LEDs the light gives it."""
+        if self.runs is None or len(self.runs) != self.frame:
+            self.runs = [(j * self.leds // self.frame, (j + 1) * self.leds // self.frame) for j in range(self.frame)]
+        raw, out = bytes(block), bytearray(3 * self.frame)
+        for j, (first, past) in enumerate(self.runs):
+            many = max(1, past - first)
+            for c in range(3):
+                out[3 * j + c] = sum(raw[3 * first + c:3 * past:3]) // many
+        return bytes(out)
 
     def mode(self):
         return "rt" if self.live else "off"         # not being fed means the light is its owner's again
@@ -781,7 +797,9 @@ def make_controller(entry):
     """The device a line of the controllers file describes."""
     if entry.get("kind") == "govee":
         device = GoveeLight(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), str(entry.get("sku") or ""))
-        device.frame = max(device.leds, min(255, int(entry.get("frame") or 0)))
+        sent = int(entry.get("frame") or 0)
+        # fewer than its LEDs: a light mapped LED by LED that takes fewer colors; more: a strip cut short
+        device.frame = sent if 0 < sent < device.leds else max(device.leds, min(255, sent))
     elif is_hue(str(entry["ip"])):
         device = HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
     else:
@@ -2446,6 +2464,13 @@ def leds_per_section(c):
     return leds // sections
 
 
+def has_shape(c):
+    """Is it a light with a shape of its own (a net over a shrub, a net on a wall) that it was mapped in? Such a
+    light is not a string to be bent in the Scene Builder."""
+    make, model = model_of(c)
+    return bool(catalog.layout(make, model)) and catalog.pixels(make, model) == c.leds
+
+
 def spacing_of(c):
     """How far apart a device's lights are, in centimetres: known for its kind, or as it was told; 0 if neither."""
     make, model = model_of(c)
@@ -2509,6 +2534,81 @@ def govee_places(shape, n):
     return coords
 
 
+# Lights with a shape of their own that the model info database describes ("layout" in catalog.json): a net pulled
+# over a shrub (a dome of strands from a hub at the top), a net laid on a hedge or a wall (a grid of drops). Makers
+# do not publish the order the LEDs are wired in, so each shape has the likely orders, the database's guess first;
+# the Setup Wizard offers them, and stepping one section at a time along the real light shows which is right.
+GOVEE_ORDERS = {
+    "dome": [("strands-snake-from-rim", "Strand by strand, zig-zag: up the first strand from the rim, down the next"),
+             ("strands-snake-from-top", "Strand by strand, zig-zag: down the first strand from the top, up the next"),
+             ("strands-from-rim", "Each strand from the rim up to the top"),
+             ("strands-from-top", "Each strand from the top down to the rim")],
+    "grid": [("columns-snake", "Drop by drop, zig-zag: down the first drop from the top left, up the next"),
+             ("columns", "Each drop from the top, left to right"),
+             ("rows-snake", "Row by row, zig-zag: along the top row from the left, back along the next"),
+             ("rows", "Each row from the left, top to bottom")],
+}
+
+
+def govee_orders(form):
+    """The orders a shape's LEDs may be wired in, the database's guess first: [{"id", "label"}]."""
+    choices = GOVEE_ORDERS.get((form or {}).get("shape"), [])
+    first = (form or {}).get("order")
+    choices = sorted(choices, key=lambda c: c[0] != first)
+    return [{"id": i, "label": label} for i, label in choices]
+
+
+def govee_shape_places(sku, order=None):
+    """Where each LED of a light with a shape of its own sits, in the order they are wired: [x, up, z, ...] inside a
+    box one unit high. None if the database has no shape for it."""
+    form = catalog.layout("govee", sku)
+    if not form:
+        return None
+    ids = [c["id"] for c in govee_orders(form)]
+    order = order if order in ids else ids[0]
+    places = []
+    if form["shape"] == "dome":
+        # Strands from a hub at the top down to a rim `rim_deg` round from the top, their LEDs spread evenly along
+        # them; every other strand's LEDs half a step lower, as the knots of the net's diamonds sit.
+        strands, per = max(3, int(form["strands"])), max(1, int(form["per_strand"]))
+        rim = math.radians(min(175.0, max(30.0, float(form.get("rim_deg") or 150))))
+        for i in range(strands):
+            turn = 2 * math.pi * i / strands
+            top_down = list(range(per))
+            if order == "strands-from-top" or (order == "strands-snake-from-top" and i % 2 == 0) or (order == "strands-snake-from-rim" and i % 2 == 1):
+                run = top_down
+            else:
+                run = top_down[::-1]
+            for k in run:
+                angle = rim * (k + 0.5 + 0.5 * (i % 2)) / (per + 0.5)
+                places.append((math.sin(angle) * math.cos(turn), math.cos(angle), math.sin(angle) * math.sin(turn)))
+    else:
+        # Drops hanging side by side, the first at the left (where the cord comes in, at the top left), LEDs from
+        # the top row down; the distances across and down from the database, else even.
+        cols, rows = max(1, int(form["columns"])), max(1, int(form["rows"]))
+        grid = catalog.fact("govee", sku, "grid_cm") or {}
+        try:
+            across, down = float(grid.get("across") or 1), float(grid.get("down") or 1)
+        except (TypeError, ValueError, AttributeError):
+            across, down = 1.0, 1.0
+        at = lambda c, r: (c * across, (rows - 1 - r) * down, 0.0)
+        if order.startswith("columns"):
+            for c in range(cols):
+                run = range(rows) if order == "columns" or c % 2 == 0 else range(rows - 1, -1, -1)
+                places += [at(c, r) for r in run]
+        else:
+            for r in range(rows):
+                run = range(cols) if order == "rows" or r % 2 == 0 else range(cols - 1, -1, -1)
+                places += [at(c, r) for c in run]
+    # Standing on its base, centred across and in depth (as LED Studio's views look at the middle), and as tall as
+    # it really is for its width: the map is drawn at height 1 ("tall" in the layout), not stretched like a tree.
+    low = min(p[1] for p in places)
+    high = (max(p[1] for p in places) - low) or 1.0
+    mid_x = (min(p[0] for p in places) + max(p[0] for p in places)) / 2
+    mid_z = (min(p[2] for p in places) + max(p[2] for p in places)) / 2
+    return [round(v, 5) for p in places for v in ((p[0] - mid_x) / high, (p[1] - low) / high, (p[2] - mid_z) / high)]
+
+
 def setup_govee_find(extra):
     """Govee lights that answer the search, and any at addresses typed in."""
     try:
@@ -2521,14 +2621,19 @@ def setup_govee_find(extra):
             continue
         mine = next((c for c in CONTROLLERS if c.ip == ip), None)
         known = GOVEE_KNOWN.get(d["sku"])
+        # A light the database knows LED by LED: drawn with every one of them, in its own shape if it has one.
+        pixels = 0 if known else catalog.pixels("govee", d["sku"])
+        form = catalog.layout("govee", d["sku"]) if pixels else None
         devices.append({"ip": ip, "sku": d["sku"], "name": mine.name if mine else ("Govee " + d["sku"]).strip(), "inUse": bool(mine),
+                        "pixels": pixels, "about": (catalog.fact("govee", d["sku"], "note") or "") if pixels else "",
+                        "shaped": {"shape": form["shape"], "orders": govee_orders(form)} if form else None,
                         "known": {"what": known["what"], "sections": known["sections"], "note": known["note"]} if known else None,
                         "spacing": catalog.spacing_cm("govee", d["sku"], (getattr(mine, "frame", 0) or mine.leds) if mine else catalog.fixed_sections("govee", d["sku"])) or (getattr(mine, "spacing", 0) if mine else 0),
                         "fixed": catalog.fixed_sections("govee", d["sku"]),       # it takes this many sections and no other number: nothing to choose
                         "tries": catalog.tries("govee", d["sku"], govee.MOST),    # numbers of sections worth trying, likeliest first
                         "live": catalog.fact("govee", d["sku"], "live"),          # False: its maker does not list it for live colors
                         "product": catalog.fact("govee", d["sku"], "name") or "",
-                        "gapKnown": catalog.knows_spacing("govee", d["sku"]),      # nothing to ask: it follows from the strip's length
+                        "gapKnown": catalog.knows_spacing("govee", d["sku"]) or bool(form),      # nothing to ask: it follows from the strip's length, or the light has a shape of its own
                         "sections": catalog.usual_sections("govee", d["sku"]) or (catalog.tries("govee", d["sku"], govee.MOST) or [20])[0],
                         "leds": mine.leds if mine else 0, "scene": SCENE["name"]() if mine else SCENE["used_by"](ip)})      # noqa: F821
     note("Looking for Govee lights: %d answered: %s" % (len(devices), "; ".join("%s at %s" % (d["sku"] or "a light", d["ip"]) for d in devices) or "none"))
@@ -2555,6 +2660,16 @@ def setup_govee_read(body):
     except (TypeError, ValueError):
         seen = 0
     seen = seen if not known and 1 <= seen < n else n
+    # A light the database knows LED by LED (a net, a string of bulbs): every LED is mapped and drawn, in its own
+    # shape if it has one, and each of the `n` colors it is sent goes to an even run of them. Such a light cannot be
+    # cut, so there is no last light to find.
+    pixels = 0 if known else catalog.pixels("govee", sku)
+    if pixels and not 1 <= n <= pixels:
+        pixels = 0                                      # more sections than it has LEDs: laid out as before
+    form = catalog.layout("govee", sku) if pixels else None
+    order = str(body.get("order") or "")
+    if pixels:
+        seen = pixels
     if not home_address(ip):
         raise StudioError("Choose a light first.")
     if not 1 <= n <= govee.MOST and n != catalog.usual_sections("govee", sku):
@@ -2570,18 +2685,26 @@ def setup_govee_read(body):
     name = " ".join(str(body.get("name") or "").split())[:60] or ("Govee " + sku).strip()
     # How far apart its lights are: known for its kind, else as the wizard was told (a light with a shape of its
     # own, such as the wall light, has no use for it).
-    spacing = catalog.spacing_cm("govee", sku, n) or tidy_spacing(body.get("spacing")) or 0
-    if not known and not spacing and not catalog.knows_spacing("govee", sku):
+    spacing = 0 if form else catalog.spacing_cm("govee", sku, seen if pixels else n) or tidy_spacing(body.get("spacing")) or 0
+    if not known and not form and not spacing and not catalog.knows_spacing("govee", sku):
         raise StudioError("Give the distance between its lights in centimeters, from %s to %s." % SPACING_RANGE)
     device = {"name": name, "ip": ip, "leds": seen, "bytes": 3, "kind": "govee", "sku": sku, "spacing": spacing}
-    if seen < n:
-        device["frame"] = n
+    if seen != n:
+        device["frame"] = n                             # more than it has (a cut strip) or fewer (a run of LEDs to each)
+    if known:
+        coords = known["coords"]
+    elif form:
+        coords = govee_shape_places(sku, order)
+    else:
+        coords = govee_places(shape, seen)
+    layout = {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": seen, "offset": 0,
+                           "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
+              "ledCount": seen, "strings": known["strings"] if known else [[0, seen]], "coords": coords}
+    if form:
+        layout["tall"] = 1.0                            # drawn as tall as it is for its width, not stretched like a tree
     return {"controllers": [device],
             "report": [{"name": name, "leds": seen, "strands": 1, "source": "govee", "mapped3d": True}],
-            "layout": {"devices": [{"name": name, "ip": ip, "product": ("Govee " + sku).strip(), "leds": seen, "offset": 0,
-                                    "profile": "RGB", "frameRate": 20, "movieCapacity": 0}],
-                       "ledCount": seen, "strings": known["strings"] if known else [[0, seen]],
-                       "coords": known["coords"] if known else govee_places(shape, seen)}}
+            "layout": layout}
 
 
 # ---------- finding the last light of a strip that has been cut short ----------
@@ -2690,10 +2813,11 @@ def setup_parts(body):
             else:                                       # a Govee light: said to be one, or already set up as one
                 known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
                 if c.get("kind") == "govee" or (c.get("kind") is None and known is not None and known.kind == "govee"):
-                    sure = catalog.usual_sections("govee", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))
-                    if not 1 <= item["leds"] <= max(govee.MOST, sure):
+                    sku = re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20]
+                    sure, pixels = catalog.usual_sections("govee", sku), catalog.pixels("govee", sku)
+                    if not 1 <= item["leds"] <= max(govee.MOST, sure, pixels):
                         return None
-                    item.update(kind="govee", bytes=3, sku=re.sub(r"[^A-Za-z0-9-]", "", str(c.get("sku") or (known.sku if known is not None and known.kind == "govee" else "")))[:20])
+                    item.update(kind="govee", bytes=3, sku=sku)
                     # (kept from the light as it is set up only if it is being saved again unchanged: a light set up
                     # afresh says for itself how many it is sent)
                     same = known is not None and known.kind == "govee" and known.leds == item["leds"]
@@ -2702,6 +2826,12 @@ def setup_parts(body):
                         if frame > max(govee.MOST, sure):
                             return None
                         item["frame"] = frame
+                    elif 0 < frame < item["leds"]:      # mapped LED by LED, sent fewer colors: a run of LEDs to each
+                        if item["leds"] != pixels or frame > max(govee.MOST, sure):
+                            return None
+                        item["frame"] = frame
+                    elif item["leds"] > max(govee.MOST, sure):
+                        return None                     # every LED its own color: never more than a frame may hold
             known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
             if known is not None and getattr(known, "uid", ""):
                 item["uid"] = known.uid                 # the device's own name, found earlier: kept
@@ -2840,7 +2970,7 @@ def report():
         if getattr(c, "uid", ""):
             extra.append("calls itself %s" % c.uid)
         if getattr(c, "frame", c.leds) != c.leds:
-            extra.append("sent %d colors a frame (cut short)" % c.frame)
+            extra.append("sent %d colors a frame (%s)" % (c.frame, "cut short" if c.frame > c.leds else "a run of LEDs to each"))
         if spacing_of(c):
             extra.append("lights %s cm apart" % spacing_of(c))
         if c.kind == "hue":
