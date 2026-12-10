@@ -340,7 +340,6 @@
   .ed-actions .primary { margin-top: 0; flex: 2; }
   .ed-actions .primary.stop { flex: 1; padding-left: 4px; padding-right: 4px; }
   #note { color: var(--muted); font-size: 14px; margin: 18px 4px 0; min-height: 20px; white-space: pre-wrap; text-align: center; }
-  #note .redo { margin-left: 6px; padding: 6px 14px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; }
   #note.bad { color: var(--bad); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -998,7 +997,8 @@
     // Only rebuild the cards when the list itself changed, so previews keep playing between refreshes.
     const shown = visible(s);
     const key = tab + '|' + cat + '|' + shown.map((e) => e.id + ':' + e.name + ':' + e.preview + ':' + e.editable).join('|');
-    if (key !== listKey && !redo.busy) { listKey = key; build(s); }      // (not while designs are being drawn again: the cards change once, at the end)
+    // (while designs are being drawn again the cards are made anew only now and then, not for every one)
+    if (key !== listKey && (!redo.busy || Date.now() - redo.built > 15000)) { redo.built = Date.now(); listKey = key; build(s); }
     for (const [id, c] of cards) {
       const current = s.on && id === s.current, isFav = s.favorites.includes(id);
       c.card.classList.toggle('current', current);
@@ -1018,20 +1018,16 @@
     }
     if (s.setup === false) { note.className = ''; note.textContent = 'The lights have not been set up yet. Open LED Studio on a computer and follow the setup there.'; }
     else if (s.problems.length) { note.className = 'bad'; note.textContent = s.problems.join('\n'); }
-    else if (redo.busy) { note.className = ''; note.textContent = 'Redrawing designs for the new map: ' + redo.done + ' of ' + redo.total; }
-    else if (s.stale) {
-      // (those this phone can draw again get a button for it; the rest are LED Studio's to redraw)
-      const here = s.effects.filter((e) => e.old && e.editable).length;
-      note.className = '';
-      note.textContent = (s.stale === 1 ? '1 design was' : s.stale + ' designs were') + ' made for the old map.' + (here ? ' ' : ' Open LED Studio on a computer to redraw ' + (s.stale === 1 ? 'it.' : 'them.'));
-      if (here) { note.append(redoBtn); }
-    }
+    else if (toRedo(s).length) { note.className = ''; note.textContent = 'Redrawing designs for the new map: ' + (redo.busy ? redo.left : toRedo(s).length) + ' left'; }
+    else if (s.stale) { note.className = ''; note.textContent = (s.stale === 1 ? '1 design was' : s.stale + ' designs were') + ' made for the old map. Open LED Studio on a computer to redraw ' + (s.stale === 1 ? 'it.' : 'them.'); }
     else if (!s.effects.length) { note.className = ''; note.textContent = 'No designs yet.'; }
     else if (!shown.length && cat) { note.className = ''; note.textContent = 'Nothing in ' + cat + (tab === 'fav' ? ' among your favorites.' : ' yet.'); }
     else if (!shown.length && tab === 'list') { note.className = ''; note.textContent = 'No designs to choose from yet.'; }
     else if (!shown.length) { note.className = ''; note.textContent = 'No favorites yet. Tap the star on a design to keep it here.'; }
     else if (tab === 'list' && s.effects.some((e) => !e.library)) { note.className = ''; note.textContent = 'Effects stored on the lights cannot be part of a playlist.'; }
     else { note.className = ''; note.textContent = ''; }
+    // Designs made for an older map are drawn again without being asked (redrawOld).
+    if (!redo.busy && Date.now() >= redo.restUntil && s.setup !== false && !mapping() && toRedo(s).length) { setTimeout(redrawOld, 0); }
   }
 
   let latest = 0;
@@ -1306,12 +1302,18 @@
 
   // ---- designs made for an older map of the lights, drawn again here ----
   // A design is colors for every light, worked out from where each light is: after the lights have been mapped
-  // again it still plays, but not as it was meant to look. LED Studio draws such designs again whenever it is
-  // open on a computer. The phone that made the map does it too, straight away, one design at a time: each
-  // design's script is run for the new map with the settings it was last saved with, as the editor above does.
+  // again it still plays, but not as it was meant to look. Whenever this page finds such designs it draws them
+  // again by itself, one at a time, in the background: each design's script is run for the new map with the
+  // settings it was last saved with, as the editor above does. Nobody has to ask, and it does not matter which
+  // device made the map. A page that is closed or loaded again part way simply carries on where the work stands
+  // when it is next open: what has been drawn is drawn. With several pages open, each says to the server which
+  // design it is taking (api/redraw), so none is drawn twice. LED Studio does the same whenever it is opened.
   // (An effect made for the whole scene is left to LED Studio: drawn here for this set of lights alone it would no
-  // longer fit the others.)
-  const redo = { busy: false, done: 0, total: 0 };
+  // longer fit the others. So is a design this page cannot draw: the server is told, and it is not tried again.)
+  const redo = { busy: false, left: 0, restUntil: 0, built: 0, by: '' };
+  try { redo.by = sessionStorage.getItem('led-redo') || ''; if (!redo.by) { redo.by = Math.random().toString(36).slice(2, 12); sessionStorage.setItem('led-redo', redo.by); } } catch (err) { redo.by = Math.random().toString(36).slice(2, 12); }
+  const toRedo = (s) => s.effects.filter((e) => e.old && e.editable && !e.skip);
+  const mapping = () => !!document.getElementById('map-sheet');       // (the lights are being mapped: the map is about to change)
   function drawAgain(script, layout, fps, settings) {
     return new Promise((ok, no) => {
       const worker = new Worker('effect-worker.js');
@@ -1327,11 +1329,11 @@
     });
   }
   async function redrawOld() {
-    if (redo.busy || !state) { return; }
-    const todo = state.effects.filter((e) => e.old && e.editable);
+    if (redo.busy || !state || mapping()) { return; }
+    const todo = toRedo(state), map = state.map;
     if (!todo.length) { return; }
-    redo.busy = true; redo.done = 0; redo.total = todo.length;
-    show(state);
+    redo.busy = true; redo.left = todo.length;
+    let drawn = 0;
     try {
       const L = await (await fetch('layout.json?t=' + Date.now())).json();
       const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
@@ -1339,32 +1341,42 @@
       const send = async (path, body, type) => {
         const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': type }, body });
         if (!res.ok) { throw new Error('refused'); }
+        return res;
       };
+      const say = (body) => send('api/redraw', JSON.stringify({ by: redo.by, ...body }), 'application/json').then((r) => r.json());
       for (const e of todo) {
+        // (the lights are being mapped again, or have been since this began: what is drawn from here on would be
+        // for a map that is gone. It is taken up afresh, for the new map, the next time round.)
+        if (mapping() || !state || state.map !== map) { break; }
+        redo.left = Math.max(1, todo.length - todo.indexOf(e));
+        let mine = false;
+        try { mine = (await say({ id: e.id })).ok; } catch (err) { break; }      // (the server is not answering: later)
+        if (!mine) { continue; }                                                 // (another page is drawing this one)
         try {
           const res = await fetch('api/design/' + encodeURIComponent(e.id));
-          if (!res.ok) { throw new Error('missing'); }
+          if (!res.ok) { throw new Error('its script is missing'); }
           const design = await res.json();
-          if (!/^var composition = \{.*"room":true/m.test(design.script || '')) {
-            const a = await drawAgain(design.script, layout, design.fps, design.settings), p = buildPreview(a, layout), id = encodeURIComponent(e.id);
-            await send('api/library/' + id + '?name=' + encodeURIComponent(design.name || e.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a, layout), 'application/octet-stream');
-            let bin = '';
-            for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
-            await send('api/preview/' + id, JSON.stringify({ v: 2, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
-          }
-        } catch (err) { window.reportProblem('design', e.name + ': ' + (err && err.message || err), 'drawing a design again for a new map'); }
-        redo.done++;
+          if (/^var composition = \{.*"room":true/m.test(design.script || '')) { throw new Error('made for the whole scene'); }
+          const a = await drawAgain(design.script, layout, design.fps, design.settings), p = buildPreview(a, layout), id = encodeURIComponent(e.id);
+          if (mapping() || !state || state.map !== map) { break; }
+          await send('api/library/' + id + '?name=' + encodeURIComponent(design.name || e.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a, layout), 'application/octet-stream');
+          let bin = '';
+          for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
+          await send('api/preview/' + id, JSON.stringify({ v: 2, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
+          drawn++;
+        } catch (err) {
+          if (!/whole scene/.test(err.message)) { window.reportProblem('design', e.name + ': ' + (err && err.message || err), 'drawing a design again for a new map'); }
+          try { await say({ id: e.id, failed: true }); } catch (err2) { /* it is tried again another time */ }
+        }
         if (state) { show(state); }
       }
-    } catch (err) { /* the map could not be fetched: the designs stay as they are, and the note says so */ }
+    } catch (err) { /* the map could not be fetched: tried again in a while */ }
     redo.busy = false;
+    if (!drawn) { redo.restUntil = Date.now() + 20000; }           // (nothing for this page to do just now: other pages have it in hand)
     refresh();
   }
-  const redoBtn = document.createElement('button');
-  redoBtn.type = 'button'; redoBtn.className = 'redo'; redoBtn.textContent = 'Redraw';
-  redoBtn.addEventListener('click', redrawOld);
-  // (a map kept on this phone a moment ago: mapview.js says so)
-  window.addEventListener('led-map-kept', async () => { await refresh(); redrawOld(); });
+  // (a map kept on this phone a moment ago, mapview.js says: seen to at once)
+  window.addEventListener('led-map-kept', () => { redo.restUntil = 0; refresh(); });
 
   $('ed-close').addEventListener('click', closeEditor);
   $('ed-save').addEventListener('click', () => saveDesign(false));

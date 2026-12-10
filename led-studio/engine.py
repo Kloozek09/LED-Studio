@@ -1369,6 +1369,32 @@ def adopt_marks():
         pass
 
 
+# Designs drawn for an older map are drawn again by whichever pages are open (the mobile view on any phone; LED
+# Studio does its own when it opens). So that two pages do not both draw the same design, a page says which one it
+# is about to draw, and has it to itself for a while; and a design a page could not draw is remembered as such for
+# this map, so that it is not tried over and over (LED Studio still redraws it).
+REDRAW = {"held": {}, "failed": {}}       # design -> (which page, until when);  design -> the map it could not be drawn for
+
+
+def redraw_claim(body):
+    """{"id": a design, "by": a page's own mark}: may that page draw the design again now? {"ok": True} if no other
+    page has said so within the last minute and a half. With "failed": True, the page could not draw it."""
+    uid, who = str(body.get("id") or "").upper(), str(body.get("by") or "")[:40]
+    if not DESIGN_ID.match(uid) or not who:
+        raise StudioError("Bad request.")
+    now = time.monotonic()
+    with MEMORY_LOCK:
+        if body.get("failed"):
+            REDRAW["failed"][uid] = map_mark()
+            REDRAW["held"].pop(uid, None)
+            return {"ok": True}
+        held = REDRAW["held"].get(uid)
+        if held and held[0] != who and held[1] > now:
+            return {"ok": False}
+        REDRAW["held"][uid] = (who, now + 100)
+        return {"ok": True}
+
+
 def stale_designs(designs):
     """How many of these designs were drawn for another map than the lights have now (LED Studio redraws them the
     next time it is open: until then they play, but not as they were meant to look)."""
@@ -1454,6 +1480,7 @@ def get_state():
     effects = [{"id": m["id"], "name": m.get("name") or "Design", "preview": preview_version(m["id"]), "library": True,
                 "editable": os.path.exists(os.path.join(LIBRARY, m["id"] + ".js")),
                 "old": bool(here and m.get("map") and m.get("map") != here),     # drawn for an older map of these lights
+                "skip": REDRAW["failed"].get(m["id"]) == here,                   # ... and a page could not draw it again (redraw_claim)
                 "cats": sorted_into["effects"].get(m.get("name") or "", [])}
                for m in library_designs()]
     current, is_on, brightness = None, False, 100
@@ -1499,6 +1526,7 @@ def get_state():
             "previewing": previewing,                     # LED Studio is trying a design out on the tree
             "stored": on_lights,                          # effects the Twinkly app put on the lights, and which are hidden here
             "stale": stale_designs(designs),              # designs drawn for an older map of these lights
+            "map": here,                                  # which map that is: a page drawing designs again stops if it changes
             "brightness": brightness, "speed": round(STREAMER.speed * 100),
             "can_speed": current in library_ids,          # speed only applies to designs this program streams
             "favorites": [f for f in recall().get("favorites", []) if isinstance(f, str)]}
@@ -3924,6 +3952,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "Bad preview"})
                 return
             self._send(200, {"saved": uid})
+            return
+        if self.path == "/api/redraw":                  # a page about to draw a design again for a new map
+            try:
+                body = json.loads(self._upload(2000) or b"{}")
+                if not isinstance(body, dict):
+                    raise ValueError
+                self._send(200, redraw_claim(body))
+            except (ValueError, StudioError):
+                self._send(400, {"error": "Bad request."})
             return
         if self.path in ("/api/map/flash", "/api/map/save", "/api/map/pass", "/api/map/show"):     # mapping the lights with the phone's camera
             try:
