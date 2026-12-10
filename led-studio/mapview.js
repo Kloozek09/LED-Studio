@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '9 Dec 23:00';
+const BUILD = '9 Dec 23:10';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -221,11 +221,15 @@ async function brightness(m) {
   if (canFilm && !m.pretend && !(await startCamera(m))) { return; }
   const all = bitsOf(m.plan.parts, () => true), slider = el('input', { type: 'range', min: '5', max: '100', step: '5', value: String(Math.round(100 * m.level)) });
   const says = el('span', { textContent: `${Math.round(100 * m.level)}%` });
+  // (the page draws a slider's bar as far as its own --fill says: kept in step with the handle)
+  const fill = () => slider.style.setProperty('--fill', ((slider.value - slider.min) / (slider.max - slider.min) * 100) + '%');
+  fill();
   let waiting = 0;
   const light = () => { m.shown = ''; post('api/map/show', { r: all, g: all, b: all, level: m.level, seconds: 120 }).catch(() => {}); };
   slider.addEventListener('input', () => {
     m.level = Number(slider.value) / 100;
     says.textContent = `${slider.value}%`;
+    fill();
     try { localStorage.setItem('led-map-level', String(m.level)); } catch (err) { /* private browsing: for this time only */ }
     clearTimeout(waiting);
     waiting = setTimeout(light, 150);                              // (the lights follow the slider, a moment behind)
