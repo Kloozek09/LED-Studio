@@ -13,6 +13,7 @@ led-studio/categories.json
 led-studio/playlists.json
 led-studio/scene-builder.json
 led-studio/server.pid
+led-studio/server.stop
 led-studio/server.log
 led-studio/server.log.old
 led-studio/logs/

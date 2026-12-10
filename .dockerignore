@@ -17,6 +17,7 @@ led-studio/logs
 led-studio/server.log
 led-studio/server.log.old
 led-studio/server.pid
+led-studio/server.stop
 led-studio/config.json
 led-studio/layout.json
 led-studio/layout-backups

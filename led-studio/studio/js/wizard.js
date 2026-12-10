@@ -759,7 +759,9 @@ export function createWizard(host) {
         }
         drawing--;
       };
-      while (drawing < 3) { next(); }
+      // (so many more as are not at work already. Counted, not asked of "drawing": one with nothing left to draw
+      // is done before the next is started, and would be started again for ever.)
+      for (let more = 3 - drawing; more > 0; more--) { next(); }
     };
     const onKey = (e) => { if (e.key === 'Escape') { close(); } };
     // (Another effect used as a layer is not offered: an effect that already has such a layer keeps it and is drawn as before.)

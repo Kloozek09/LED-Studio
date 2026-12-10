@@ -1350,7 +1350,9 @@ def host_allowed(header):
     if "." not in name or name.endswith(HOME_ENDINGS):
         return True
     more = MORE_HOSTS | {h.strip().lower().strip(".") for h in more_hosts()}
-    return any(name == h or name.endswith("." + h) for h in more if h)
+    # (a name given without a dot is that one name, which is let in above anyway: it is never an ending, so that
+    # "com" typed by mistake does not let in every site whose name ends in it)
+    return any(name == h or ("." in h and name.endswith("." + h)) for h in more if h)
 
 
 def is_led_studio(port):
@@ -1508,7 +1510,7 @@ def set_hosts(given):
     clean = []
     for n in names:
         n = str(n).strip().lower().strip(".")
-        n = re.sub(r"^[a-z]+://", "", n).split("/")[0].rsplit(":", 1)[0] if n else n      # (a whole address pasted in: its name)
+        n = re.sub(r"^[a-z]+://", "", n).split("/")[0].rsplit(":", 1)[0].strip(".") if n else n      # (a whole address pasted in: its name)
         if not n:
             continue
         if not re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*", n) or len(n) > 253:
