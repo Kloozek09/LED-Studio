@@ -5,7 +5,7 @@ import { compile, perspective, lookAt, multiply } from './viewer.js';
 import { createSolids, standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
-import { proportions } from './shape.js';
+import { proportions, knownTall } from './shape.js';
 import { ask, askText, tell } from './dialogs.js';
 
 const $ = (s) => document.querySelector(s);
@@ -186,19 +186,10 @@ function nearSegment(px, py, a, b) {
   return Math.hypot(px - a[0] - dx * t, py - a[1] - dy * t);
 }
 
-// How tall a scene's lights are drawn for their width, when LED Studio already knows: the Height chosen for that
-// scene on this device, or 1 for a map that is flat (lights on a wall or a mantelpiece are not stretched upwards
-// as a tree is). Nothing when it does not know.
+// How tall a scene's lights are drawn for their width, when LED Studio already knows (shape.js: the height kept
+// with the scene's map, or 1 for lights whose spacing says they are not a tree). Nothing when it does not know.
 export function sceneTall(id, coords, strings, kept) {
-  let own;
-  try { own = (JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {})[id]; } catch (err) { own = undefined; }
-  if (typeof own === 'number' && own > 0) { return own; }
-  if (typeof kept === 'number' && kept > 0) { return kept; }             // a map made flat keeps the height it had
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 2; i < coords.length; i += 3) { if (coords[i] < lo) { lo = coords[i]; } if (coords[i] > hi) { hi = coords[i]; } }
-  if (!(hi - lo > 1e-4)) { return 1; }
-  const worked = proportions(coords, strings);            // from the even spacing of the lights themselves (shape.js)
-  return worked ? worked.tall : undefined;
+  return knownTall(coords, strings, kept);
 }
 // How deep its lights are drawn for their width: a map makes everything as deep as it is wide. 1 for no change.
 export function sceneDeep(coords, strings) {

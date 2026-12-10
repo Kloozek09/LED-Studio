@@ -113,6 +113,8 @@ STATIC = {
     # mapping the lights with the phone's camera: the screen, and the sums that read the film (the Studio's own copy)
     "/mapview.js": ("mapview.js", "text/javascript; charset=utf-8"),
     "/mapper.js": (os.path.join("studio", "js", "mapper.js"), "text/javascript; charset=utf-8"),
+    # the shape a scene's lights are drawn in (the Studio's own copy, so that the phone draws them the same)
+    "/shape.js": (os.path.join("studio", "js", "shape.js"), "text/javascript; charset=utf-8"),
 }
 if testmode is not None and testmode.ACTIVE:            # TEST MODE (temporary: see testmode.py): a pretend camera for pretend lights
     STATIC["/pretend-camera.js"] = (os.path.join("tools", "mapper", "sim.mjs"), "text/javascript; charset=utf-8")
@@ -1320,12 +1322,22 @@ WHOLE_SCENE = re.compile(br'^var composition = \{.*"room":true', re.M)      # an
 
 
 def map_mark():
-    """A fingerprint of this scene's 3D map as it is now."""
+    """A fingerprint of this scene's 3D map as it is now: where every light is. The height the map is drawn at
+    ("tall") is no part of it, so that choosing another Height does not call for every design to be drawn again
+    (a design is colors for each light; only its small picture depends on the height: see layout_tall)."""
     try:
         with open(LAYOUT, "rb") as f:
-            return hashlib.sha1(f.read()).hexdigest()[:16]
+            raw = f.read()
     except OSError:
         return ""
+    try:
+        layout = json.loads(raw)
+        if isinstance(layout, dict):                        # (written out one way, so that the same map always gives the same mark)
+            layout.pop("tall", None)
+            raw = json.dumps(layout, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    except ValueError:
+        pass
+    return hashlib.sha1(raw).hexdigest()[:16]
 
 
 def scene_mark():
@@ -2091,6 +2103,64 @@ def store_preview(uid, raw):
         with open(os.path.join(PREVIEWS, uid + ".json"), "wb") as f:
             f.write(raw)
     return ok
+
+
+def layout_tall(body):
+    """Keeps the Height chosen for this scene with its map ({"tall": a number, or null to go back to the map's own
+    shape}), so that every device draws the scene the same. Only that one fact changes: the lights stay where they
+    are in the map, so no copy of the map is kept for it and no design needs drawing again."""
+    tall = body.get("tall") if isinstance(body, dict) else None
+    if tall is not None and (not isinstance(tall, (int, float)) or isinstance(tall, bool) or not math.isfinite(tall) or not 0.02 <= tall <= 6):
+        raise StudioError("That height cannot be used.")
+    with ACTION:
+        try:
+            with open(LAYOUT, encoding="utf-8") as f:
+                layout = json.load(f)
+            if not isinstance(layout, dict) or "coords" not in layout:
+                raise ValueError
+        except (OSError, ValueError):
+            raise StudioError("These lights have no map yet.")
+        if tall is None:
+            layout.pop("tall", None)
+        else:
+            layout["tall"] = round(float(tall), 4)
+        with open(LAYOUT + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(layout, f)
+        swap_in(LAYOUT + ".tmp", LAYOUT)
+    return {"saved": True, "tall": layout.get("tall")}
+
+
+def preview_shape(body):
+    """Moves the lights in every design's small picture to where LED Studio now draws them ({"count", "xy"}: the
+    lights of a picture and their places). The colors in a picture stay as they are, so nothing is drawn again.
+    Only pictures of that many lights are changed (the others were made for a different map and will be redrawn)."""
+    try:
+        count, xy = int(body["count"]), body["xy"]
+        ok = (1 <= count <= 5000 and isinstance(xy, list) and len(xy) == 2 * count
+              and all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) and abs(v) <= 4 for v in xy))
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise StudioError("Bad request.")
+    changed = 0
+    with ACTION:
+        for file in sorted(os.listdir(PREVIEWS)) if os.path.isdir(PREVIEWS) else []:
+            if not file.endswith(".json"):
+                continue
+            path = os.path.join(PREVIEWS, file)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    p = json.load(f)
+                if not isinstance(p, dict) or p.get("count") != count or (p.get("v") == 2 and p.get("xy") == xy):
+                    continue
+                p["v"], p["xy"] = 2, xy
+                with open(path + ".tmp", "w", encoding="utf-8") as f:
+                    json.dump(p, f, separators=(",", ":"))
+                swap_in(path + ".tmp", path)
+                changed += 1
+            except (OSError, ValueError):
+                continue
+    return {"changed": changed}
 
 
 def studio_save_layout(raw):
@@ -3665,6 +3735,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 self._send(200, device_spacing(body))
+            elif sub in ("api/layout/tall", "api/remote/shape"):
+                try:
+                    body = json.loads((self._upload(200000) or b"").decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    body = None
+                if not isinstance(body, dict):
+                    raise StudioError("Bad request.")
+                self._send(200, layout_tall(body) if sub == "api/layout/tall" else preview_shape(body))
             elif sub == "api/layout/save":
                 self._send(200, studio_save_layout(self._upload(2 * 1024 * 1024) or b""))
             elif sub == "api/layout/restore":

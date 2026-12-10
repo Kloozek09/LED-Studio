@@ -2,6 +2,7 @@
 // 3D map from the lights and stores the result as this server's setup. It opens by itself the first time LED Studio
 // is used and can be opened again from "Setup Wizard". It only reads from the lights; nothing on them changes.
 import { TreeViewer } from './viewer.js';
+import { sceneShape } from './shape.js';
 
 const SET_COLORS = [[255, 70, 60], [70, 220, 110], [70, 140, 255], [255, 200, 40], [255, 90, 190], [60, 220, 220], [190, 130, 255], [255, 150, 60]];
 
@@ -514,8 +515,10 @@ function drawMap(canvas, map, { lit = new Set(), marks = new Map(), done = new S
   c.setTransform(ratio, 0, 0, ratio, 0, 0);
   c.fillStyle = MAP_INK.back;
   c.fillRect(0, 0, wide, high);
-  const at = (s) => [pad + map.spots[s][0] * (wide - 2 * pad), pad + map.spots[s][1] * (high - 2 * pad)];
-  const size = Math.max(1.5, Math.min(7, 0.4 * Math.sqrt((wide - 2 * pad) * (high - 2 * pad) / n)));
+  // (as large as fits, in the middle, as wide for its height as the map says: never stretched to fill the picture)
+  const tall = Math.min(high - 2 * pad, (wide - 2 * pad) / map.wide), across = tall * map.wide, left = (wide - across) / 2, top = (high - tall) / 2;
+  const at = (s) => [left + map.spots[s][0] * across, top + map.spots[s][1] * tall];
+  const size = Math.max(1.5, Math.min(7, 0.4 * Math.sqrt(across * tall / n)));
   const dot = (s, r, ink) => { const [x, y] = at(s); c.fillStyle = ink; c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fill(); };
   for (let s = 0; s < n; s++) { if (!lit.has(s)) { dot(s, size, done.has(s) ? MAP_INK.done : MAP_INK.led); } }
   for (const s of lit) { dot(s, size * 2.1, MAP_INK.glow); dot(s, Math.max(2, size * 1.15), MAP_INK.lit); }
@@ -1038,7 +1041,7 @@ function check(w, problem) {
   // (Only for strings with a map of their own: a Hue area or a Govee light is laid out here already.)
   if (!canFlatten(r)) { w.flat = false; }
   const flatBox = el('input', { type: 'checkbox', id: 'setup-flat', checked: !!w.flat });
-  flatBox.addEventListener('change', () => { w.flat = flatBox.checked; });
+  flatBox.addEventListener('change', () => { w.flat = flatBox.checked; picture(); });
   const flatRow = canFlatten(r) ? el('label', { className: 'setup-check' }, flatBox,
     el('span', { textContent: ' These lights are on something flat (a wall, a window, a fence, a mantelpiece). Show them flat.' })) : null;
   const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
@@ -1056,12 +1059,21 @@ function check(w, problem) {
     ['Use these lights', () => save(w), 'primary']
   ]);
   w.viewer = new TreeViewer(canvas);
-  w.viewer.setLayout(Float64Array.from(L.coords), L.strings);
-  if (typeof L.tall === 'number' && L.tall > 0) { w.viewer.setOption('yScale', L.tall); }      // a light with a shape of its own, at its own height
-  w.viewer.setOption('hideFar', false);
-  w.viewer.resetCamera();
-  w.viewer.dist *= 0.82;      // a little closer than the main view: this picture is small
-  w.viewer.setColors(rgb);
+  // The lights in the shape every other picture of the scene will have (shape.js), flat if they are to be saved flat.
+  function picture() {
+    const read = Float64Array.from(L.coords), shape = sceneShape(read, L.strings, L.tall), flat = shape.flat || (!!w.flat && canFlatten(r));
+    const coords = flat ? read.map((v, i) => (i % 3 === 2 ? 0 : v)) : read;
+    w.viewer.opts.zScale = flat ? 1 : shape.deep;
+    w.viewer.opts.yScale = shape.tall;
+    w.viewer.setLayout(coords, L.strings);
+    w.viewer.setOption('hideFar', false);
+    w.viewer.setOption('autoRotate', !flat);
+    w.viewer.resetCamera();
+    if (flat) { w.viewer.yaw = 0; w.viewer.pitch = 0.03; }
+    w.viewer.dist *= 0.82;    // a little closer than the main view: this picture is small
+    w.viewer.setColors(rgb);
+  }
+  picture();
   let last = performance.now();
   const turn = (now) => {
     if (!w.alive || !w.viewer || !canvas.isConnected) { return; }
@@ -1095,7 +1107,9 @@ async function save(w) {
   show(w, 4, 'Saving…', [], []);
   try {
     // What was read is left as it is, so that a save that fails can be tried again with the box unticked.
-    const layout = w.flat && canFlatten(r) ? Object.assign({}, r.layout, { coords: r.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)) }) : r.layout;
+    // (made flat, the map keeps the height it was shown at: only its depth goes)
+    const layout = w.flat && canFlatten(r) ? Object.assign({}, r.layout, { coords: r.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)),
+      tall: +sceneShape(Float64Array.from(r.layout.coords), r.layout.strings, r.layout.tall).tall.toFixed(3) }) : r.layout;
     let body = { controllers: r.controllers, layout, name: w.name };
     const target = w.into ? (w.scenes || []).find((sc) => sc.id === w.into) : null;
     if (target) {

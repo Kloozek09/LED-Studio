@@ -3,7 +3,7 @@ import { openSetup } from './setup.js';
 import { createWizard, compositionOf } from './wizard.js';
 import { createBuilder, okToLoad } from './builder.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
-import { proportions } from './shape.js';
+import { isFlat, sceneShape, thumbDots, thumbFit } from './shape.js';
 import { ask, tell, askText } from './dialogs.js';
 import { createSolids } from './solid.js';
 import { createShows } from './shows.js';
@@ -35,40 +35,45 @@ const NAME_RE = /^[A-Za-z0-9 _\-()']{1,60}$/;
 
 // ---------- the shape of a scene's lights ----------
 // A map from the lights says where each one is, but not the true proportions: across, up and deep are each
-// stretched to fill the same range. That suits a tree (as deep as it is wide; drawn 2.6 times taller, the
-// "Height" setting). Lights on a wall, a window or a mantelpiece come out with depth they do not have, so their
-// map can be made flat (every light at the same depth), and a flat scene is then shown face on, without the
-// far side dimmed and without turning. Height is kept for each scene on this device, since no two are alike.
-const isFlat = (coords) => {
-  let lo = Infinity, hi = -Infinity;
-  for (let i = 2; i < coords.length; i += 3) { if (coords[i] < lo) { lo = coords[i]; } if (coords[i] > hi) { hi = coords[i]; } }
-  return !(hi - lo > 1e-4);
-};
-function savedHeights() { try { return JSON.parse(localStorage.getItem('led-studio-heights') || '{}') || {}; } catch (err) { return {}; } }
-// `kept` is the height a map was drawn at before it was flattened (layout.tall): flattening takes the depth out of
-// a map, never its height, so a tree made flat stays as tall as it was.
-function heightFor(sceneId, coords, strings, kept) {
-  const own = savedHeights()[sceneId];
-  if (typeof own === 'number' && own > 0) { return own; }
-  if (typeof kept === 'number' && kept > 0) { return kept; }
-  if (isFlat(coords)) { return 1; }
-  const worked = proportions(coords, strings);            // from the even spacing of the lights themselves (shape.js)
-  if (worked) { return worked.tall; }
-  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}').yScale; return typeof v === 'number' ? v : 2.6; } catch (err) { return 2.6; }
+// stretched to fill the same range. shape.js holds the one rule for how tall and how deep a scene is drawn, and
+// every picture of the scene follows it. The Height setting changes it for the scene, and is kept with the
+// scene's map on the server ("tall"), so that every device, the cards and the mobile view all agree.
+// A flat map (every light at the same depth) is shown face on, without the far side dimmed and without turning.
+const heightFor = (coords, strings, kept) => sceneShape(coords, strings, kept).tall;
+const depthFor = (coords, strings) => sceneShape(coords, strings).deep;
+
+// (Heights used to be kept in each browser by itself, which let two devices draw one scene differently: those are
+// no longer used.)
+try { localStorage.removeItem('led-studio-heights'); } catch (err) { /* no storage */ }
+
+// The Height slider was moved: kept with the scene, and the small pictures on the mobile view moved to match.
+let heightTimer = 0;
+function keepHeight() {
+  state.layout.tall = viewer.opts.yScale;
+  thumbs.clear();
+  clearTimeout(heightTimer);
+  const sceneId = state.sceneId, tall = viewer.opts.yScale;
+  heightTimer = setTimeout(async () => {
+    try {
+      const res = await fetch('api/layout/tall', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': sceneId }, body: JSON.stringify({ tall }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+      if (sceneId === state.sceneId) { await sendShape(sceneId, state.layout); }
+    } catch (err) { publishNote('The height could not be saved: ' + err.message, 'bad'); }
+  }, 500);
 }
-// How deep a scene is drawn for its width: a map makes everything as deep as it is wide, which lights along a wall
-// are not. 1 leaves the map's depth as it is.
-function depthFor(coords, strings) {
-  if (isFlat(coords)) { return 1; }
-  const worked = proportions(coords, strings);
-  return worked ? worked.deep : 1;
+
+// The places of the lights in a scene's small pictures, as they are drawn now, given to its mobile view: the
+// pictures there move to match without being drawn again. (Nothing changes there if they already match.)
+async function sendShape(sceneId, layout) {
+  const coords = Float64Array.from(layout.coords), dots = thumbDots(coords, layout.ledCount, sceneShape(coords, layout.strings, layout.tall));
+  await fetch('api/remote/shape', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': sceneId }, body: JSON.stringify({ count: dots.leds.length, xy: dots.xy }) });
 }
 // Puts the main picture into the shape of the scene on screen. Called when the page opens and when the map changes.
 function applyShape() {
   state.flat = isFlat(state.coords);
   editor.flatShown = null;                                  // the editor's picture follows the saved map again
   viewer.opts.zScale = depthFor(state.coords, state.layout && state.layout.strings);
-  viewer.setOption('yScale', heightFor(state.sceneId, state.coords, state.layout && state.layout.strings, state.layout && state.layout.tall));
+  viewer.setOption('yScale', heightFor(state.coords, state.layout && state.layout.strings, state.layout && state.layout.tall));
   const tick = (key, on) => { viewer.setOption(key, on); const box = document.querySelector(`[data-opt="${key}"]`); if (box) { box.checked = on; } };
   if (state.flat) { tick('hideFar', false); tick('autoRotate', false); }
   const height = document.querySelector('[data-opt="yScale"]');
@@ -423,11 +428,11 @@ async function wholeCard(entry) {
   const leds = [], raw = [];
   let lo = Infinity, hi = -Infinity;
   for (let i = 0; i < n; i += stepLed) {
-    const y = (v[3 * i + 1] + v[3 * i + 2] * 0.3) * 0.52;         // the card is drawn 0.52 as tall, per unit, as it is wide
-    leds.push(i); raw.push(v[3 * i] * 1.08, y);
+    const y = v[3 * i + 1] + v[3 * i + 2] * 0.3;                  // seen from a little above: what stands nearer sits lower
+    leds.push(i); raw.push(v[3 * i], y);
     lo = Math.min(lo, y); hi = Math.max(hi, y);
   }
-  const lift = (1 - (lo + hi)) / 2, xy = raw.map((value, k) => +(k % 2 ? value + lift : value).toFixed(3));
+  const xy = raw.map((value) => +value.toFixed(3));              // across and up in the same unit: the painter fits it to the card
   const bytes = new Uint8Array(frames * leds.length * 3);
   for (let f = 0, o = 0; f < frames; f++) {
     for (const i of leds) {
@@ -462,12 +467,13 @@ function paintThumb(canvas, t, f) {
   ctx.globalCompositeOperation = 'source-over';
   ctx.clearRect(0, 0, W, H);
   ctx.globalCompositeOperation = 'lighter';
+  const [k, x0, y0] = thumbFit(t.xy, W, H);              // the scene's own proportions, whatever the shape of the card
   for (let i = 0; i < t.count; i++) {
     const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
     if (r + g + b < 30) { continue; }
     ctx.fillStyle = `rgb(${r},${g},${b})`;
     const dot = t.whole ? 1.1 : 1.5;                     // small, as lights are in the 3D pictures
-    ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - dot / 2, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - dot / 2, dot, dot);
+    ctx.fillRect(x0 + k * t.xy[2 * i] - dot / 2, y0 - k * t.xy[2 * i + 1] - dot / 2, dot, dot);
   }
 }
 
@@ -717,7 +723,7 @@ async function showMap(scene, box) {
   const view = new TreeViewer(canvas);
   view.setLayout(coords, L.strings);
   view.opts.zScale = depthFor(coords, L.strings);
-  view.setOption('yScale', heightFor(scene.id, coords, L.strings, L.tall));
+  view.setOption('yScale', heightFor(coords, L.strings, L.tall));
   view.setOption('hideFar', false);
   view.setOption('autoRotate', !flat);
   view.resetCamera();
@@ -814,7 +820,7 @@ async function uploadDesign(name, a, layout, script, settings, sceneId) {
   const p = previewOf(a, Float64Array.from(layout.coords), sceneId, layout);
   let bin = '';
   for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
-  const sends = [['api/remote/preview?uid=' + encodeURIComponent(r.id), JSON.stringify({ v: 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) })]];
+  const sends = [['api/remote/preview?uid=' + encodeURIComponent(r.id), JSON.stringify({ v: 2, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) })]];
   if (script) {
     sends.push(['api/remote/put?kind=script&uid=' + encodeURIComponent(r.id), script], ['api/remote/put?kind=settings&uid=' + encodeURIComponent(r.id), JSON.stringify(settings || [])]);
   }
@@ -843,9 +849,10 @@ async function publishAll(force) {
       const to = { 'X-Scene': s.id };
       const status = await (await fetch('api/remote/status', { headers: to })).json();
       const todo = status.filter((x) => all || x.state !== 'ok');
-      if (!todo.length) { continue; }
       let layout = null;
-      try { layout = await sceneLayout(s); } catch (err) { failed.push(`${s.name} (its lights have no map yet)`); continue; }      // the other scenes still get theirs
+      try { layout = await sceneLayout(s); } catch (err) { if (todo.length) { failed.push(`${s.name} (its lights have no map yet)`); } continue; }      // the other scenes still get theirs
+      try { await sendShape(s.id, layout); } catch (err) { /* its pictures stay as they were until the next time */ }
+      if (!todo.length) { continue; }
       for (const x of todo) {
         publishNote(`Putting effects on the mobile view… ${++done}`);
         try {
@@ -1583,13 +1590,13 @@ function shapeEditor(flat, edited) {
   editor.flatShown = flat;
   const box = document.querySelector('[data-opt="autoRotate"]');
   if (flat) {
-    viewer.opts.yScale = heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall);      // only the depth goes: the height stays
+    viewer.opts.yScale = heightFor(state.coords, state.layout.strings, state.layout.tall);      // only the depth goes: the height stays
     viewer.opts.zScale = 1;
     viewer.opts.autoRotate = false;
     viewer.resetCamera();
     viewer.yaw = 0; viewer.pitch = 0.03;
   } else {
-    viewer.opts.yScale = heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall);
+    viewer.opts.yScale = heightFor(state.coords, state.layout.strings, state.layout.tall);
     viewer.opts.zScale = depthFor(edited, state.layout.strings);
     viewer.resetCamera();
     viewer.yaw = 0; viewer.pitch = 0.03;
@@ -1656,7 +1663,7 @@ async function saveEdited() {
   const coords = editedCoords().map((v) => +v.toFixed(5));
   try {
     // A map made flat keeps, with it, the height it was drawn at: flat lights are otherwise drawn as they come.
-    const extra = editor.flatten && !isFlat(state.layout.coords) ? { tall: +heightFor(state.sceneId, state.coords, state.layout.strings, state.layout.tall).toFixed(2) } : {};
+    const extra = editor.flatten && !isFlat(state.layout.coords) ? { tall: +heightFor(state.coords, state.layout.strings, state.layout.tall).toFixed(2) } : {};
     const reply = await saveLayout('api/layout/save', JSON.stringify(Object.assign({}, state.layout, { coords }, extra)));
     editor.moved.clear(); editor.flatten = editor.strays = false;
     run(true);
@@ -2227,35 +2234,9 @@ function treeFollow() {
 // My effects page, the Effect Wizard's starting points and the mobile view.
 function previewOf(a, coords, sceneId, layout) {
   const c = coords || state.coords, own = layout || (c === state.coords ? state.layout : null);       // the map these lights came from, if known
-  const n = a.ledCount, flat = isFlat(c), tall = heightFor(sceneId || state.sceneId, c, own ? own.strings : null, own ? own.tall : undefined);
-  let minY = Infinity, maxY = -Infinity;
-  for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); }
-  // Leave out the few LEDs mapped far outside the tree, then thin the rest to about 600.
-  const keep = [];
-  for (let i = 0; i < n; i++) { if (Math.abs(c[3 * i]) <= 1.15 && Math.abs(c[3 * i + 2]) <= 1.15) { keep.push(i); } }
-  const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
+  const n = a.ledCount;
+  const { leds, xy, seen } = thumbDots(c, n, sceneShape(c, own ? own.strings : null, own ? own.tall : undefined));
   const stepFrame = Math.max(1, Math.ceil(a.frameCount / 120)), frames = Math.ceil(a.frameCount / stepFrame);
-  const xy = [];
-  if (tall < 1.6) {
-    // Flat lights, and lights that are not tall as a tree is, keep their proportions: a unit up is worth as much on the card as a unit across (times the
-    // scene's Height), and the picture is shrunk if that makes it too tall for the card.
-    const rise = 0.503 * tall, high = (maxY - minY) * rise, fit = high > 1 ? 1 / high : 1;
-    for (const i of leds) { xy.push(+(c[3 * i] * fit).toFixed(3), +((c[3 * i + 1] - minY) * rise * fit + (1 - Math.min(1, high)) / 2).toFixed(3)); }
-  } else {
-    for (const i of leds) { xy.push(+c[3 * i].toFixed(3), +((c[3 * i + 1] - minY) / (maxY - minY || 1)).toFixed(3)); }
-  }
-  // Seen from the front, branches hide most of the far side of a real tree, so those LEDs are dimmed here too.
-  const xsAll = [], zsAll = [];
-  for (let i = 0; i < n; i++) { xsAll.push(c[3 * i]); zsAll.push(c[3 * i + 2]); }
-  xsAll.sort((p, q) => p - q); zsAll.sort((p, q) => p - q);
-  const tx = xsAll[n >> 1], tz = zsAll[n >> 1];
-  const seen = leds.map((i) => {
-    const dx = c[3 * i] - tx, dz = c[3 * i + 2] - tz, away = Math.hypot(dx, dz);
-    if (flat || away < 0.15) { return 1; }
-    const facing = -dz / away, s = Math.max(0, Math.min(1, (facing + 0.45) / 0.8));
-    const dim = 0.12 + 0.88 * s * s * (3 - 2 * s), edge = Math.max(0, Math.min(1, (away - 0.15) / 0.25));
-    return 1 + (dim - 1) * edge;
-  });
   const rgbBytes = new Uint8Array(frames * leds.length * 3);
   for (let f = 0, o = 0; f < frames; f++) {
     const base = f * stepFrame * n * 4;
@@ -2497,19 +2478,17 @@ function bindUi() {
   try { if (localStorage.getItem('led-studio-small-lights') !== '1') { delete saved.size; localStorage.setItem('led-studio-small-lights', '1'); } } catch (err) { /* no storage */ }
   for (const input of document.querySelectorAll('#view-options [data-opt], #transport [data-opt]')) {
     const key = input.dataset.opt, isCheck = input.type === 'checkbox';
-    if (key in saved && typeof saved[key] === typeof viewer.opts[key]) { viewer.setOption(key, saved[key]); }
+    if (key in saved && key !== 'yScale' && typeof saved[key] === typeof viewer.opts[key]) { viewer.setOption(key, saved[key]); }      // (height is the scene's own: applyShape)
     if (isCheck) { input.checked = viewer.opts[key]; } else { input.value = viewer.opts[key]; }
     input.addEventListener('input', () => {
       viewer.setOption(key, isCheck ? input.checked : Number(input.value));
       if (state.room) { return; }                             // the whole scene on Transitions: for this look at it only
-      if (key === 'yScale') {                                 // height belongs to the scene
-        const all = savedHeights(); all[state.sceneId] = viewer.opts.yScale;
-        try { localStorage.setItem('led-studio-heights', JSON.stringify(all)); } catch (err) { /* it still applies for this visit */ }
-        thumbs.clear();
-      }
-      // What a flat scene forces (no turning, no dimming, its own height) is not kept as the choice for every scene.
+      if (key === 'yScale') { keepHeight(); }                 // height belongs to the scene
+      // What a flat scene forces (no turning, no dimming) is not kept as the choice for every scene, and height
+      // is the scene's own.
       const keep = Object.assign({}, viewer.opts);
-      if (state.flat) { let was = {}; try { was = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}'); } catch (err) { was = {}; } for (const k of ['yScale', 'hideFar', 'autoRotate']) { if (k in was) { keep[k] = was[k]; } else { delete keep[k]; } } }
+      delete keep.yScale;
+      if (state.flat) { let was = {}; try { was = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}'); } catch (err) { was = {}; } for (const k of ['hideFar', 'autoRotate']) { if (k in was) { keep[k] = was[k]; } else { delete keep[k]; } } }
       localStorage.setItem(VIEW_KEY, JSON.stringify(keep));
     });
   }

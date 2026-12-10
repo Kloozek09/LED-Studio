@@ -598,6 +598,10 @@
     return [...bins.values()].sort((a, b) => b[3] - a[3]).slice(0, 5).map((e) => 'rgb(' + Math.round(e[0] / e[3]) + ',' + Math.round(e[1] / e[3]) + ',' + Math.round(e[2] / e[3]) + ')');
   }
 
+  // How a scene's lights are placed in a small picture: LED Studio's own rule, so both draw them the same.
+  let shapeLib = null;
+  import('./shape.js').then((m) => { shapeLib = m; }).catch(() => { setTimeout(() => import('./shape.js?again=' + Date.now()).then((m) => { shapeLib = m; }).catch(() => {}), 3000); });
+
   function makePlayer(canvas, p) {
     const bytes = Uint8Array.from(atob(p.rgb), (c) => c.charCodeAt(0));
     const player = { canvas, p, bytes, shown: -1, started: performance.now() };
@@ -616,6 +620,7 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const w = Math.round(canvas.clientWidth * dpr), h = Math.round(canvas.clientHeight * dpr);
     if (!w || !h || (frame === player.shown && canvas.width === w)) { return; }
+    if (p.v === 2 && !shapeLib) { return; }       // the shape rule is still on its way: drawn the moment it is here
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     player.shown = frame;
     const ctx = canvas.getContext('2d');
@@ -623,12 +628,17 @@
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'lighter';
     const r = Math.max(0.6, w / 190), base = frame * p.count * 3, xy = p.xy;       // small dots, as in LED Studio
+    // Where the lights go: as LED Studio places them (shape.js), a unit across worth a unit up, fitted to this
+    // picture whatever its shape. (A picture stored before that keeps the places it was made with until LED
+    // Studio moves it, which it does by itself the next time it is opened.)
+    const fit = p.v === 2 ? shapeLib.thumbFit(xy, w, h) : null;
     for (let i = 0; i < p.count; i++) {
       const o = base + i * 3, red = bytes[o], green = bytes[o + 1], blue = bytes[o + 2];
       if (red < 14 && green < 14 && blue < 14) { continue; }
       ctx.fillStyle = 'rgb(' + red + ',' + green + ',' + blue + ')';
       ctx.beginPath();
-      ctx.arc((xy[2 * i] * 0.4 + 0.5) * w, (0.94 - xy[2 * i + 1] * 0.86) * h, r, 0, 6.2832);
+      if (fit) { ctx.arc(fit[1] + fit[0] * xy[2 * i], fit[2] - fit[0] * xy[2 * i + 1], r, 0, 6.2832); }
+      else { ctx.arc((xy[2 * i] * 0.4 + 0.5) * w, (0.94 - xy[2 * i + 1] * 0.86) * h, r, 0, 6.2832); }
       ctx.fill();
     }
   }
@@ -1064,9 +1074,10 @@
     edStatus('Loading…');
     ed.settings = null; ed.sig = ''; ed.anim = null; ed.design = null;
     try {
-      if (!ed.layout) {
+      {                                            // (read each time: the map or its height may have changed since)
         const L = await (await fetch('layout.json')).json();
-        ed.layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount };
+        ed.layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
+        if (!shapeLib) { shapeLib = await import('./shape.js'); }
       }
       const res = await fetch('api/design/' + encodeURIComponent(e.id));
       if (!res.ok) { throw new Error('missing'); }
@@ -1199,23 +1210,10 @@
 
   // A small moving picture of the design: a few hundred LEDs seen from the front, far side dimmed as branches would.
   function buildPreview(a) {
+    // The same lights in the same places as LED Studio's picture of the scene (shape.js).
     const c = ed.layout.coords, n = a.count;
-    let minY = Infinity, maxY = -Infinity;
-    const xs = [], zs = [];
-    for (let i = 0; i < n; i++) { minY = Math.min(minY, c[3 * i + 1]); maxY = Math.max(maxY, c[3 * i + 1]); xs.push(c[3 * i]); zs.push(c[3 * i + 2]); }
-    xs.sort((p, q) => p - q); zs.sort((p, q) => p - q);
-    const tx = xs[n >> 1], tz = zs[n >> 1], keep = [];
-    for (let i = 0; i < n; i++) { if (Math.abs(c[3 * i]) <= 1.15 && Math.abs(c[3 * i + 2]) <= 1.15) { keep.push(i); } }
-    const stepLed = Math.max(1, Math.ceil(keep.length / 600)), leds = keep.filter((_, k) => k % stepLed === 0);
+    const { leds, xy, seen } = shapeLib.thumbDots(c, n, shapeLib.sceneShape(c, ed.layout.strings, ed.layout.tall));
     const stepFrame = Math.max(1, Math.ceil(a.frames / 120)), frames = Math.ceil(a.frames / stepFrame);
-    const xy = [], seen = [];
-    for (const i of leds) {
-      xy.push(+c[3 * i].toFixed(3), +((c[3 * i + 1] - minY) / (maxY - minY || 1)).toFixed(3));
-      const dx = c[3 * i] - tx, dz = c[3 * i + 2] - tz, away = Math.hypot(dx, dz);
-      if (away < 0.15) { seen.push(1); continue; }
-      const s = Math.max(0, Math.min(1, (-dz / away + 0.45) / 0.8)), dim = 0.12 + 0.88 * s * s * (3 - 2 * s);
-      seen.push(1 + (dim - 1) * Math.max(0, Math.min(1, (away - 0.15) / 0.25)));
-    }
     const bytes = new Uint8Array(frames * leds.length * 3);
     for (let f = 0, o = 0; f < frames; f++) {
       const base = f * stepFrame * n * 4;
@@ -1224,7 +1222,7 @@
         bytes[o++] = Math.min(255, a.data[s] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 1] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 2] + w) * vis;
       }
     }
-    return { v: 1, fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes };
+    return { v: 2, fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes };
   }
 
   // Turns the design into what each controller needs: its own LEDs, corrected for how LEDs respond (gamma 2.5),
@@ -1283,7 +1281,7 @@
       await send('api/library/' + id + '?name=' + encodeURIComponent(d.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a), 'application/octet-stream');
       let bin = '';
       for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
-      await send('api/preview/' + id, JSON.stringify({ v: 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
+      await send('api/preview/' + id, JSON.stringify({ v: p.v || 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
       await send('api/settings/' + id, JSON.stringify(ed.settings), 'application/json');
       if (d.isNew) { await send('api/script/' + id, d.script, 'text/plain'); }    // the script goes last: it is what makes the copy editable
       ed.saving = false;

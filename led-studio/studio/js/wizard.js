@@ -17,6 +17,7 @@ import { TreeViewer } from './viewer.js';
 import { loadRoom, partsFor, sliceOf } from './room.js';
 import { okToLoad } from './builder.js';
 import { ask } from './dialogs.js';
+import { thumbFit } from './shape.js';
 import { createSolids } from './solid.js';
 
 const Compose = window.Compose;
@@ -683,11 +684,12 @@ export function createWizard(host) {
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
+    const [k, x0, y0] = thumbFit(t.xy, W, H);
     for (let i = 0; i < t.count; i += step) {
       const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
       if (r + g + b < 30) { continue; }
       ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - 1, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - 1, 2, 2);
+      ctx.fillRect(x0 + k * t.xy[2 * i] - 1, y0 - k * t.xy[2 * i + 1] - 1, 2, 2);
     }
   }
 

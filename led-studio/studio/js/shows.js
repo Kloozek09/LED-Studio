@@ -7,6 +7,8 @@
 //
 // The Schedule page shows every scene's timers in one list, in the order they come round in a day.
 
+import { thumbFit } from './shape.js';
+
 const EVERY = [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
 const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];          // 0 is Monday, as the server counts them
 const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
@@ -63,11 +65,12 @@ export function createShows(host) {
     const step = Math.max(1, Math.floor(t.count / 500));
     ctx.clearRect(0, 0, W, H);
     ctx.globalCompositeOperation = 'lighter';
+    const [k, x0, y0] = thumbFit(t.xy, W, H);
     for (let i = 0; i < t.count; i += step) {
       const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
       if (r + g + b < 30) { continue; }
       ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(W / 2 + t.xy[2 * i] * W * 0.4 - 1, H * 0.93 - t.xy[2 * i + 1] * H * 0.85 - 1, 2, 2);
+      ctx.fillRect(x0 + k * t.xy[2 * i] - 1, y0 - k * t.xy[2 * i + 1] - 1, 2, 2);
     }
     canvas.dataset.done = '1';
   }
