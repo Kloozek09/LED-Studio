@@ -742,7 +742,7 @@ async function goveeRead(w) {
   if (!(g.sections >= 1 && (g.sections <= 100 || g.sections === d.sections))) { goveeShape(w, 'The number of sections must be between 1 and 100.'); return; }
   if (!d.known && !d.spacing && !d.gapKnown && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
   w.at = 'govee-read';
-  show(w, 3, 'Checking the light…', [el('p', { className: 'setup-hint', textContent: 'Asking the light whether it is there.' })], [['Back', () => goveeShape(w), 'quiet']]);
+  show(w, 3, 'Checking the light…', [], [['Back', () => goveeShape(w), 'quiet']]);
   try {
     w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0, order: g.order === 'found' ? '' : g.order || '', wiring: g.order === 'found' && g.wiring ? g.wiring : undefined });
   } catch (err) {
@@ -867,7 +867,7 @@ async function huePair(w) {
 async function hueAreas(w, problem) {
   w.at = 'hue-areas';
   const h = w.hue;
-  show(w, 2, 'Reading the bridge…', [el('p', { className: 'setup-hint', textContent: 'Asking the bridge for its entertainment areas.' })], [['Back', () => hueBridges(w), 'quiet']]);
+  show(w, 2, 'Reading the bridge…', [], [['Back', () => hueBridges(w), 'quiet']]);
   try {
     h.areas = (await ask('hue/areas', { ip: h.bridge.ip })).areas;
   } catch (err) {
@@ -921,7 +921,7 @@ async function hueRead(w) {
   const h = w.hue;
   if (!h.area) { return; }
   w.at = 'hue-read';
-  show(w, 3, 'Reading the area…', [el('p', { className: 'setup-hint', textContent: 'Asking the bridge where each light is.' })], [['Back', () => hueAreas(w), 'quiet']]);
+  show(w, 3, 'Reading the area…', [], [['Back', () => hueAreas(w), 'quiet']]);
   try {
     w.read = await ask('hue/read', { ip: h.bridge.ip, area: h.area.id });
   } catch (err) {
@@ -943,7 +943,7 @@ async function hueRead(w) {
 async function read(w) {
   if (!w.choice) { return; }
   w.at = 'read';
-  show(w, 3, 'Reading the map…', [el('p', { className: 'setup-hint', textContent: 'Asking each set for its 3D map and how its string is split.' })], [['Back', () => choose(w), 'quiet']]);
+  show(w, 3, 'Reading the map…', [], [['Back', () => choose(w), 'quiet']]);
   try {
     w.read = await ask('read', { ips: w.choice.ips });
   } catch (err) {
