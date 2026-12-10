@@ -41,6 +41,8 @@ const STYLE = `
   #map-sheet header h2 { flex: 1; }
   #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; }
   #map-sheet p.map-kept { font-weight: 700; }
+  #map-sheet p.map-said { color: #fbbf24; }
+  :root[data-theme="light"] #map-sheet p.map-said { color: #a16207; }
   #map-sheet .map-stage { position: relative; background: #05070d; border-radius: 18px; overflow: hidden; margin: 12px 0; }
   #map-sheet .map-stage[hidden], #map-sheet .map-over[hidden], #map-sheet .map-bar[hidden] { display: none; }
   #map-sheet .sheet { max-height: 100dvh; height: 100dvh; max-width: 760px; border-radius: 0; padding-top: max(10px, env(safe-area-inset-top)); }
@@ -196,7 +198,7 @@ function start(m) {
   if (!there) {
     show(m, [el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' })], [['Go back', () => close(m)]]);
   } else {
-    show(m, [el('p', { textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' })],
+    show(m, [el('p', { className: 'map-said', textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' })],
       [['Ok', () => { location.href = there; }, 'primary'], ['Go back', () => close(m)]]);
   }
   m.root.firstChild.classList.add('map-start');
