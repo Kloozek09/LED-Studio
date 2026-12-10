@@ -111,7 +111,7 @@ function welcome(w) {
 async function find(w) {
   w.at = 'find';
   fetchScenes(w);
-  show(w, 2, 'Looking for your lights…', [el('p', { className: 'setup-hint', textContent: 'Asking every set of lights on the network to answer. This takes a few seconds.' })],
+  show(w, 2, 'Looking for your lights…', [el('p', { className: 'setup-hint', textContent: 'Searching for devices' })],
     [['Back', () => welcome(w), 'quiet']]);
   try {
     w.found = await ask('find', { ips: w.extra });
@@ -219,7 +219,7 @@ async function goveeFind(w) {
   w.at = 'govee-find';
   w.govee = w.govee || { extra: [], devices: [], device: null, sections: 0, shape: 'line', name: '' };
   fetchScenes(w);
-  show(w, 2, 'Looking for your Govee lights…', [el('p', { className: 'setup-hint', textContent: 'Asking the Govee lights on your network to answer. This takes a few seconds.' })],
+  show(w, 2, 'Looking for your Govee lights…', [el('p', { className: 'setup-hint', textContent: 'Searching for devices' })],
     [['Back', () => welcome(w), 'quiet']]);
   try {
     const found = await ask('govee/find', { ips: w.govee.extra });
@@ -768,7 +768,7 @@ async function hueFind(w) {
   w.at = 'hue-find';
   w.hue = w.hue || { extra: [], bridges: [], bridge: null, areas: [], area: null };
   fetchScenes(w);
-  show(w, 2, 'Looking for your Hue bridge…', [el('p', { className: 'setup-hint', textContent: 'Asking the bridges on your network to answer. This takes a few seconds.' })],
+  show(w, 2, 'Looking for your Hue bridge…', [el('p', { className: 'setup-hint', textContent: 'Searching for devices' })],
     [['Back', () => welcome(w), 'quiet']]);
   try {
     w.hue.bridges = (await ask('hue/find', { ips: w.hue.extra })).bridges;
