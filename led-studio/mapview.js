@@ -319,7 +319,7 @@ function ready(m, problem) {
     problem ? el('p', { className: 'map-bad', textContent: problem }) : null,
     el('p', { className: 'hint', textContent: `About ${Math.ceil(m.plan.seconds + 2)} seconds. Hold still until the flashing stops.` })
   ], [
-    n < most ? [n ? 'Do another pass' : 'Film from here', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
+    n < most ? [n ? 'Do another pass' : 'Begin', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
     n >= 2 && check.counts[2] >= 6 ? ['Make the 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
     n ? [n === 1 ? 'Make a flat map from this pass' : `Make a flat map from these ${n} passes`, () => finish(m, false), 'ghost'] : null,
     n ? ['Start again', () => { m.takes = []; ready(m); }, 'ghost'] : null
