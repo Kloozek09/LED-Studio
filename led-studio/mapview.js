@@ -29,8 +29,8 @@
 // when it was first opened, whatever has been put right since.)
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
-// Which mapper this is: said small on its first screen and sent with every pass, so that nobody has to guess.
-const BUILD = '9 Dec 22:45';
+// Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
+const BUILD = '9 Dec 23:00';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -50,6 +50,8 @@ const STYLE = `
   #map-sheet .sheet.map-filming .map-stage video, #map-sheet .sheet.map-filming .map-stage canvas { max-height: 84dvh; }
   #map-sheet .map-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: min(46vw, 260px); font-weight: 800; line-height: 1; text-shadow: 0 4px 28px rgba(0, 0, 0, .75); pointer-events: none; }
   #map-sheet .map-count[hidden] { display: none; }
+  #map-sheet .sheet.map-start { display: flex; flex-direction: column; }
+  #map-sheet .sheet.map-start > div:last-child { margin: auto 0; }
   #map-sheet .map-level { display: flex; align-items: center; gap: 14px; margin: 4px 4px 12px; font-size: 15px; font-weight: 600; }
   #map-sheet .map-level input { flex: 1; height: 34px; }
   #map-sheet .map-level span { min-width: 3.2em; text-align: right; }
@@ -127,6 +129,7 @@ function show(m, parts, buttons = []) {
   m.cam.hidden = at < 0;
   m.count.hidden = true;
   m.root.firstChild.classList.toggle('map-filming', false);
+  m.root.firstChild.classList.remove('map-start');
   camNote(m, '');
   if (at >= 0 && m.video && m.video.paused) { m.video.play().catch(() => {}); }
   for (const [label, handler, kind, disabled] of buttons.filter(Boolean)) {
@@ -168,13 +171,13 @@ function start(m) {
   const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
   const what = a.devices.length === 1 ? a.devices[0].name : `${a.devices.length} lights`;
   const intro = [
-    el('p', { textContent: `${what}: ${a.parts} ${m.word}. About ${seconds} seconds a pass.` }),
-    el('p', { className: 'hint', textContent: `Mapper of ${BUILD}.` })
+    el('p', { textContent: `${what}: ${a.parts} ${m.word}. About ${seconds} seconds a pass.` })
   ];
   const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
   const bright = ['Mapping brightness', () => brightness(m), 'ghost'];
   if (canFilm) {
-    show(m, intro, [['Start the camera', () => camera(m), 'primary'], bright, pretend]);
+    show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright, pretend]);
+    m.root.firstChild.classList.add('map-start');                    // (its buttons in the middle of the screen, in reach of a thumb)
     return;
   }
   // Not a secure page: the browser will not hand over the camera here. Say where it will.
@@ -185,6 +188,7 @@ function start(m) {
     there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null,
     a.test ? el('p', { className: 'map-warn', textContent: 'TEST MODE: pretend lights.' }) : null
   ], [bright, pretend]);
+  m.root.firstChild.classList.add('map-start');
 }
 
 // Starts the camera, if it is not started. Says so on the screen if it cannot be. Returns whether it is running.
