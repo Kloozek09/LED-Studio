@@ -19,7 +19,7 @@ if (-not $inServer -or $inServer -ne $inSetup) { throw "The version is $inServer
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $payload = Join-Path $here 'setup\payload.zip'
 if (Test-Path $payload) { Remove-Item $payload -Force }
-$wanted = @('server.py', 'engine.py', 'dtls_psk.py', 'hue.py', 'govee.py', 'catalog.py', 'catalog.json', 'logbook.py', 'index.html', 'lock.html', 'effect-worker.js', 'studio/index.html', 'studio/app.css', 'studio/categories-default.json')
+$wanted = @('server.py', 'engine.py', 'dtls_psk.py', 'hue.py', 'govee.py', 'catalog.py', 'catalog.json', 'wiring.py', 'secure.py', 'logbook.py', 'index.html', 'lock.html', 'mapview.js', 'effect-worker.js', 'studio/index.html', 'studio/app.css', 'studio/categories-default.json')
 # From these folders only what is committed goes in: an effect made while trying things out, or any other file
 # that is only on this PC, stays here.
 $root = Split-Path $here -Parent

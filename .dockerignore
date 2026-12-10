@@ -5,6 +5,33 @@ windows
 dist
 *.md
 led-studio/install.sh
+led-studio/tools
+**/__pycache__
+**/*.pyc
+**/*.tmp
+# Nothing of the setup on the computer the image is built on goes in: its lights, their map, the designs and
+# pictures made for them, scenes, playlists, timers, the PIN, a Hue bridge's keys, the secure port's own key, what
+# phones read of their mapping passes, backups and logs. (An image built by GitHub from the repository has none of
+# these anyway; this is for one built by hand in a folder LED Studio has been run in.)
 led-studio/logs
+led-studio/server.log
+led-studio/server.log.old
+led-studio/server.pid
 led-studio/config.json
 led-studio/layout.json
+led-studio/layout-backups
+led-studio/setup-backups
+led-studio/library
+led-studio/previews
+led-studio/scenes
+led-studio/scenes.json
+led-studio/playlists.json
+led-studio/scene-builder.json
+led-studio/remote-state.json
+led-studio/server-settings.json
+led-studio/categories.json
+led-studio/hue-bridges.json
+led-studio/hue-before-*.json
+led-studio/secure
+led-studio/map-passes
+led-studio/studio/my-effects/.deleted

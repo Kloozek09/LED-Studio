@@ -20,6 +20,10 @@ led-studio/hue-bridges.json
 led-studio/hue-before-*.json
 *.tmp
 
+# The owner's own working files, kept beside the project
+catalogue-audit.html
+catalogue-status.xlsx
+
 # Python leftovers
 __pycache__/
 *.pyc
