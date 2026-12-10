@@ -340,6 +340,7 @@
   .ed-actions .primary { margin-top: 0; flex: 2; }
   .ed-actions .primary.stop { flex: 1; padding-left: 4px; padding-right: 4px; }
   #note { color: var(--muted); font-size: 14px; margin: 18px 4px 0; min-height: 20px; white-space: pre-wrap; text-align: center; }
+  #note .redo { margin-left: 6px; padding: 6px 14px; border: 0; border-radius: 999px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; }
   #note.bad { color: var(--bad); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
@@ -997,7 +998,7 @@
     // Only rebuild the cards when the list itself changed, so previews keep playing between refreshes.
     const shown = visible(s);
     const key = tab + '|' + cat + '|' + shown.map((e) => e.id + ':' + e.name + ':' + e.preview + ':' + e.editable).join('|');
-    if (key !== listKey) { listKey = key; build(s); }
+    if (key !== listKey && !redo.busy) { listKey = key; build(s); }      // (not while designs are being drawn again: the cards change once, at the end)
     for (const [id, c] of cards) {
       const current = s.on && id === s.current, isFav = s.favorites.includes(id);
       c.card.classList.toggle('current', current);
@@ -1017,7 +1018,14 @@
     }
     if (s.setup === false) { note.className = ''; note.textContent = 'The lights have not been set up yet. Open LED Studio on a computer and follow the setup there.'; }
     else if (s.problems.length) { note.className = 'bad'; note.textContent = s.problems.join('\n'); }
-    else if (s.stale) { note.className = ''; note.textContent = (s.stale === 1 ? '1 design was' : s.stale + ' designs were') + ' made for the old map. Open LED Studio on a computer to redraw ' + (s.stale === 1 ? 'it.' : 'them.'); }
+    else if (redo.busy) { note.className = ''; note.textContent = 'Redrawing designs for the new map: ' + redo.done + ' of ' + redo.total; }
+    else if (s.stale) {
+      // (those this phone can draw again get a button for it; the rest are LED Studio's to redraw)
+      const here = s.effects.filter((e) => e.old && e.editable).length;
+      note.className = '';
+      note.textContent = (s.stale === 1 ? '1 design was' : s.stale + ' designs were') + ' made for the old map.' + (here ? ' ' : ' Open LED Studio on a computer to redraw ' + (s.stale === 1 ? 'it.' : 'them.'));
+      if (here) { note.append(redoBtn); }
+    }
     else if (!s.effects.length) { note.className = ''; note.textContent = 'No designs yet.'; }
     else if (!shown.length && cat) { note.className = ''; note.textContent = 'Nothing in ' + cat + (tab === 'fav' ? ' among your favorites.' : ' yet.'); }
     else if (!shown.length && tab === 'list') { note.className = ''; note.textContent = 'No designs to choose from yet.'; }
@@ -1211,10 +1219,10 @@
   }
 
   // A small moving picture of the design: a few hundred LEDs seen from the front, far side dimmed as branches would.
-  function buildPreview(a) {
+  function buildPreview(a, layout = ed.layout) {
     // The same lights in the same places as LED Studio's picture of the scene (shape.js).
-    const c = ed.layout.coords, n = a.count;
-    const { leds, xy, seen } = shapeLib.thumbDots(c, n, shapeLib.sceneShape(c, ed.layout.strings, ed.layout.tall));
+    const c = layout.coords, n = a.count;
+    const { leds, xy, seen } = shapeLib.thumbDots(c, n, shapeLib.sceneShape(c, layout.strings, layout.tall));
     const stepFrame = Math.max(1, Math.ceil(a.frames / 120)), frames = Math.ceil(a.frames / stepFrame);
     const bytes = new Uint8Array(frames * leds.length * 3);
     for (let f = 0, o = 0; f < frames; f++) {
@@ -1229,12 +1237,12 @@
 
   // Turns the design into what each controller needs: its own LEDs, corrected for how LEDs respond (gamma 2.5),
   // one controller after another. The four-color string takes white first.
-  function controllerBytes(a) {
+  function controllerBytes(a, layout = ed.layout) {
     const lut = new Uint8Array(256);
     for (let v = 0; v < 256; v++) { lut[v] = Math.floor(Math.pow(v / 255, 2.5) * 255); }
     const n = a.count, parts = [];
     let total = 0;
-    for (const d of ed.layout.devices) {
+    for (const d of layout.devices) {
       const four = d.profile === 'RGBW', per = four ? 4 : 3, out = new Uint8Array(a.frames * d.leds * per);
       for (let f = 0, o = 0; f < a.frames; f++) {
         let s = (f * n + d.offset) * 4;
@@ -1295,6 +1303,68 @@
       edStatus('Could not save: ' + err.message, true);
     }
   }
+
+  // ---- designs made for an older map of the lights, drawn again here ----
+  // A design is colors for every light, worked out from where each light is: after the lights have been mapped
+  // again it still plays, but not as it was meant to look. LED Studio draws such designs again whenever it is
+  // open on a computer. The phone that made the map does it too, straight away, one design at a time: each
+  // design's script is run for the new map with the settings it was last saved with, as the editor above does.
+  // (An effect made for the whole scene is left to LED Studio: drawn here for this set of lights alone it would no
+  // longer fit the others.)
+  const redo = { busy: false, done: 0, total: 0 };
+  function drawAgain(script, layout, fps, settings) {
+    return new Promise((ok, no) => {
+      const worker = new Worker('effect-worker.js');
+      const giveUp = setTimeout(() => { worker.terminate(); no(new Error('took too long')); }, 90000);
+      worker.onmessage = (ev) => {
+        clearTimeout(giveUp); worker.terminate();
+        const m = ev.data;
+        if (m.type === 'error') { no(new Error(m.message)); return; }
+        ok({ fps: m.fps, frames: m.frameCount, count: m.ledCount, data: new Uint8Array(m.data) });
+      };
+      worker.onerror = () => { clearTimeout(giveUp); worker.terminate(); no(new Error('could not be drawn')); };
+      worker.postMessage({ script, coords: layout.coords, maxFrameRate: fps || 12, movieCapacity: 2000, profile: 'rgb', overrides: settings || null });
+    });
+  }
+  async function redrawOld() {
+    if (redo.busy || !state) { return; }
+    const todo = state.effects.filter((e) => e.old && e.editable);
+    if (!todo.length) { return; }
+    redo.busy = true; redo.done = 0; redo.total = todo.length;
+    show(state);
+    try {
+      const L = await (await fetch('layout.json?t=' + Date.now())).json();
+      const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
+      if (!shapeLib) { shapeLib = await import('./shape.js'); }
+      const send = async (path, body, type) => {
+        const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': type }, body });
+        if (!res.ok) { throw new Error('refused'); }
+      };
+      for (const e of todo) {
+        try {
+          const res = await fetch('api/design/' + encodeURIComponent(e.id));
+          if (!res.ok) { throw new Error('missing'); }
+          const design = await res.json();
+          if (!/^var composition = \{.*"room":true/m.test(design.script || '')) {
+            const a = await drawAgain(design.script, layout, design.fps, design.settings), p = buildPreview(a, layout), id = encodeURIComponent(e.id);
+            await send('api/library/' + id + '?name=' + encodeURIComponent(design.name || e.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a, layout), 'application/octet-stream');
+            let bin = '';
+            for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
+            await send('api/preview/' + id, JSON.stringify({ v: 2, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
+          }
+        } catch (err) { window.reportProblem('design', e.name + ': ' + (err && err.message || err), 'drawing a design again for a new map'); }
+        redo.done++;
+        if (state) { show(state); }
+      }
+    } catch (err) { /* the map could not be fetched: the designs stay as they are, and the note says so */ }
+    redo.busy = false;
+    refresh();
+  }
+  const redoBtn = document.createElement('button');
+  redoBtn.type = 'button'; redoBtn.className = 'redo'; redoBtn.textContent = 'Redraw';
+  redoBtn.addEventListener('click', redrawOld);
+  // (a map kept on this phone a moment ago: mapview.js says so)
+  window.addEventListener('led-map-kept', async () => { await refresh(); redrawOld(); });
 
   $('ed-close').addEventListener('click', closeEditor);
   $('ed-save').addEventListener('click', () => saveDesign(false));

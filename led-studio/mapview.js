@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '10 Dec, algorithm 2';
+const BUILD = '10 Dec, algorithm 2b';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -802,13 +802,25 @@ function preview(m, layout, words, failed) {
     failed ? el('p', { className: 'map-bad', textContent: failed }) : null
   ], [
     ['Use this map', async () => {                                 // (kept, and that is the end of it: the screen closes)
+      let kept = false;
       try {
-        await post('api/map/save', { coords: layout.coords, tall: layout.tall });
+        // (with the map go the places of the lights in the designs' small pictures, as shape.js draws this map,
+        // so that the cards follow it at once)
+        let shape = null;
+        try {
+            const lib = await import('./shape.js' + FRESH), coords = Float64Array.from(layout.coords);
+            const dots = lib.thumbDots(coords, coords.length / 3, lib.sceneShape(coords, null, layout.tall));
+            shape = { count: dots.leds.length, xy: dots.xy };
+        } catch (err) { /* the pictures stay as they were until LED Studio moves them */ }
+        await post('api/map/save', { coords: layout.coords, tall: layout.tall, ...(shape ? { shape } : {}) });
+        kept = true;
       } catch (err) {
         preview(m, layout, words, err.message);
         return;
       }
       close(m);
+      // (the page behind draws the designs again for the new map: see index.html)
+      if (kept) { window.dispatchEvent(new Event('led-map-kept')); }
     }, 'primary'],
     ['Next pass', () => ready(m), 'ghost'],
     ['Restart', () => restart(m), 'ghost']

@@ -1450,8 +1450,10 @@ def get_state():
     lead = next((results[c.name] for c in CONTROLLERS if c.name in results), None)
     # a design can be edited from the page when its script was sent along with it
     sorted_into = SCENE["categories"]()             # noqa: F821  the categories made in LED Studio, and what is in each
+    here = map_mark()
     effects = [{"id": m["id"], "name": m.get("name") or "Design", "preview": preview_version(m["id"]), "library": True,
                 "editable": os.path.exists(os.path.join(LIBRARY, m["id"] + ".js")),
+                "old": bool(here and m.get("map") and m.get("map") != here),     # drawn for an older map of these lights
                 "cats": sorted_into["effects"].get(m.get("name") or "", [])}
                for m in library_designs()]
     current, is_on, brightness = None, False, 100
@@ -2523,7 +2525,16 @@ def map_save(body):
     else:
         layout.pop("tall", None)
     layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
-    return studio_save_layout(json.dumps(layout).encode("utf-8"))
+    saved = studio_save_layout(json.dumps(layout).encode("utf-8"))
+    # (with it, where the lights now are in the designs' small pictures, "shape": the pictures follow the new map at
+    # once. What each design shows on the lights is drawn again afterwards, by the page that made the map or by LED
+    # Studio.)
+    if isinstance(body.get("shape"), dict):
+        try:
+            saved["pictures"] = preview_shape(body["shape"])["changed"]
+        except StudioError:
+            pass
+    return saved
 
 
 MAP_PASSES = os.path.join(DATA, "map-passes")
