@@ -591,7 +591,7 @@ def open_log():
     except OSError:
         LOG["file"] = None                              # nowhere to write: carry on without one
         return
-    set_detail(settings().get("detail") is True)
+    set_detail(True)            # the full account is always written: a report then has what is needed without the problem having to happen twice
     sys.stdout, sys.stderr = Printed(sys.stdout), Printed(sys.stderr)
     log("---------- LED Studio %s starting ----------" % VERSION_SHOWN)
     log("System: %s; Python %s (%s); %s" % (platform.platform(), sys.version.split()[0], sys.executable, "started without a window" if NO_WINDOW else "started with somewhere to print"))

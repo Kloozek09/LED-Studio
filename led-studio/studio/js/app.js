@@ -1243,27 +1243,16 @@ async function savePorts(remote, studio) {
   finally { $('#port-save').disabled = ports.fixed; }
 }
 
-// The Problem report card: the log as one file to send to someone, and the switch for writing more into it.
+// The Problem report card: the log as one file to send to someone.
 async function loadLogging() {
   try {
     const info = await (await fetch('api/logging')).json();
-    $('#log-detail').checked = !!info.detail;
     $('#log-folder').textContent = info.working ? `The log itself is kept in ${info.folder}` : 'The server could not open its log file, so the report will only describe the setup.';
   } catch (err) { /* an older server: no log to offer */ }
 }
 
 function bindLogging() {
   $('#report-get').addEventListener('click', () => { location.href = 'api/report'; });
-  $('#log-detail').addEventListener('change', async (e) => {
-    const box = e.target;
-    try {
-      const res = await fetch('api/logging', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ detail: box.checked }) });
-      if (!res.ok) { throw new Error(await res.text()); }
-    } catch (err) {
-      box.checked = !box.checked;
-      $('#log-note').textContent = 'That could not be changed: ' + err.message;
-    }
-  });
 }
 
 function bindAdvanced() {
