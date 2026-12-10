@@ -116,6 +116,7 @@ const shows = createShows({
 // that page, until a set of lights is chosen again or another scene is loaded somewhere else.
 function showPillName() {
   const here = scenes.list.find((s) => s.id === scenes.current);
+  if (here && here.setup === false) { return; }         // no lights in it yet: the pill says so, not the scene's name
   const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : onRoom() ? state.roomName : pillScene() || (here ? here.name : '');
   if (name) { $('#lights-count').textContent = name; }
 }
@@ -2542,6 +2543,7 @@ async function init() {
   if (!mapped.ok || (setup && !setup.configured)) {
     $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';
     setStatus('');
+    watchSceneBar();                                    // (with no lights too, the pill sits on the title line)
     openSetup(setup, true);
     return;
   }

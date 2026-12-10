@@ -610,6 +610,7 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 /* ---------- the scene being worked on: a pill in the middle of the top of every page ---------- */
 #scene-bar { flex: 0 1 240px; min-width: 130px; margin: 0 auto; display: flex; justify-content: center; }
 #scene-bar[hidden] { display: none; }
+#content > #scene-bar { flex: none; }      /* not yet on a title line: its 240px is a width, never a height */
 .page-head > #scene-bar { align-self: flex-start; margin-top: -2px; }
 /* On a wide window it sits in the very middle of a page's title line, whatever stands either side of it. */
 @media (min-width: 1200px) {
