@@ -24,7 +24,13 @@
 // TEST MODE (temporary: see testmode.py): a server started with --test has pretend lights, which no camera can
 // film. There this offers a pretend camera (tools/mapper/sim.mjs, handed out as /pretend-camera.js) that films
 // them as a real one would, from six places round them.
-import { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } from './mapper.js';
+// (Fetched afresh with this file every time the mapping screen is opened, by the mark the page puts on this file's
+// address: a phone's mobile view stays open for days, and would otherwise go on mapping with whatever it loaded
+// when it was first opened, whatever has been put right since.)
+const FRESH = new URL(import.meta.url).search;
+const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
+// Which mapper this is: said small on its first screen and sent with every pass, so that nobody has to guess.
+const BUILD = '9 Dec 21:25';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -61,8 +67,11 @@ const STYLE = `
 let open = null;                // the mapper that is showing, if any
 
 export async function openMapper() {
-  if (open) { return; }
-  if (!document.getElementById('map-style')) { document.head.append(el('style', { id: 'map-style', textContent: STYLE })); }
+  if (open || document.getElementById('map-sheet')) { return; }
+  // (this file's own styles, in place of any an earlier copy of it left)
+  const old = document.getElementById('map-style');
+  if (old) { old.remove(); }
+  document.head.append(el('style', { id: 'map-style', textContent: STYLE }));
   const m = open = { about: null, secure: null, takes: [], stream: null, video: null, pretend: null, alive: true, long: 480,
     memo: new Map(), stamps: 0, session: Math.random().toString(36).slice(2, 10) };
   // The camera's picture has a place of its own in the sheet, shown or hidden but never taken out of the page: a
@@ -168,7 +177,8 @@ function start(m) {
     el('p', { className: 'hint', textContent: 'Lights on a wall, a window or along the eaves: film from in front, for a flat map. If one pass does not catch them all, do another from wherever shows the rest: each pass only adds lights not found yet. A tree, a bush or anything you can walk round: film from four to six places round it, for a map in 3D.' }),
     el('p', { className: 'hint', textContent: 'Whatever is playing stops while the lights flash, and carries on afterwards. Best after dark, or with the room lights down.' }),
     choices,
-    el('p', { className: 'hint', textContent: 'If the dots do not land on the lights, try the other way of flashing, or another brightness: cameras differ in what they read best.' })
+    el('p', { className: 'hint', textContent: 'If the dots do not land on the lights, try the other way of flashing, or another brightness: cameras differ in what they read best.' }),
+    el('p', { className: 'hint', textContent: `Mapper of ${BUILD}.` })
   ];
   const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
   if (canFilm) {
@@ -214,7 +224,7 @@ function stopCamera(m) {
 async function pretendCamera(m) {
   show(m, [el('p', { className: 'hint', textContent: 'Fetching the pretend camera…' })]);
   try {
-    const [sim, truth] = await Promise.all([import('./pretend-camera.js'), fetch('api/map/pretend').then((r) => r.json())]);
+    const [sim, truth] = await Promise.all([import('./pretend-camera.js' + FRESH), fetch('api/map/pretend').then((r) => r.json())]);
     const part = new Int32Array(m.about.leds);
     let led = 0;
     for (const d of m.about.devices) {
@@ -542,7 +552,7 @@ async function pretendFilm(m) {
 // (its trace) and how bright each frame was. Enough to tell a film that missed the code from one that shook too
 // much from one in which the lights never flashed, which the words on the screen alone do not.
 function reportFailure(m, problem, view, more) {
-  const body = { version: 1, failed: true, session: m.session, take: m.takes.length + 1, parts: m.plan.parts, found: [], problem,
+  const body = { version: 1, build: BUILD, failed: true, session: m.session, take: m.takes.length + 1, parts: m.plan.parts, found: [], problem,
     trace: view ? view.trace : null, sync: view ? view.sync : null, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     seconds: m.plan.seconds, pretend: !!m.pretend, browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null, ...(more || {}) };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
@@ -554,7 +564,7 @@ function reportFailure(m, problem, view, more) {
 // map that came out wrong can be looked into. (There is no film to look into: none is ever kept.)
 function keepPass(m, view, still) {
   const found = view.parts.filter(Boolean).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.weight.toFixed(1), p.pixels]);
-  const body = { version: 1, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
+  const body = { version: 1, build: BUILD, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
     read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames, how: view.how }, trace: view.trace, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), pretend: !!m.pretend, browser: navigator.userAgent, still };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});

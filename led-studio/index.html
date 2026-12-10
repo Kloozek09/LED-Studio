@@ -1418,7 +1418,8 @@
   $('map-open').addEventListener('click', async () => {
     // the mapping screen is a file of its own, fetched only when it is asked for
     try {
-      const mapper = await import('./mapview.js');
+      // (afresh each time: this page stays open for days, and the mapper must not be the one it happened to load then)
+      const mapper = await import('./mapview.js?fresh=' + Date.now());
       closeMore();
       mapper.openMapper();
     } catch (err) {
