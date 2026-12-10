@@ -1333,7 +1333,7 @@
     const todo = toRedo(state), map = state.map;
     if (!todo.length) { return; }
     redo.busy = true; redo.left = todo.length;
-    let drawn = 0;
+    let drawn = 0, refused = 0;
     try {
       const L = await (await fetch('layout.json?t=' + Date.now())).json();
       const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
@@ -1351,7 +1351,8 @@
         redo.left = Math.max(1, todo.length - todo.indexOf(e));
         let mine = false;
         try { mine = (await say({ id: e.id })).ok; } catch (err) { break; }      // (the server is not answering: later)
-        if (!mine) { continue; }                                                 // (another page is drawing this one)
+        if (!mine) { if (++refused >= 4) { break; } continue; }                  // (another page is drawing this one; after a few such, it has them all in hand)
+        refused = 0;
         try {
           const res = await fetch('api/design/' + encodeURIComponent(e.id));
           if (!res.ok) { throw new Error('its script is missing'); }

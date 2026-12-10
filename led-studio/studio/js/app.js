@@ -767,7 +767,7 @@ async function renameDevice(scene, device, name) {
 // being asked: when LED Studio opens (for anything missing or edited since), when an effect is saved, and when
 // its settings are changed here. Settings people chose on a phone are kept when a script changes.
 
-const publishing = { busy: false, again: false, force: false, timer: 0 };
+const publishing = { busy: false, again: false, force: false, timer: 0, by: 'studio-' + Math.random().toString(36).slice(2, 10) };      // (by: this page's own mark, for saying which design it is drawing)
 function publishNote(text, kind) {
   const n = $('#publish-note');
   n.textContent = text;
@@ -854,6 +854,12 @@ async function publishAll(force) {
       try { await sendShape(s.id, layout); } catch (err) { /* its pictures stay as they were until the next time */ }
       if (!todo.length) { continue; }
       for (const x of todo) {
+        // (a phone may be drawing the same designs again for a new map: each page says which one it is taking, and
+        // one that is taken is left to whoever has it)
+        try {
+          const claim = await fetch('/api/redraw', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, to), body: JSON.stringify({ id: x.id, by: publishing.by }) });
+          if (claim.ok && (await claim.json()).ok === false) { continue; }
+        } catch (err) { /* an older server, or it did not answer: drawn all the same */ }
         publishNote(`Putting effects on the mobile view… ${++done}`);
         try {
           const script = await (await fetch('my-effects/' + encodeURIComponent(x.name) + '.js?t=' + Date.now())).text();
@@ -2556,6 +2562,8 @@ async function init() {
   let redraw = false;
   try { redraw = sessionStorage.getItem('led-republish') === '1'; sessionStorage.removeItem('led-republish'); } catch (err) { /* no storage */ }
   setTimeout(() => publishAll(redraw), 2500);
+  // (and every minute after that while this page is in view: a phone may have mapped the lights again meanwhile)
+  setInterval(() => { if (!document.hidden && !publishing.busy) { publishAll(); } }, 60000);
   bindUi();
   applyShape();
   watchSceneBar();

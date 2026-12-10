@@ -347,6 +347,14 @@ everything swing as much. So now:
   in every all-off one) is taken. A right start showed 2,700 to 142,000 of them in the real passes; a wrong one,
   1 to 97.
 
+Two things were put right after that, on a second look. The moment the phone notes is the moment the server's
+answer reaches it, so over a slow connection the code began sooner than noted, and the narrower search then
+missed it where the wider one had not: if nothing near the noted moment is plainly right, the code is now looked
+for once more from 0.7 s before to 0.9 s after. And "plainly right" asks for more than it did (one in a hundred of
+the flashing pixels the light's own, the film following the code at 0.6 or better, and not lined up at the very
+edge of the search): a start one step out had passed for right on a pretend film whose answer came 0.7 s late.
+`lit.mjs answer=0.7` films that; all six such films now read, with the start found to within 0.07 s.
+
 The pretend room could not be made to fool the old line-up the way the real one did (`LIT` in sim.mjs: a bright
 room full of hard-edged things, walls that take up the lights' glow, a hand that wanders and sinks): what it is in
 a real film that leads the swinging pixels astray is still not known. So this change rests on the real passes'

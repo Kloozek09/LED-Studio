@@ -1407,6 +1407,9 @@ def scene_mark():
     return SCENE.get("scene_mark", lambda: "")()                # noqa: F821
 
 
+DESIGN_LOCK = threading.Lock()        # one design stored at a time
+
+
 def save_design(uid, query, raw):
     name = (query.get("name") or ["Design"])[0][:60]
     try:
@@ -1416,10 +1419,18 @@ def save_design(uid, query, raw):
     if not (0 < fps <= 60) or frames <= 0 or len(raw) != frames * sum(FRAME_SIZES):
         return "The design does not match these lights (expected %d bytes per frame)." % sum(FRAME_SIZES)
     was_playing = STREAMER.current == uid
-    with open(os.path.join(LIBRARY, uid + ".bin"), "wb") as f:
-        f.write(raw)
-    with open(os.path.join(LIBRARY, uid + ".json"), "w", encoding="utf-8") as f:
-        json.dump({"id": uid, "name": name, "fps": fps, "frames": frames, "map": map_mark(), "scene": scene_mark()}, f)
+    # (Each file is written beside its place and then put there whole, one design at a time. Two pages may send the
+    # same design at once: a phone drawing designs again for a new map, and LED Studio doing the same. Written
+    # straight into place, the two could be left in pieces of each other, and a design of the wrong length is one
+    # the mobile view no longer lists.)
+    with DESIGN_LOCK:
+        frames_at, about_at = os.path.join(LIBRARY, uid + ".bin"), os.path.join(LIBRARY, uid + ".json")
+        with open(frames_at + ".tmp", "wb") as f:
+            f.write(raw)
+        with open(about_at + ".tmp", "w", encoding="utf-8") as f:
+            json.dump({"id": uid, "name": name, "fps": fps, "frames": frames, "map": map_mark(), "scene": scene_mark()}, f)
+        swap_in(frames_at + ".tmp", frames_at)
+        swap_in(about_at + ".tmp", about_at)
     if was_playing:
         with ACTION:                            # pick up the new version straight away
             scenes, seconds = STREAMER.playlist, STREAMER.seconds

@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '10 Dec, algorithm 2b';
+const BUILD = '10 Dec, algorithm 2c';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -760,7 +760,7 @@ async function finish(m, round) {
     for (const a of stood) { for (const b of stood) { spread = Math.max(spread, Math.abs(((a - b + 540) % 360) - 180)); } }
     words = [`${answer.found + answer.once} of ${answer.parts} ${m.word} mapped`, rest ? `${rest} ${m.word} estimated placement` : '',
       left.length ? `Pass ${left.map((v) => v + 1).join(', ')} left out: did not fit the others` : '',
-      spread < 12 ? ['Every pass was filmed from about the same place, so depth is a guess. Move round the lights between passes.', 'map-warn'] : ''];
+      stood.length >= 2 && spread < 12 ? ['Every pass was filmed from about the same place, so depth is a guess. Move round the lights between passes.', 'map-warn'] : ''];
     // (a lens found from four passes or more that fit well is worth remembering for the next map)
     if (answer.built && used >= 4 && answer.miss < 4 * Math.max(1, Math.max(m.takes[0].width, m.takes[0].height) / 640)) { try { localStorage.setItem('led-map-lens', answer.lens.toFixed(3)); } catch (err) { /* private browsing */ } }
   } else {

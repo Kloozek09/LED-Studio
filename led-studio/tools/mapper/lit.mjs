@@ -3,7 +3,7 @@
 // film as the phone does (a second reading, not following the hand, where the first looks to have gone astray) and
 // says how many passes read at all, how many lights each found, and how far out the start was taken to be.
 //
-//   node tools/mapper/lit.mjs [scene=tree] [parts=200] [seeds=10] [size=2] [cam=lit] [fps=14] [reader=path/to/mapper.js]
+//   node tools/mapper/lit.mjs [scene=tree] [parts=200] [seeds=10] [size=2] [cam=lit] [fps=14] [answer=0.5] [reader=path/to/mapper.js]
 //
 // size: how many times 480 x 270 the film is (the hand's wandering and the lights' blur grow with it).
 // reader: another copy of the mapper to read with (tools/mapper/saved/...), to set one against another.
@@ -25,7 +25,9 @@ for (let seed = 1; seed <= seeds; seed++) {
   const cam = standBefore(sc, r, { width: 480 * k, height: 270 * k, far: Number(args.far || 1) });
   const lead = 1.0, shot = film(sc, cam, plan, r, { ...profile, fps, blob: profile.blob * k, shake: profile.shake * k, drift: (profile.drift || 0) * k, lead, level: Number(args.level || 1) });
   // as the phone cuts it: nothing from more than 0.6 s before the code is due, and told when it is due
-  const frames = shot.frames.filter((f) => f.t >= lead - 0.6), told = { expect: lead };
+  // (answer=0.5: the server's answer reached the phone that much late, so the phone took the code to be due that much
+  // later than it was, and cut the film and told the reader accordingly)
+  const answer = Number(args.answer || 0), frames = shot.frames.filter((f) => f.t >= lead + answer - 0.6), told = { expect: lead + answer };
   const t0 = Date.now();
   let view = readFilm(frames, shot.width, shot.height, plan, told), second = false;
   if (!view.ok || view.shake > 0.04 * Math.max(shot.width, shot.height)) {

@@ -222,8 +222,11 @@ export function readFilm(frames, width, height, plan, options = {}) {
   // (How near: in the owner's 26 real passes that read, the lights began 0.02 to 0.27 s after they were told to,
   // 0.18 s as a rule, and never before. Every real pass that failed for the code "not being found" had been lined
   // up outside that, at the edge of the half second before to nine tenths after that was searched then.)
+  // (The phone notes that moment when the server's answer reaches it. Over a slow connection the answer comes late,
+  // and the code then began that much sooner than noted: so if nothing is found this near, it is looked for once
+  // more from 0.7 s before to 0.9 s after: `widen`, below.)
   const told = typeof options.expect === 'number' && isFinite(options.expect), LAG = 0.18;
-  const from = told ? options.expect - 0.15 : first - 0.5, to = told ? options.expect + 0.5 : last - plan.seconds + 0.8;
+  let from = told ? options.expect - 0.15 : first - 0.5, to = told ? options.expect + 0.5 : last - plan.seconds + 0.8;
   trace.expected = told ? +(options.expect - first).toFixed(2) : null;
   // The start that makes a measure of each frame (how bright, or how much lit) follow the plan best: { start, best }.
   // level: take out of both whatever changes slowly (their own average over 1.2 s), so that it is the changes from
@@ -348,22 +351,26 @@ export function readFilm(frames, width, height, plan, options = {}) {
     if (stride > 1 && width % stride === 0) { stride++; }            // (not straight down the picture's columns)
     for (let j = 0; j < F; j++) { const a = frames[j].lum; let sum = 0, n = 0; for (let q = 0; q < N; q += stride) { sum += a[q]; n++; } whole[j] = sum / n; }
   }
-  const ways = [];
-  {
-    const offer = (name, found) => { if (found && isFinite(found.start) && !ways.some((w) => Math.abs(w.start - found.start) < 0.07)) { ways.push({ name, ...found }); } };
-    const byWhole = startBy(whole, true), bySwing = lineUp(live), least = told ? 0.1 : 0.3;
+  const everyLive = live;
+  // (the ways there are, within `from` and `to` as they stand; `but`: starts already tried, not to be offered again)
+  const waysNow = (but, guess) => {
+    const list = [];
+    const offer = (name, found) => { if (found && isFinite(found.start) && ![...but, ...list].some((w) => Math.abs(w.start - found.start) < 0.07)) { list.push({ name, ...found }); } };
+    const byWhole = startBy(whole, true), bySwing = lineUp(everyLive), least = told ? 0.1 : 0.3;
     const two = [['whole', byWhole], ['swing', bySwing ? { start: bySwing.start, best: bySwing.best } : null]].filter(([, w]) => w && w.best >= least).sort((x, y) => y[1].best - x[1].best);
     for (const [name, found] of two) { offer(name, found); }
-    if (told) { offer('told', { start: options.expect + LAG, best: 0 }); }
-  }
-  trace.ways = ways.map((w) => [w.name, +(w.start - first).toFixed(2), +w.best.toFixed(3)]);
+    if (told && guess) { offer('told', { start: options.expect + LAG, best: 0 }); }
+    return list;
+  };
+  let ways = waysNow([], true);
+  const said = (list) => list.map((w) => [w.name, +(w.start - first).toFixed(2), +w.best.toFixed(3)]);
+  trace.ways = said(ways);
   if (!ways.length) { return fail(lost, 0); }
   // -- a hand-held camera wanders: slide each frame back onto the first all-on picture --
   // Whatever is lit in a step is lit in the all-on picture too. So a frame is slid to where none of its light falls
   // where the all-on picture is dark. (Often several slides do that equally well: along a straight run of lights the
   // picture looks the same wherever it is slid, and a grid of dots fits itself again a whole dot along. A hand moves
   // smoothly, so of those the one nearest the frame before's is taken.)
-  const everyLive = live;
   let key, line = null;
   const dim = new Float32Array(N);
   // (The reader was made on pictures some 500 to 640 pixels long. In a larger one everything is that many times
@@ -507,17 +514,35 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const bar = options.sync === undefined ? 0.45 : options.sync;
   const sound = (got) => !!got && !!got.line && got.line.best >= bar && !holes(got.line.settled);
   {
-    // The first way that shows plenty of the light's own pixels is taken. (In the real passes a right start showed
-    // 2,700 to 142,000 of them, six in a thousand of the flashing pixels at the very least; a wrong one, 1 to 97,
-    // two in ten thousand at most.) Failing that, the way that showed most, if it will do at all.
+    // The first way that is plainly right is taken: it shows plenty of the light's own pixels (one in a hundred of
+    // the flashing ones or more), and the film, lined up again on those, follows the code well (0.6 or better).
+    // (In the real passes a right start showed 2,700 to 142,000 of them, three in a hundred as a rule, and followed
+    // the code at 0.57 to 0.97; a wrong one showed 1 to 97. On pretend films a start one step out has shown six in
+    // a thousand and followed the code at 0.49: enough to pass for right, were it not asked for more.) Failing
+    // that, every way is tried, further off as well if the start was told, and the one that showed most is taken,
+    // if it will do at all.
     let chosen = null, spare = null;
     trace.tried = [];
-    for (const way of ways) {
-      const got = tryWay(way);
-      trace.tried.push([way.name, got ? got.own : null, got && got.line ? +got.line.best.toFixed(3) : null]);
-      if (sound(got) && got.own >= 0.002 * everyLive.length) { chosen = { way, got }; break; }
-      if (sound(got) && (!spare || got.own > spare.got.own)) { spare = { way, got }; }
-      if (!spare && got && !trace.own) { trace.own = got.own; }
+    const tryAll = (list) => {
+      for (const way of list) {
+        const got = tryWay(way);
+        trace.tried.push([way.name, got ? got.own : null, got && got.line ? +got.line.best.toFixed(3) : null]);
+        // (...and not when the film lines up best at the very edge of where it was looked for: the code then most
+        // likely began beyond that edge)
+        const atEdge = told && (got && got.line ? got.line.start < from + 0.03 || got.line.start > to - 0.03 : false);
+        if (sound(got) && got.own >= 0.01 * everyLive.length && got.line.best >= 0.6 && !atEdge) { chosen = { way, got }; return; }
+        if (sound(got) && (!spare || got.own > spare.got.own)) { spare = { way, got }; }
+        if (!spare && got && !trace.own) { trace.own = got.own; }
+      }
+    };
+    tryAll(ways);
+    if (!chosen && told) {
+      // Nothing near when it was told showed the light's own pixels plainly: looked for once more, further off.
+      const narrow = ways;
+      from = options.expect - 0.7; to = options.expect + 0.9;
+      ways = waysNow(narrow, false);
+      trace.widened = said(ways);
+      tryAll(ways);
     }
     if (!chosen && spare) { chosen = { way: spare.way, got: tryWay(spare.way) }; }
     if (!chosen || !sound(chosen.got)) { return fail(lost, chosen && chosen.got && chosen.got.line ? chosen.got.line.best : 0); }
