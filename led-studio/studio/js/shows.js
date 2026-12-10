@@ -355,7 +355,7 @@ export function createShows(host) {
     $('#sc-next').textContent = nextUp();
     const order = S.timers.slice().sort((a, b) => a.time.localeCompare(b.time) || (a.action === 'on') - (b.action === 'on') || a.target.localeCompare(b.target));
     if (!order.length) {
-      box.append(el('p', { className: 'empty', textContent: S.data.targets.length ? 'No timers yet. Press "Add a timer" to turn lights on or off, or start a playlist, at a time of day.' : 'No lights have been set up yet.' }));
+      box.append(el('p', { className: 'empty', textContent: S.data.targets.length ? 'No events added. Press "Add an event" to get started.' : 'No lights have been set up yet.' }));
       return;
     }
     for (const t of order) {
