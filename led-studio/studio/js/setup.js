@@ -93,7 +93,7 @@ function welcome(w) {
   const todo = el('ol', { className: 'setup-list' },
     el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi using their default app.' })),
     el('li', {}, el('b', { textContent: 'Group them, if you have more than one set.' }), ' Sets that make up one display should be joined into one group in that app.'),
-    el('li', {}, el('b', { textContent: 'Map them in 3D.' }), ' Use the app\'s 3D mapping on the group. The effects here are drawn in 3D, so the better the map, the better they look.'));
+    el('li', {}, el('b', { textContent: 'Map them in 3D' }), ' using the app made for your device or try the new built in experimental mapping system.'));
   show(w, 1, 'Set up your lights', [
     todo,
     el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
