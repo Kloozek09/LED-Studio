@@ -671,7 +671,7 @@ function result(m, shot, view) {
           : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half found.' }) : null
   ], [
     view.ok ? ['Keep this pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
-    ['Film again from here', () => film(m), view.ok ? 'ghost' : 'primary'],
+    ['Retry', () => film(m), view.ok ? 'ghost' : 'primary'],
     n ? ['Back without keeping it', () => ready(m), 'ghost'] : null
   ]);
 }
