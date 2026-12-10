@@ -277,7 +277,9 @@
   .row > svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
   .row + .row, .line + .row, #sched-list:not([hidden]) + .row { border-top: 1px solid var(--line); }
   .row:active { opacity: .6; }
-  .row.add { color: var(--accent-text); font-weight: 600; }
+  .row.add { color: var(--accent-text); font-weight: 600; justify-content: center; }
+  .row.add > span { flex: none; }
+  #more-sheet .sched .remove { color: var(--bad); background: color-mix(in srgb, var(--bad) 13%, transparent); }       /* (taking a time away: red) */
   .row.center { position: relative; }                                   /* (its words in the middle of the row, its mark at the edge) */
   .row.center > span { text-align: center; }
   .row.center > svg { position: absolute; right: 0; top: 50%; margin-top: -9px; }
