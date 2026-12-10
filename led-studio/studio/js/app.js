@@ -663,7 +663,7 @@ function drawDevices() {
   for (const s of scenes.list) {
     const devices = s.devices || [];
     const open = el('button', { type: 'button', textContent: s.id === scenes.current ? 'Open now' : 'Open in LED Studio', disabled: s.id === scenes.current });
-    const remove = el('button', { type: 'button', textContent: 'Remove', disabled: scenes.list.length < 2 });
+    const remove = el('button', { type: 'button', textContent: 'Remove', disabled: scenes.list.length < 2 && !s.setup });      // (the last one too: an empty scene takes its place)
     const map = el('button', { type: 'button', textContent: shownMaps.has(s.id) ? 'Hide map' : 'Show map', disabled: !s.setup });
     const mapBox = el('div', { className: 'dev-map', hidden: true });
     map.addEventListener('click', () => {
@@ -675,8 +675,9 @@ function drawDevices() {
     remove.addEventListener('click', async () => {
       const sure = await confirmDelete(`the scene "${s.name}"`, 'Its lights are not touched, but it disappears from LED Studio and the Remote, with its playlist, timers and favorites.');
       if (!sure) { return; }
+      const wasOpen = s.id === scenes.current;              // (asked before it goes: afterwards another scene is the open one)
       await changeScenes('api/scenes', { remove: s.id }, `"${s.name}" was removed.`, withPin(sure), '#device-note');
-      if (s.id === scenes.current && !scenes.list.some((x) => x.id === s.id)) { location.reload(); }
+      if (wasOpen && !scenes.list.some((x) => x.id === s.id)) { location.reload(); }
     });
     const card = el('div', { className: 'dev-card' },
       el('div', { className: 'dev-head' },

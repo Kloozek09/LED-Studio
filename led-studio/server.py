@@ -478,7 +478,8 @@ def set_sync(scene_id, group):
 
 
 def change_scenes(body):
-    """Renames or removes a scene. A removed scene's files stay on disk; it just stops being used."""
+    """Renames or removes a scene. A removed scene's files stay on disk; it just stops being used. When the last
+    scene is removed an empty one takes its place, with no lights: that is how to start over."""
     with LOCK:
         if isinstance(body.get("rename"), str):
             scene, name = scene_named(body["rename"]), str(body.get("name") or "").strip()[:40]
@@ -490,7 +491,11 @@ def change_scenes(body):
             if not scene:
                 return "That scene is not there any more."
             if len(SCENES) == 1:
-                return "This is the only scene, so it cannot be removed. Run the Setup Wizard to change its lights."
+                if not scene["engine"].CONTROLLERS:
+                    return "This scene has no lights yet, so there is nothing to remove."
+                fresh = {"id": secrets.token_hex(4), "name": "My lights"}
+                load_engine(fresh)
+                SCENES.append(fresh)
             scene["engine"].stop()
             SCENES.remove(scene)
             SYNC.pop(scene["id"], None)
