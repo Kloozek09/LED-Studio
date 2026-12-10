@@ -486,8 +486,8 @@ async function finish(m, round) {
 // The map faces the place the first pass was filmed from, and has left and right as that pass's picture had them.
 // Two things can make that wrong for the person looking at it: they usually look at their lights from the other
 // side (then it wants turning round), or their camera hands over its picture flipped (then it wants mirroring).
-// Both are offered on the map before it is used; mirroring is remembered for the next map, since a camera that
-// flips once flips always.
+// Both are offered on the map before it is used; mirroring is remembered for the next map (on this phone, and by
+// the server for any other), since a camera that flips once flips always.
 function faced(layout, m) {
   const coords = layout.coords.slice(), sx = (m.mirror ? -1 : 1) * (m.turned ? -1 : 1), sz = m.turned ? -1 : 1;
   for (let i = 0; i < coords.length; i += 3) { coords[i] *= sx; coords[i + 2] *= sz; }
@@ -495,7 +495,8 @@ function faced(layout, m) {
 }
 
 function preview(m, made, words) {
-  if (m.mirror === undefined) { try { m.mirror = localStorage.getItem('led-map-mirror') === '1'; } catch (err) { m.mirror = false; } }
+  // (mirrored or not as the last map made on this phone was; failing that, as the last map the server kept was)
+  if (m.mirror === undefined) { let last = null; try { last = localStorage.getItem('led-map-mirror'); } catch (err) { /* private browsing */ } m.mirror = last === null ? !!m.about.mirror : last === '1'; }
   const layout = faced(made, m);
   const canvas = el('canvas', { width: 600, height: 420 }), c = canvas.getContext('2d'), n = layout.coords.length / 3;
   let turn = 0.5, drag = null;
@@ -526,7 +527,7 @@ function preview(m, made, words) {
   ], [
     ['Use this map', async () => {
       try {
-        await post('api/map/save', { coords: layout.coords, tall: layout.tall });
+        await post('api/map/save', { coords: layout.coords, tall: layout.tall, mirror: !!m.mirror });
       } catch (err) {
         preview(m, made, words + ' ' + err.message);
         return;

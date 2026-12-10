@@ -2143,6 +2143,25 @@ def studio_save_layout(raw):
 # places them all, each light where it is beside the others.
 
 MAPPING = {"thread": None, "stop": threading.Event(), "lock": threading.Lock()}
+# Whether the last map that was kept had to be mirrored left to right to match the room: the next one starts out
+# mirrored too, on whichever phone it is made (a camera that hands its picture over flipped does so every time).
+MAP_SETTINGS = os.path.join(DATA, "map-settings.json")
+
+
+def map_mirror(keep=None):
+    """Whether maps are to start out mirrored; with keep (True or False), remembers it."""
+    if keep is not None:
+        try:
+            with open(MAP_SETTINGS, "w", encoding="utf-8") as f:
+                json.dump({"mirror": bool(keep)}, f)
+        except OSError:
+            pass
+        return bool(keep)
+    try:
+        with open(MAP_SETTINGS, encoding="utf-8") as f:
+            return json.load(f).get("mirror") is True
+    except (OSError, ValueError, AttributeError):
+        return False
 
 
 def map_runs(c):
@@ -2162,6 +2181,7 @@ def map_about():
         first += parts
     thread = MAPPING["thread"]
     return {"parts": first, "leds": sum(c.leds for c in CONTROLLERS), "devices": devices, "busy": bool(thread and thread.is_alive()),
+            "mirror": map_mirror(),
             "test": bool(testmode is not None and testmode.ACTIVE)}      # TEST MODE (temporary: see testmode.py)
 
 
@@ -2298,6 +2318,8 @@ def map_save(body):
     else:
         layout.pop("tall", None)
     layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
+    if isinstance(body.get("mirror"), bool):
+        map_mirror(body["mirror"])
     return studio_save_layout(json.dumps(layout).encode("utf-8"))
 
 
