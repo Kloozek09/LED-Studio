@@ -957,6 +957,11 @@ async function read(w) {
 function check(w, problem) {
   const r = w.read, L = r.layout, n = L.ledCount;
   const canvas = el('canvas', { className: 'setup-view' });
+  // In the picture's corner, a mark that it can be turned; it goes once the picture has been taken hold of.
+  const turnMark = el('span', { className: 'setup-turn', title: 'Drag to turn' });
+  turnMark.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12c0-2.2 3.6-4 8-4s8 1.8 8 4-3.6 4-8 4"/><path d="m14.5 13.5-2.5 2.5 2.5 2.5"/></svg>';
+  const stage = el('div', { className: 'setup-stage' }, canvas, turnMark);
+  canvas.addEventListener('pointerdown', () => stage.classList.add('turned'), { once: true });
   const legend = el('div', { className: 'setup-legend' });
   const rgb = new Uint8Array(n * 3);
   L.devices.forEach((d, i) => {
@@ -966,7 +971,7 @@ function check(w, problem) {
     legend.append(el('div', { className: 'legend-row' }, sw,
       el('span', { textContent: info.source === 'hue' ? `${d.name}: ${lights(d.leds)}, placed as in the Hue app`
         : info.source === 'govee' ? `${d.name}: ${lights(d.leds)}, placed as you described`
-        : `${d.name}: ${lights(d.leds)}, ${info.strands} strand${info.strands === 1 ? '' : 's'}, ${info.mapped3d ? 'mapped in 3D' : 'not mapped in 3D'}` })));
+        : `${d.name}: ${Number(d.leds).toLocaleString()} LED${d.leds === 1 ? '' : 's'}` })));
   });
   // The scene's name: the one these lights already have, else this scene's if it has no lights yet, else a new one.
   const known = w.found ? w.found.devices.filter((d) => w.choice.ips.includes(d.ip) && d.scene).map((d) => d.scene)[0] : null;
@@ -974,7 +979,7 @@ function check(w, problem) {
   const suggested = w.name || known || (firstScene && w.status && w.status.name) || L.devices[0].name;
   const nameInput = el('input', { type: 'text', value: suggested, maxLength: 40, id: 'setup-scene-name' });
   nameInput.addEventListener('input', () => { w.name = nameInput.value; });
-  const nameRow = el('div', { className: 'setup-name' }, el('label', { htmlFor: 'setup-scene-name', textContent: 'Scene name' }), nameInput);
+  const nameRow = el('div', { className: 'setup-name' }, el('label', { htmlFor: 'setup-scene-name', textContent: 'Scene or device name' }), nameInput);
   const adding = !known && !firstScene;
   // New lights can be a scene of their own, or join one that is already there (a topper joining its tree, say).
   const others = adding ? (w.scenes || []).filter((sc) => sc.setup && sc.devices.length) : [];
@@ -993,31 +998,27 @@ function check(w, problem) {
   };
   where.addEventListener('change', () => { w.into = where.value; showWhere(); });
   showWhere();
-  // Lights on a flat thing: their map usually comes with depth they do not have. Ticked, they are saved flat.
-  // (Only for strings with a map of their own: a Hue area or a Govee light is laid out here already.)
-  if (!canFlatten(r)) { w.flat = false; }
-  const flatBox = el('input', { type: 'checkbox', id: 'setup-flat', checked: !!w.flat });
-  flatBox.addEventListener('change', () => { w.flat = flatBox.checked; picture(); });
-  const flatRow = canFlatten(r) ? el('label', { className: 'setup-check' }, flatBox,
-    el('span', { textContent: ' These lights are on something flat (a wall, a window, a fence, a mantelpiece). Show them flat.' })) : null;
-  const flat = r.report.filter((x) => !x.mapped3d).map((x) => x.name);
+  const unmapped = r.report.some((x) => !x.mapped3d);
+  // (a string of lights has a map in its controller, and can be mapped here with a phone; the others are laid out already)
+  const strings = (r.controllers || []).every((c) => !c.kind);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
-    el('p', { textContent: `${lights(n)} ${holders(r.controllers, L.devices.length)}. Each set is shown in its own color. Drag to turn it.` }),
-    canvas, legend, flatRow, whereRow, nameRow,
+    el('p', { textContent: `${strings ? Number(n).toLocaleString() + (n === 1 ? ' LED' : ' LEDs') : lights(n)} ${holders(r.controllers, L.devices.length)}.` }),
+    stage, legend,
+    unmapped ? el('p', { className: 'setup-warn', textContent: 'Device/Scene not mapped. Default view shown.' }) : null,
+    whereRow, nameRow,
     adding ? whereHint : null,
-    flat.length ? el('p', { className: 'setup-warn', textContent: `${flat.join(' and ')} ${flat.length === 1 ? 'has' : 'have'} not been mapped in 3D in the lights' own app, so effects will not look right there. Map ${flat.length === 1 ? 'it' : 'them'} in the app, then press "Read again".` }) : null,
     changing && !adding && w.status.designs ? el('p', { className: 'setup-hint', textContent: `This replaces the current setup. The ${w.status.designs} design${w.status.designs === 1 ? '' : 's'} on the mobile view were made for the lights as they are set up now: if the lights are different, those designs drop off it until they are sent again from here.` }) : null,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', w.back || (() => choose(w)), 'quiet'],
-    ['Read again', w.again || (() => read(w))],
-    ['Use these lights', () => save(w), 'primary']
+    [strings ? 'Read map from controller' : 'Read again', w.again || (() => read(w))],
+    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w), 'primary']
   ]);
   w.viewer = new TreeViewer(canvas);
   // The lights in the shape every other picture of the scene will have (shape.js), flat if they are to be saved flat.
   function picture() {
-    const read = Float64Array.from(L.coords), shape = sceneShape(read, L.strings, L.tall), flat = shape.flat || (!!w.flat && canFlatten(r));
+    const read = Float64Array.from(L.coords), shape = sceneShape(read, L.strings, L.tall), flat = shape.flat;
     const coords = flat ? read.map((v, i) => (i % 3 === 2 ? 0 : v)) : read;
     w.viewer.opts.zScale = flat ? 1 : shape.deep;
     w.viewer.opts.yScale = shape.tall;
@@ -1055,17 +1056,13 @@ function holders(controllers, count) {
   return `on ${count} controller${count === 1 ? '' : 's'}`;
 }
 
-const canFlatten = (r) => (r.controllers || []).every((c) => !c.kind);
 
 async function save(w) {
   const r = w.read;
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
   show(w, 4, 'Saving…', [], []);
   try {
-    // What was read is left as it is, so that a save that fails can be tried again with the box unticked.
-    // (made flat, the map keeps the height it was shown at: only its depth goes)
-    const layout = w.flat && canFlatten(r) ? Object.assign({}, r.layout, { coords: r.layout.coords.map((v, i) => (i % 3 === 2 ? 0 : v)),
-      tall: +sceneShape(Float64Array.from(r.layout.coords), r.layout.strings, r.layout.tall).tall.toFixed(3) }) : r.layout;
+    const layout = r.layout;
     let body = { controllers: r.controllers, layout, name: w.name };
     const target = w.into ? (w.scenes || []).find((sc) => sc.id === w.into) : null;
     if (target) {

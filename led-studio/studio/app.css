@@ -243,7 +243,7 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 
 /* ---------- the setup wizard ---------- */
 .setup { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--scrim); overflow: auto; }
-.setup-card { width: min(600px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 26px 28px 22px; }
+.setup-card { container: setup / inline-size; width: min(600px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 26px 28px 22px; }
 .setup-steps { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; min-height: 16px; }
 .setup-body h2 { font-size: 22px; font-weight: 600; margin: 6px 0 12px; outline: none; }
 .setup-body p { margin: 0 0 12px; line-height: 1.5; }
@@ -255,8 +255,13 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .setup-bad { color: var(--bad); }
 .setup-warn { color: var(--warn); font-size: 13px; }
 .setup-body a { color: var(--text); }
-.setup-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
-.setup-buttons button { padding: 9px 16px; border-radius: 12px; }
+.setup-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.setup-buttons button { padding: 9px 16px; border-radius: 12px; white-space: nowrap; }
+/* A card too narrow for the row: the way back stays on a line of its own, and each of the others takes the card's width. */
+@container setup (max-width: 470px) {
+  .setup-buttons button:not(.quiet) { flex: 1 1 100%; min-height: 42px; }
+  .setup-buttons button.quiet { padding-left: 2px; }
+}
 .setup-buttons button.primary { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
 .setup-buttons button.primary:hover { background: var(--accent-hover); }
 .setup-buttons button.primary:disabled { background: var(--fill); color: var(--muted); cursor: default; }
@@ -274,6 +279,12 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .setup-line { display: flex; gap: 8px; }
 .setup-line input { flex: 1; }
 .setup-view { display: block; width: 100%; height: 300px; border-radius: 14px; background: var(--stage); margin-bottom: 10px; touch-action: none; cursor: grab; }
+/* The picture in the wizard, with a mark in its corner that it can be turned (gone once it has been). */
+.setup-stage { position: relative; margin-bottom: 10px; }
+.setup-stage .setup-view { margin-bottom: 0; }
+.setup-turn { position: absolute; right: 10px; bottom: 10px; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .16); color: rgba(255, 255, 255, .78); pointer-events: none; transition: opacity .3s ease-out; }
+.setup-turn svg { width: 18px; height: 18px; }      /* (the picture's ground is dark in both themes) */
+.setup-stage.turned .setup-turn { opacity: 0; }
 .setup-legend { margin-bottom: 12px; font-size: 13px; }
 
 /* ---------- the Mobile view settings page ---------- */
@@ -545,8 +556,6 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 #wz-grip:focus-visible { outline: none; }
 #wz-timeline.sized { max-height: none; }
 
-.setup-check { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.4; cursor: pointer; }
-.setup-check input { margin-top: 2px; accent-color: var(--accent); }
 
 /* Flatten 3D map: the list of every scene's map */
 
