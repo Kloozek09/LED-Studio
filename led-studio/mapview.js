@@ -95,7 +95,10 @@ export async function openMapper() {
 function close(m) {
   m.alive = false;
   stopCamera(m);
-  fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+  // (the lights are given back: now, and once more in a moment in case something was still on its way to them)
+  const giveBack = () => fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+  giveBack();
+  setTimeout(() => { if (!open) { giveBack(); } }, 2000);
   m.root.remove();
   document.body.style.overflow = '';
   open = null;
@@ -266,13 +269,14 @@ function ready(m, problem) {
     for (const p of m.pretend.scene.leds) { const [x, y, z] = m.pretend.sim.seen(cam, p); if (z > 0) { c.fillRect(x - 1, y - 1, 2, 2); } }
   }
   const most = m.pretend ? m.pretend.cams.length : 12;
+  if (n) { showOnLights(m, check); }
   show(m, [
     n === 0 ? el('p', { textContent: 'Fit as much of the lights in the picture as you can, then hold the phone still, or prop it against something.' })
       : el('p', { textContent: left ? `${check.counts[2]} of ${total} ${m.word} are good to go.` : `All ${total} ${m.word} are good to go.` }),
     n ? wireBar(check) : null,
     n ? wireKey(check) : null,
     n === 0 ? null : el('p', { className: 'hint', textContent: left
-      ? 'The bar is the string from its first light to its last. A light turns green when two passes from different places agree where it is. Film the red and yellow stretches again from another place, a step or two to your right, with some green ones in the picture too.'
+      ? 'The bar is the string from its first light to its last, and the lights themselves are showing the same colors now. A light turns green when two passes from different places agree where it is. Film the red and yellow ones again from another place, a step or two to your right, with some green ones in the picture too.'
       : 'Make the map.' }),
     CAM,
     problem ? el('p', { className: 'map-bad', textContent: problem }) : null,
@@ -310,7 +314,7 @@ async function film(m) {
   filmed(m);
   m.reading.textContent = 'Reading the film…';
   await wait(0.05);                                               // (lets the words show before the sums start)
-  const view = readFilm(shot.frames, shot.width, shot.height, m.plan);
+  const view = readFilm(shot.frames, shot.width, shot.height, m.plan, typeof shot.expect === 'number' ? { expect: shot.expect } : {});
   view.stamp = ++m.stamps;
   if (!view.ok) {
     // (what a film that could not be read looked like, in numbers: how bright each frame was, and when)
@@ -339,20 +343,38 @@ function filmed(m) {
   show(m, [el('p', { textContent: 'Done filming: you can lower the phone.' }), m.reading, m.replay]);
 }
 
+// Which parts, a bit each, as the server takes them.
+function bitsOf(parts, which) {
+  const bits = new Uint8Array(Math.ceil(parts / 8));
+  for (let k = 0; k < parts; k++) { if (which(k)) { bits[k >> 3] |= 1 << (k & 7); } }
+  return btoa(String.fromCharCode(...bits));
+}
+
+// The lights themselves show how far the mapping has got, until the next pass: red where no pass has found a
+// light, yellow where one has but two do not yet agree, green where they do. A progress bar to walk along, and
+// to point the camera by. (The server holds it for four minutes at most, and puts back what was playing when the
+// mapping screen is closed.)
+function showOnLights(m, check) {
+  const now = Array.from(check.state).join('');
+  if (now === m.shown) { return; }
+  m.shown = now;
+  const body = { r: bitsOf(check.state.length, (k) => check.state[k] < 2), g: bitsOf(check.state.length, (k) => check.state[k] > 0), level: 0.5, seconds: 240 };
+  const send = (again) => post('api/map/show', body).catch(() => { if (again && m.alive && m.shown === now) { setTimeout(() => send(false), 1300); } });
+  send(true);                                                      // (once more if the lights were still busy with the code)
+}
+
 // Asks the server to flash the plan, and waits out the flashing with the bar filling: for as long as the lights
 // flash the code and no longer, so that a hand lowered once they are out is not in the film. (The dark step at
 // the code's end is not needed in the film: plan.filmed.) Returns how long that was.
 async function flashAndWait(m) {
-  const colors = m.plan.color;
-  const mask = (which) => {                                        // which parts, a bit each, as the server takes them
-    const bits = new Uint8Array(Math.ceil(m.plan.parts / 8));
-    for (let k = 0; k < m.plan.parts; k++) { if (which(k)) { bits[k >> 3] |= 1 << (k & 7); } }
-    return btoa(String.fromCharCode(...bits));
-  };
+  const colors = m.plan.color, mask = (which) => bitsOf(m.plan.parts, which);
+  m.shown = '';                                                    // (the lights stop showing how far the mapping has got)
   const steps = m.plan.steps.map((s) => (colors
     ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
     : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
   const said = await post('api/map/flash', { steps, level: m.level });
+  // (when the first step is due, by this page's clock: the lights have been taken and stay dark this long first)
+  m.codeAt = performance.now() / 1000 + (said.seconds - m.plan.seconds);
   const total = said.seconds - (m.plan.seconds - m.plan.filmed) + 0.3, began = performance.now();
   while (m.alive && (performance.now() - began) / 1000 < total) {
     m.bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
@@ -379,6 +401,7 @@ export async function recordClip(stream, during) {
   const ended = new Promise((ok) => recorder.addEventListener('stop', ok, { once: true }));
   recorder.start();
   await begun;
+  const began = performance.now() / 1000;
   try {
     await during();
   } finally {
@@ -387,6 +410,7 @@ export async function recordClip(stream, during) {
   }
   const clip = new Blob(pieces, { type: recorder.mimeType || kind });
   if (clip.size < 2000) { throw new Error('The camera gave nothing to record. Film again.'); }
+  clip.began = began;                                             // (when it began, by the page's clock)
   return clip;
 }
 
@@ -452,9 +476,11 @@ async function realFilm(m) {
   if (!m.alive) { return { frames: [], width: 0, height: 0 }; }
   filmed(m);
   try {
-    const shot = await clipFrames(clip, { colors: m.plan.color, every: 1 / 13, seconds: m.plan.filmed + 1, holder: m.replay,
+    const shot = await clipFrames(clip, { colors: m.plan.color, every: 1 / 20, speed: 2, seconds: m.plan.filmed + 1, holder: m.replay,
       progress: (share) => { m.reading.textContent = `Reading the film… ${Math.round(100 * share)}%`; } });
     shot.how = 'recorded, ' + (clip.type || '?') + ', ' + (clip.size / 1048576).toFixed(1) + ' MB';
+    // (where in the recording the code is due: the recording's own clock starts when it began)
+    if (shot.frames.length && m.codeAt) { shot.expect = shot.frames[0].t + (m.codeAt - clip.began); }
     clip = null;
     if (shot.frames.length < 3 * (m.plan.filmed + 0.6)) { throw new Error(`The recording gave too few pictures to read (${shot.frames.length}).`); }
     return shot;
@@ -497,7 +523,7 @@ async function liveFilm(m) {
     on = false;
     clearInterval(timer);
   }
-  return { frames, width: W, height: H, how: 'frame by frame' };
+  return { frames, width: W, height: H, how: 'frame by frame', expect: m.codeAt };
 }
 
 // TEST MODE (temporary: see testmode.py): the pretend camera's film, made in a moment. The pretend lights are not
@@ -575,6 +601,7 @@ function result(m, shot, view) {
       });
     }
     view.parts.forEach((part, k) => { if (part && !before[k]) { fresh++; } });
+    showOnLights(m, check);                                          // (as it stands with this pass counted in)
   }
   const share = view.ok ? view.seen / total : 0;
   show(m, [
@@ -658,7 +685,7 @@ function faced(layout, m) {
 
 function preview(m, made, words) {
   // (mirrored or not as the last map made on this phone was; failing that, as the last map the server kept was)
-  if (m.mirror === undefined) { let last = null; try { last = localStorage.getItem('led-map-mirror'); } catch (err) { /* private browsing */ } m.mirror = last === null ? !!m.about.mirror : last === '1'; }
+  if (m.mirror === undefined) { let last = null; try { last = localStorage.getItem('led-map-mirror-2'); } catch (err) { /* private browsing */ } m.mirror = last === null ? !!m.about.mirror : last === '1'; }
   const layout = faced(made, m);
   const canvas = el('canvas', { width: 600, height: 420 }), c = canvas.getContext('2d'), n = layout.coords.length / 3;
   let turn = 0.5, drag = null;
@@ -699,8 +726,8 @@ function preview(m, made, words) {
         el('p', { className: 'hint', textContent: 'Designs made for the old map still play; their shapes follow the new one. To go back, use LED Studio\'s mapping tools on a computer.' })],
       [['Done', () => close(m), 'primary']]);
     }, 'primary'],
-    [m.mirror ? 'Mirrored left to right: undo' : 'Mirror it left to right', () => { m.mirror = !m.mirror; try { localStorage.setItem('led-map-mirror', m.mirror ? '1' : '0'); } catch (err) { /* private browsing: for this map only */ } preview(m, made, words); }, 'ghost'],
-    [m.turned ? 'Turned round: turn it back' : 'Turn it round to face the other way', () => { m.turned = !m.turned; preview(m, made, words); }, 'ghost'],
+    [m.mirror ? 'Mirror is ON (left and right swapped). Tap to turn it off' : 'Mirror is OFF. Tap to swap left and right', () => { m.mirror = !m.mirror; try { localStorage.setItem('led-map-mirror-2', m.mirror ? '1' : '0'); } catch (err) { /* private browsing: for this map only */ } preview(m, made, words); }, 'ghost'],
+    [m.turned ? 'Turned round to face the other way. Tap to turn it back' : 'Turn it round to face the other way', () => { m.turned = !m.turned; preview(m, made, words); }, 'ghost'],
     ['Do another pass', () => ready(m), 'ghost'],
     ['Start again', () => { m.takes = []; ready(m); }, 'ghost']
   ]);

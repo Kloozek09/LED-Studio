@@ -245,6 +245,29 @@ while the lights flashed: two million pixels thirteen times a second when all we
 
 `node footage.mjs <folder>` makes videos of what the pretend camera films (it needs ffmpeg), for watching.
 
+## The fifth real run (9 December 2026, 20:47): the recording works on the phone
+
+Nine passes, every one "recorded, video/mp4;codecs=avc1.640028", about 19 MB each, 62 to 70 frames read back
+of 1080x1920. Seven read (321, 337, 389, 308, 291, 239, 348 of 600 lights, at medium brightness); from them 501
+lights agreed by two passes, 505 placed in 3D, the next best answer thirty times worse. Two failed with "the
+flashing code was not found in the film". What came of it:
+
+- **Where the code begins is now told, not searched for.** The two failures were the search for the code's place
+  in the film going wrong: one scored 0.28 against a bar of 0.3; the other put the code half a second before
+  the film began, a second and a half out. In colors the code is as bright in one step as the next, so the search
+  has only the white flashes at either end to go by, and the camera's exposure breathes. But the page knows when
+  it asked the lights to flash and when the recording began: `readFilm`'s `expect` keeps the search to half a
+  second before and nine tenths after that, and a faint likeness there is then enough.
+- **More frames are read out of the recording**: one every 50 ms of film at twice the speed (it was every 77 ms
+  at three times, which gave about 8.5 a second).
+- **The lights themselves show how far the mapping has got** (`api/map/show`, `map_show` in engine.py): red for
+  a light no pass has found, yellow for one found but not agreed, green for one two passes agree on, held until
+  the next pass (whose code takes over), the mapping screen's closing, or four minutes. What was playing before
+  the first pass comes back when it is all over.
+- **The mirror button said the opposite of what it did** to anyone unsure: "Mirrored left to right: undo" was
+  tapped by an owner who wanted it mirrored, and turned it off. It now says "Mirror is ON (left and right
+  swapped). Tap to turn it off" or "Mirror is OFF. Tap to swap left and right".
+
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing

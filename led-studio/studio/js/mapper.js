@@ -215,6 +215,14 @@ export function readFilm(frames, width, height, plan, options = {}) {
     return plan.steps[i].share;
   };
   const first = frames[0].t, last = frames[F - 1].t;
+  // Where in the film the code may begin. Anywhere it fits, if nothing is known. But whoever asked the lights to
+  // flash knows when, near enough (options.expect, by the frames' clock): then only round there, half a second
+  // before to nine tenths after, since lights answer late and never early. That matters: the code in colors is as
+  // bright in one step as in the next, so all that the film's brightness has to go by is the white flashes at
+  // either end, and with the camera's exposure breathing those have been taken for one another, a second out.
+  const told = typeof options.expect === 'number' && isFinite(options.expect);
+  const from = told ? options.expect - 0.5 : first - 0.5, to = told ? options.expect + 0.9 : last - plan.seconds + 0.8;
+  trace.expected = told ? +(options.expect - first).toFixed(2) : null;
   const lineUp = (pixels, own) => {
     // (before the light's own pixels are known, those that swing most; after, a spread of all of them, so that a
     // hand wandering moves the light among them and not off them)
@@ -255,7 +263,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
       return va > 0 && vb > 0 ? (sab - sa * sb / F) / Math.sqrt(va * vb) : -1;
     };
     let start = first, best = -2;
-    for (let s = first - 0.5; s <= last - plan.seconds + 0.8; s += 0.02) { const q = fit(s); if (q > best) { best = q; start = s; } }
+    for (let s = from; s <= to; s += 0.02) { const q = fit(s); if (q > best) { best = q; start = s; } }
     for (let s = start - 0.02; s <= start + 0.02; s += 0.004) { const q = fit(s); if (q > best) { best = q; start = s; } }
     // The frames that show each step settled. A light answers a little late, now and then a good deal late, so only
     // the later part of a step is taken (by the clock: a wandering hand makes the picture jump as much as a change
@@ -291,7 +299,9 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const holes = (settled) => settled.some((l, i) => !l.length && !plan.steps[i].spare);
   let line = lineUp(live);
   trace.first = line ? +line.best.toFixed(3) : null; trace.began = line ? +(line.start - first).toFixed(2) : null;
-  if (!line || line.best < 0.3 || holes(line.settled)) { return fail(lost, line ? line.best : 0); }
+  // (with the place known to within a second and a half, a faint likeness is enough to go on: the lights' own
+  // pixels, found next, settle it)
+  if (!line || line.best < (told ? 0.1 : 0.3) || holes(line.settled)) { return fail(lost, line ? line.best : 0); }
   // -- a hand-held camera wanders: slide each frame back onto the first all-on picture --
   // Whatever is lit in a step is lit in the all-on picture too. So a frame is slid to where none of its light falls
   // where the all-on picture is dark. (Often several slides do that equally well: along a straight run of lights the

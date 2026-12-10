@@ -2192,6 +2192,7 @@ def map_flash(body):
     afterwards. Answers once the lights are taken and the first step is about to show, so the page knows how long
     to go on filming: {"seconds", "parts"}."""
     if body.get("stop"):
+        MAPPING["stopped"] = time.monotonic()           # (a showing asked for before now, and still on its way, is not to start)
         MAPPING["stop"].set()
         return {"stopped": True}
     if not CONTROLLERS:
@@ -2212,30 +2213,75 @@ def map_flash(body):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise StudioError("Bad request.")
-    with MAPPING["lock"]:
-        if MAPPING["thread"] and MAPPING["thread"].is_alive():
-            raise StudioError("The lights are flashing already. Wait for them to finish.")
-        was = None                                      # what was playing, to carry on with afterwards
-        if STREAMER.feeding() and STREAMER.current not in (ENDS_ID, PREVIEW_ID):
-            was = (STREAMER.current, list(STREAMER.playlist) if STREAMER.playlist else None, STREAMER.seconds)
-        STREAMER.stop()
-        with STREAMER.gate:
-            _, errors = on_all(lambda c: c.go_live())
-        if len(errors) == len(CONTROLLERS):
-            if was:
-                STREAMER.play(*was)
-            raise StudioError(errors[0])
-        stop = MAPPING["stop"] = threading.Event()
-        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop, level), daemon=True)
-        MAPPING["thread"].start()
+    errors = map_start(steps, level, "flash")
     note("Flashing the mapping code: %d parts, %d steps, %.1f s" % (total, len(steps), sum(sec for sec, _ in steps)))
     return {"seconds": round(MAP_LEAD + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
+
+
+def map_start(steps, level, kind, asked=None):
+    """Takes the lights and starts showing `steps` on them: the code ("flash"), or how far the mapping has got
+    ("show"). A flash waits for nothing but another flash; a showing gives way to either, and what was playing
+    before the first of them is remembered through all of them, to carry on with when the last is over."""
+    called_off = lambda: asked is not None and MAPPING.get("stopped", 0) >= asked       # the mapping screen was closed meanwhile
+    with MAPPING["lock"]:
+        if called_off():
+            return []
+        thread = MAPPING["thread"]
+        if thread and thread.is_alive():
+            if MAPPING.get("kind") != "show":
+                raise StudioError("The lights are flashing already. Wait for them to finish.")
+            MAPPING["handover"] = True                  # (it is not to bring back what was playing: this is)
+            MAPPING["stop"].set()
+            thread.join(6)
+            was = MAPPING.get("was")
+        else:
+            was = None                                  # what was playing, to carry on with afterwards
+            if STREAMER.feeding() and STREAMER.current not in (ENDS_ID, PREVIEW_ID):
+                was = (STREAMER.current, list(STREAMER.playlist) if STREAMER.playlist else None, STREAMER.seconds)
+            STREAMER.stop()
+        MAPPING["handover"] = False
+        with STREAMER.gate:
+            _, errors = on_all(lambda c: c.go_live())
+        if len(errors) == len(CONTROLLERS) or called_off():
+            if called_off():                            # (taking the lights took a moment, and in it the screen was closed)
+                on_all(lambda c: c.end_live())
+            if was:
+                STREAMER.play(*was)
+            if called_off():
+                return []
+            raise StudioError(errors[0])
+        stop = MAPPING["stop"] = threading.Event()
+        MAPPING["kind"], MAPPING["was"] = kind, was
+        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop, level, kind), daemon=True)
+        MAPPING["thread"].start()
+    return errors
+
+
+def map_show(body):
+    """Shows on the lights themselves how far the mapping has got, until the next pass or for `seconds` (four
+    minutes if not said): {"r": which parts show red, "g": which green, a bit each in base64, "level"}. A part in
+    both is yellow. The mapping screen sends red for a part no pass has found, yellow for one found but not yet
+    agreed on by two passes, green for one that is: a progress bar to walk along."""
+    asked = time.monotonic()
+    if not CONTROLLERS:
+        raise StudioError("The lights have not been set up yet.")
+    total = map_about()["parts"]
+    try:
+        level, seconds = float(body.get("level", 0.5)), float(body.get("seconds", 240))
+        masks = [base64.b64decode(str(body[key])) for key in ("r", "g")]
+        if not 0.05 <= level <= 1 or not 1 <= seconds <= 900 or any(len(bits) != (total + 7) // 8 for bits in masks):
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise StudioError("Bad request.")
+    colors = [sum((masks[c][k >> 3] >> (k & 7) & 1) << c for c in range(2)) for k in range(total)]
+    map_start([(seconds, colors)], level, "show", asked)
+    return {"shown": True, "seconds": seconds}
 
 
 MAP_LEAD = 0.6              # seconds the lights stay dark before the first step, once they are taken
 
 
-def map_run(steps, was, stop, level=1.0):
+def map_run(steps, was, stop, level=1.0, kind="flash"):
     sock, shading = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
     try:
         for c in CONTROLLERS:                           # a Govee light is not to shade one part into the next
@@ -2270,10 +2316,11 @@ def map_run(steps, was, stop, level=1.0):
                 if left <= 0.22:
                     stop.wait(max(0.0, left))
                     return
-                stop.wait(0.12)
+                stop.wait(0.12 if kind == "flash" else 0.5)
 
-        due = time.monotonic() + MAP_LEAD
-        show(dark, due)
+        due = time.monotonic() + (MAP_LEAD if kind == "flash" else 0)
+        if kind == "flash":
+            show(dark, due)
         for (seconds, _), blocks in zip(steps, pictures):
             due += seconds
             show(blocks, due)
@@ -2295,8 +2342,10 @@ def map_run(steps, was, stop, level=1.0):
             if not STREAMER.alive():
                 for waiting in [POOL.submit(hand_back, c) for c in list(CONTROLLERS)]:
                     waiting.result()
-        note("Flashing the mapping code is over; the lights were handed back")
-        if was and not stop.is_set():
+        if kind == "flash":
+            note("Flashing the mapping code is over; the lights were handed back")
+        # (what was playing before comes back, unless another flash or showing is taking over, which will see to it)
+        if was and not MAPPING.get("handover"):
             STREAMER.play(*was)
 
 
@@ -3698,12 +3747,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             self._send(200, {"saved": uid})
             return
-        if self.path in ("/api/map/flash", "/api/map/save", "/api/map/pass"):     # mapping the lights with the phone's camera
+        if self.path in ("/api/map/flash", "/api/map/save", "/api/map/pass", "/api/map/show"):     # mapping the lights with the phone's camera
             try:
                 body = json.loads(self._upload(4 * 1024 * 1024) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError
-                self._send(200, map_flash(body) if self.path == "/api/map/flash" else map_pass(body) if self.path == "/api/map/pass" else map_save(body))
+                self._send(200, {"/api/map/flash": map_flash, "/api/map/pass": map_pass, "/api/map/show": map_show, "/api/map/save": map_save}[self.path](body))
             except ValueError:
                 self._send(400, {"error": "Bad request."})
             except (StudioError, ControllerError) as e:
