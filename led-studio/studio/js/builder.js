@@ -486,7 +486,7 @@ export function createBuilder(host) {
       const per = o.per || 1;                              // every LED of a light shows that light's color
       for (let i = 0; i < a.ledCount; i++) {
         const s = from + 4 * i, w = a.data[s + 3];
-        const r = Math.max(16, Math.min(255, a.data[s] + w)), g = Math.max(16, Math.min(255, a.data[s + 1] + (w * 181 >> 8))), b = Math.max(16, Math.min(255, a.data[s + 2] + (w * 107 >> 8)));
+        const r = Math.max(16, Math.min(255, a.data[s] + w)), g = Math.max(16, Math.min(255, a.data[s + 1] + (w * 178 >> 8))), b = Math.max(16, Math.min(255, a.data[s + 2] + (w * 111 >> 8)));
         for (let k = 0; k < per; k++) { const at = 3 * (o.first + i * per + k); col[at] = r; col[at + 1] = g; col[at + 2] = b; }
       }
       o.live = col.subarray(3 * o.first, 3 * (o.first + a.ledCount));        // each section's color now, for the model's own parts

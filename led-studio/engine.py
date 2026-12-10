@@ -2020,8 +2020,8 @@ def split_frames(raw):
             if c.bytes_per_led == 4:                 # four-color strings take white first
                 block[o:o + per:4], block[o + 1:o + per:4], block[o + 2:o + per:4], block[o + 3:o + per:4] = w, r, g, b
             else:                                    # three-color strings show the white LED's warm white with their own colors
-                if any(w):                           # (#ffb46b at full: all of it to red, 181/256 to green, 107/256 to blue)
-                    shares = (w, bytes(v * 181 >> 8 for v in w), bytes(v * 107 >> 8 for v in w))
+                if any(w):                           # (the white of 3000 K, #ffb16e at full: all of it to red, 178/256 to green, 111/256 to blue)
+                    shares = (w, bytes(v * 178 >> 8 for v in w), bytes(v * 111 >> 8 for v in w))
                     r, g, b = (bytes(min(255, x + y) for x, y in zip(ch, share)) for ch, share in zip((r, g, b), shares))
                 block[o:o + per:3], block[o + 1:o + per:3], block[o + 2:o + per:3] = r, g, b
         # LEDs driven directly need the correction; a Hue bridge works the brightness out for its own lamps

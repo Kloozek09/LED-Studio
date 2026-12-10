@@ -24,12 +24,25 @@ var Compose = (function () {
     if (isNaN(v)) { v = 0; }
     return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
   }
-  // Warm white: the color that stands for the white LED of lights that have one (RGBW). A layer given this color
-  // (the "Warm white" swatch in the Effect Wizard) lights that LED with it, on such lights; on lights with red,
-  // green and blue only it is this color and nothing more. A color mixed from it and another gives the white LED
-  // its share: what of the light is warm white, and no more.
-  var WARM_HEX = '#ffb46b', WARM = rgb(WARM_HEX);
-  function isWarm(hex) { return String(hex || '').toLowerCase() === WARM_HEX; }
+  // White, by its color temperature. A color of a layer can be a white chosen on a scale in kelvin (the "W" in the
+  // Effect Wizard): 2000 K is candle-warm, 6500 K daylight-cool. It is kept as the color that white has (kelvin
+  // gives it, kelvinOf knows it again), so everything that handles colors handles it.
+  // On lights with a white LED of their own (RGBW) such a layer uses that LED, which is taken to be a warm white
+  // of 3000 K: the LED shows what of the layer's light is that white, and red, green and blue add the rest (a
+  // little blue and green for a cooler white, red for a warmer one). On other lights it is the color and no more.
+  var KELVIN_MIN = 2000, KELVIN_MAX = 6500, KELVIN_STEP = 100, KELVINS = {};
+  function kelvin(k) {
+    var t = Math.max(1000, Math.min(12000, Number(k) || 3000)) / 100, r, g, b;
+    r = t <= 66 ? 255 : 329.698727446 * Math.pow(t - 60, -0.1332047592);
+    g = t <= 66 ? 99.4708025861 * Math.log(t) - 161.1195681661 : 288.1221695283 * Math.pow(t - 60, -0.0755148492);
+    b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.log(t - 10) - 305.0447927307;
+    var two = function (v) { v = Math.max(0, Math.min(255, Math.round(v))); return (v < 16 ? '0' : '') + v.toString(16); };
+    return '#' + two(r) + two(g) + two(b);
+  }
+  for (var kk = KELVIN_MIN; kk <= KELVIN_MAX; kk += KELVIN_STEP) { KELVINS[kelvin(kk)] = kk; }
+  function kelvinOf(hex) { return KELVINS[String(hex || '').toLowerCase()] || 0; }      // the temperature a color is the white of, or 0
+  var WARM = rgb(kelvin(3000));                                                          // the white LED's own color
+  function isWarm(hex) { return kelvinOf(hex) > 0; }
   function hsv(h, s, v, o) {
     var i = Math.floor(frac(h) * 6), f = frac(h) * 6 - i, p = v * (1 - s), q = v * (1 - f * s), u = v * (1 - (1 - f) * s);
     var c = [[v, u, p], [q, v, p], [p, v, u], [p, q, v], [u, p, v], [v, p, q]][i % 6];
@@ -1022,5 +1035,6 @@ var Compose = (function () {
   }
 
   return { SHAPES: SHAPES, TYPES: TYPES, BLENDS: BLENDS, type: function (id) { return BY_ID[id]; }, shape: function (id) { return SHAPE_BY_ID[id] || SHAPES[0]; },
-    model: model, newLayer: newLayer, settings: settings, animation: animation, WARM: WARM_HEX };
+    model: model, newLayer: newLayer, settings: settings, animation: animation,
+    kelvin: kelvin, kelvinOf: kelvinOf, KELVIN: { min: KELVIN_MIN, max: KELVIN_MAX, step: KELVIN_STEP } };
 })();

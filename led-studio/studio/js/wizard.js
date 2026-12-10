@@ -23,9 +23,8 @@ import { createSolids } from './solid.js';
 const Compose = window.Compose;
 const DRAFT = 'led-wizard-draft';
 const SWATCHES = ['#ff0014', '#ff7a00', '#ffc21a', '#fff4ec', '#ffffff', '#00c040', '#00d0c8', '#0a5cff', '#7a2cff', '#ff2aa0', '#000000'];
-// Warm white: on lights with a white LED of their own (RGBW) a color set to this lights that LED; on other lights
-// it is this color. (runtime/Compose.js knows it by the same value.)
-const WARM_WHITE = '#ffb46b';
+// White is chosen by its color temperature, on a scale in kelvin (the "W" beside the swatches): see kelvin in
+// runtime/Compose.js, which also says what lights with a white LED of their own do with it.
 const MIN_LENGTH = 0.02;
 const HEX = /^#[0-9a-f]{6}$/i;
 const ICON = {
@@ -231,7 +230,7 @@ export function createWizard(host) {
     if (!rgb || rgb.length !== n * 3) { return; }
     for (let i = 0, o = f * n * 4, p = 0; i < n; i++, o += 4, p += 3) {
       const w = d[o + 3];
-      rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + (w * 181 >> 8)); rgb[p + 2] = Math.min(255, d[o + 2] + (w * 107 >> 8));       // (the white LED is a warm white)
+      rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + (w * 178 >> 8)); rgb[p + 2] = Math.min(255, d[o + 2] + (w * 111 >> 8));       // (the white LED is a warm white)
     }
     wz.viewer.setColors(rgb);
     wz.shownFrame = f; wz.shownAnim = a;
@@ -487,13 +486,34 @@ export function createWizard(host) {
       b.addEventListener('click', () => { input.value = c; onChange(c, true); });
       row.append(b);
     }
-    const warm = el('button', { type: 'button', className: 'warm', title: 'Warm white', textContent: 'W' });
-    warm.style.background = WARM_WHITE;
-    warm.setAttribute('aria-label', label + ' warm white');
-    warm.addEventListener('click', () => { input.value = WARM_WHITE; onChange(WARM_WHITE, true); });
-    row.append(warm);
+    // White, on a scale of its own: "W" brings the scale up (at the white the color already is, or at 3000 K).
+    const K = Compose.KELVIN;
+    const scale = el('input', { type: 'range', min: K.min, max: K.max, step: K.step, className: 'wz-kelvin' });
+    scale.setAttribute('aria-label', label + ', white in kelvin');
+    const said = el('output');
+    const whiteRow = el('div', { className: 'wz-white', hidden: true }, scale, said);
+    const white = el('button', { type: 'button', className: 'warm', title: 'White', textContent: 'W' });
+    white.setAttribute('aria-label', label + ' white');
+    const showWhite = (k) => {
+      whiteRow.hidden = !k;
+      white.classList.toggle('on', !!k);
+      if (k) { scale.value = k; said.textContent = `${k} K`; }
+    };
+    const setWhite = (k, done) => { const c = Compose.kelvin(k); input.value = c; said.textContent = `${k} K`; onChange(c, done); };
+    white.addEventListener('click', () => {
+      const k = Compose.kelvinOf(input.value) || 3000;
+      showWhite(k);
+      setWhite(k, true);
+      scale.focus();
+    });
+    scale.addEventListener('input', () => setWhite(Number(scale.value), false));
+    scale.addEventListener('change', () => setWhite(Number(scale.value), true));
+    row.append(white);
+    for (const b of row.querySelectorAll('button:not(.warm)')) { b.addEventListener('click', () => showWhite(0)); }
+    input.addEventListener('input', () => showWhite(0));
+    showWhite(Compose.kelvinOf(value));
     input.addEventListener('input', () => onChange(input.value, false));
-    return el('div', { className: 'wz-field' }, el('div', { className: 'setting-head' }, el('span', { textContent: label }), input), row);
+    return el('div', { className: 'wz-field' }, el('div', { className: 'setting-head' }, el('span', { textContent: label }), input), row, whiteRow);
   }
   function sliderField(label, min, max, stepBy, value, show, onChange) {
     const out = el('output', { textContent: show(value) });

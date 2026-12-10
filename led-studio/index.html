@@ -1225,7 +1225,7 @@
       const base = f * stepFrame * n * 4;
       for (let q = 0; q < leds.length; q++) {
         const s = base + leds[q] * 4, w = a.data[s + 3], vis = seen[q];
-        bytes[o++] = Math.min(255, a.data[s] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 1] + (w * 181 >> 8)) * vis; bytes[o++] = Math.min(255, a.data[s + 2] + (w * 107 >> 8)) * vis;      // (the white LED is a warm white)
+        bytes[o++] = Math.min(255, a.data[s] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 1] + (w * 178 >> 8)) * vis; bytes[o++] = Math.min(255, a.data[s + 2] + (w * 111 >> 8)) * vis;      // (the white LED is a warm white)
       }
     }
     return { v: 2, fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes };
@@ -1247,7 +1247,7 @@
         for (let i = 0; i < d.leds; i++, s += 4) {
           const r = a.data[s], g = a.data[s + 1], b = a.data[s + 2], w = a.data[s + 3];
           if (four) { out[o++] = lut[w]; out[o++] = lut[r]; out[o++] = lut[g]; out[o++] = lut[b]; }
-          else { out[o++] = lut[Math.min(255, r + w)]; out[o++] = lut[Math.min(255, g + (w * 181 >> 8))]; out[o++] = lut[Math.min(255, b + (w * 107 >> 8))]; }      // (no white LED: its warm white is made from the three)
+          else { out[o++] = lut[Math.min(255, r + w)]; out[o++] = lut[Math.min(255, g + (w * 178 >> 8))]; out[o++] = lut[Math.min(255, b + (w * 111 >> 8))]; }      // (no white LED: its warm white is made from the three)
         }
       }
       parts.push(out); total += out.length;

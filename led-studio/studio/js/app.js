@@ -454,7 +454,7 @@ async function wholeCard(entry) {
   for (let f = 0, o = 0; f < frames; f++) {
     for (const i of leds) {
       const s = (f * stepFrame * n + i) * 4, w = a.data[s + 3];
-      bytes[o++] = Math.min(255, a.data[s] + w); bytes[o++] = Math.min(255, a.data[s + 1] + (w * 181 >> 8)); bytes[o++] = Math.min(255, a.data[s + 2] + (w * 107 >> 8));      // (the white LED is a warm white: #ffb46b at full)
+      bytes[o++] = Math.min(255, a.data[s] + w); bytes[o++] = Math.min(255, a.data[s + 1] + (w * 178 >> 8)); bytes[o++] = Math.min(255, a.data[s + 2] + (w * 111 >> 8));      // (the white LED is a warm white: #ffb16e at full, the white of 3000 K)
     }
   }
   return { fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes, seconds: a.frameCount / a.fps, whole: true };
@@ -2336,7 +2336,7 @@ function previewOf(a, coords, sceneId, layout) {
     const base = f * stepFrame * n * 4;
     for (let q = 0; q < leds.length; q++) {
       const s = base + leds[q] * 4, w = a.data[s + 3], vis = seen[q];
-      rgbBytes[o++] = Math.min(255, a.data[s] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 1] + (w * 181 >> 8)) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 2] + (w * 107 >> 8)) * vis;
+      rgbBytes[o++] = Math.min(255, a.data[s] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 1] + (w * 178 >> 8)) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 2] + (w * 111 >> 8)) * vis;
     }
   }
   return { fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes: rgbBytes };
@@ -2348,7 +2348,7 @@ function showFrame(f) {
   const a = state.anim, n = a.ledCount, d = a.data, base = f * n * 4;
   for (let i = 0, o = base, p = 0; i < n; i++, o += 4, p += 3) {
     const w = d[o + 3];
-    rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + (w * 181 >> 8)); rgb[p + 2] = Math.min(255, d[o + 2] + (w * 107 >> 8));
+    rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + (w * 178 >> 8)); rgb[p + 2] = Math.min(255, d[o + 2] + (w * 111 >> 8));
   }
   viewer.setColors(rgb);
   state.shownFrame = f; state.shownAnim = a;
