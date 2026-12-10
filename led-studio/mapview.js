@@ -185,7 +185,7 @@ function start(m) {
   ];
   const bright = ['Mapping brightness', () => brightness(m), 'ghost'];
   if (canFilm) {
-    intro.push(el('p', { className: 'map-kept', textContent: 'No footage is shared or saved. Once a map is complete the program processes the data and the footage is deleted.' }));
+    intro.push(el('p', { className: 'map-kept', textContent: 'No footage is shared or saved. Once a map is complete the program processes the data and the footage is deleted, everything is processed locally on your own server.' }));
     show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright]);
     m.root.firstChild.classList.add('map-start');                    // (its buttons in the middle of the screen, in reach of a thumb)
     return;
