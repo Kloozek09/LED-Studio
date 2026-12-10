@@ -758,9 +758,25 @@ export function createWizard(host) {
     const onKey = (e) => { if (e.key === 'Escape') { close(); } };
     const groups = [];
     for (const ty of Compose.TYPES) { if (!groups.includes(ty.group)) { groups.push(ty.group); } }
+    // Each group folds away under its name, and stays as it was left (on this computer) the next time the list is opened.
+    let shut = [];
+    try { shut = JSON.parse(localStorage.getItem('led-wizard-groups-shut') || '[]'); } catch (err) { shut = []; }
+    if (!Array.isArray(shut)) { shut = []; }
     for (const g of groups) {
       const grid = el('div', { className: 'wz-kinds' });
-      for (const ty of Compose.TYPES.filter((x) => x.group === g)) {
+      const kinds = Compose.TYPES.filter((x) => x.group === g);
+      const head = el('button', { type: 'button', className: 'wz-group' });
+      head.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
+      head.append(el('span', { textContent: g }), el('span', { className: 'wz-group-n', textContent: String(kinds.length) }));
+      const fold = (closed) => { grid.hidden = closed; head.setAttribute('aria-expanded', String(!closed)); };
+      head.addEventListener('click', () => {
+        const closed = !grid.hidden;
+        fold(closed);
+        shut = shut.filter((name) => name !== g).concat(closed ? [g] : []);
+        try { localStorage.setItem('led-wizard-groups-shut', JSON.stringify(shut)); } catch (err) { /* it is only not remembered */ }
+      });
+      fold(shut.includes(g));
+      for (const ty of kinds) {
         const pic = el('canvas', { width: 120, height: 112 });
         pic.setAttribute('aria-hidden', 'true');
         const b = el('button', { type: 'button', className: 'wz-kind' }, pic, el('span', { className: 'wz-kind-text' }, el('strong', { textContent: ty.name }), el('span', { textContent: ty.about })));
@@ -779,7 +795,7 @@ export function createWizard(host) {
         });
         grid.append(b);
       }
-      card.append(el('h3', { textContent: g }), grid);
+      card.append(el('h3', {}, head), grid);
     }
     const cancel = el('button', { type: 'button', textContent: 'Cancel' });
     cancel.addEventListener('click', close);

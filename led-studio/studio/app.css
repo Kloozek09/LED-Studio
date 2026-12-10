@@ -533,6 +533,14 @@ label.wz-field.check input { margin-top: 2px; accent-color: var(--accent); }
 .dialog-card.wz-ask .dialog-buttons button { white-space: nowrap; }
 .wz-picker h3 { margin: 18px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; }
 .wz-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.wz-kinds[hidden] { display: none; }
+/* A group's name is the button that folds it away and brings it back. */
+.wz-picker h3 { margin: 10px 0 6px; }
+.wz-group { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 6px; border: 0; border-radius: 10px; background: none; box-shadow: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; text-align: left; cursor: pointer; }
+.wz-group:hover { background: var(--fill); }
+.wz-group svg { width: 14px; height: 14px; flex: none; transition: transform .15s ease-out; }
+.wz-group[aria-expanded="true"] svg { transform: rotate(90deg); }
+.wz-group-n { margin-left: 2px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
 .wz-kind { display: grid; gap: 3px; align-content: start; padding: 11px 13px; text-align: left; border-radius: 12px; font-weight: 400; }
 .wz-kind strong { font-size: 13.5px; font-weight: 600; }
 .wz-kind span { color: var(--muted); font-size: 12px; line-height: 1.4; }
