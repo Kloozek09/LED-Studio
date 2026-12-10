@@ -320,9 +320,9 @@ function ready(m, problem) {
     el('p', { className: 'hint', textContent: `About ${Math.ceil(m.plan.seconds + 2)} seconds. Hold still until the flashing stops.` })
   ], [
     n < most ? [n ? 'Next pass' : 'Begin', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
-    n >= 2 && check.counts[2] >= 6 ? ['Make the 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
+    n >= 2 && check.counts[2] >= 6 ? ['Generate 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
     n ? [n === 1 ? 'Make a flat map from this pass' : `Make a flat map from these ${n} passes`, () => finish(m, false), 'ghost'] : null,
-    n ? ['Start again', () => { m.takes = []; ready(m); }, 'ghost'] : null
+    n ? ['Restart', () => { m.takes = []; ready(m); }, 'ghost'] : null
   ]);
   if (m.pretend) { camNote(m, `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights`); }
 }
@@ -776,6 +776,6 @@ function preview(m, made, words, failed) {
     }, 'primary'],
     [m.mirror ? 'Mirror: Default On' : 'Mirror: Off', () => { m.mirror = !m.mirror; preview(m, made, words); }, 'ghost'],
     ['Next pass', () => ready(m), 'ghost'],
-    ['Start again', () => { m.takes = []; ready(m); }, 'ghost']
+    ['Restart', () => { m.takes = []; ready(m); }, 'ghost']
   ]);
 }
