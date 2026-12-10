@@ -184,6 +184,13 @@ Three things came of it:
   either the phone hands over its picture flipped, or the lights are usually looked at from the other side than
   the first pass was filmed from. The map screen now offers both cures, "Mirror it left to right" (remembered) and
   "Turn it round to face the other way". Which it was is not yet known.
+  **It was neither (found 9 December, late): the map's depth ran the wrong way.** The mapper counted depth towards
+  the camera; in LED Studio's maps it grows away from the viewer (a light at the front has the smaller z). So a
+  3D map was drawn as a mirror image, which is what the owner saw. Swapping left and right, as the mirror button
+  did, gave the right shape facing backwards, and made flat maps truly mirrored. `toLayout` now turns depth round
+  as it makes the map, and the mirror button, its default and the server's memory of it are gone. Checked on
+  pretend lights (a bush, a dome, a tree): drawn as LED Studio draws a map, what was to the right in the first
+  pass's picture is to the right, and what was nearer is nearer; before, nearer was further.
 
 The camera's lens came out at 0.49 of the picture's longer side (about 90 degrees across it), much wider than the
 0.78 the solver starts from: held at 0.78 the same passes fit three times worse. Phones differ; the solver finds it.

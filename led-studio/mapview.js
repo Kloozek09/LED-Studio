@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '9 Dec 23:10';
+const BUILD = '9 Dec 23:45';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -727,24 +727,15 @@ async function finish(m, round) {
   if (m.alive) { preview(m, layout, words); }
 }
 
-// The map faces the place the first pass was filmed from. Left and right are swapped (mirrored) unless that is
-// turned off on the map's own screen: the owner's maps come out the wrong way round without it.
-function faced(layout, m) {
-  const coords = layout.coords.slice();
-  if (m.mirror) { for (let i = 0; i < coords.length; i += 3) { coords[i] = -coords[i]; } }
-  return { coords, tall: layout.tall };
-}
-
-function preview(m, made, words, failed) {
-  if (m.mirror === undefined) { m.mirror = true; }
-  const layout = faced(made, m);
+// The map, seen at first from where the first pass was filmed (LED Studio's own first view of it): drag to turn it.
+function preview(m, layout, words, failed) {
   const canvas = el('canvas', { width: 600, height: 420 }), c = canvas.getContext('2d'), n = layout.coords.length / 3;
-  let turn = 0.5, drag = null;
+  let turn = 0, drag = null;
   const draw = () => {
     c.fillStyle = '#05070d'; c.fillRect(0, 0, 600, 420);
     const tall = layout.tall, size = Math.min(240, 320 / Math.max(tall, 0.2)), points = [];
     for (let i = 0; i < n; i++) {
-      const x = layout.coords[3 * i], y = layout.coords[3 * i + 1] * tall, z = layout.coords[3 * i + 2];
+      const x = layout.coords[3 * i], y = layout.coords[3 * i + 1] * tall, z = -layout.coords[3 * i + 2];       // (z: towards the front; a map's own depth grows away)
       const depth = z * Math.cos(turn) - x * Math.sin(turn);     // towards the eye, which looks from a little above
       points.push([300 + size * (x * Math.cos(turn) + z * Math.sin(turn)), 370 - size * y + 0.16 * size * depth, depth, i]);
     }
@@ -767,14 +758,13 @@ function preview(m, made, words, failed) {
   ], [
     ['Use this map', async () => {                                 // (kept, and that is the end of it: the screen closes)
       try {
-        await post('api/map/save', { coords: layout.coords, tall: layout.tall, mirror: !!m.mirror });
+        await post('api/map/save', { coords: layout.coords, tall: layout.tall });
       } catch (err) {
-        preview(m, made, words, err.message);
+        preview(m, layout, words, err.message);
         return;
       }
       close(m);
     }, 'primary'],
-    [m.mirror ? 'Mirror: Default On' : 'Mirror: Off', () => { m.mirror = !m.mirror; preview(m, made, words); }, 'ghost'],
     ['Next pass', () => ready(m), 'ghost'],
     ['Restart', () => { m.takes = []; ready(m); }, 'ghost']
   ]);

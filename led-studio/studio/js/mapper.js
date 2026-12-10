@@ -629,8 +629,11 @@ export function fillGaps(points, count) {
   return out;
 }
 
-// points: [[x, up, z] or null] in any measure, up being up. Returns { coords, tall, found }: LED Studio's map (x and z
-// from -1 to 1 across the widest, up from 0 to 1) and how tall to draw it for its real proportions.
+// points: [[x, up, front] or null] in any measure: x to the right and front towards whoever looks at the light from
+// its front, up being up. Returns { coords, tall, found }: LED Studio's map (x and z from -1 to 1 across the
+// widest, up from 0 to 1) and how tall to draw it for its real proportions.
+// (In LED Studio's maps depth grows away from the viewer: a light at the front has the smaller z. So front is
+// turned round here. Left as it comes, the map is drawn as a mirror image of the lights.)
 export function toLayout(points) {
   const count = points.length, found = points.filter(Boolean).length;
   const all = fillGaps(points, count).map((p) => p || [0, 0, 0]);
@@ -638,7 +641,7 @@ export function toLayout(points) {
   const [x0, x1] = span(0), [y0, y1] = span(1), [z0, z1] = span(2);
   const high = (y1 - y0) || 1, half = Math.max(x1 - x0, z1 - z0) / 2 || high;
   const coords = [];
-  for (const p of all) { coords.push(+((p[0] - (x0 + x1) / 2) / half).toFixed(5), +((p[1] - y0) / high).toFixed(5), +((p[2] - (z0 + z1) / 2) / half).toFixed(5)); }
+  for (const p of all) { coords.push(+((p[0] - (x0 + x1) / 2) / half).toFixed(5), +((p[1] - y0) / high).toFixed(5), +(((z0 + z1) / 2 - p[2]) / half).toFixed(5) || 0); }
   return { coords, tall: +Math.min(6, Math.max(0.02, high / half)).toFixed(4), found };
 }
 

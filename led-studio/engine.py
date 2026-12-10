@@ -2213,27 +2213,6 @@ def studio_save_layout(raw):
 # places them all, each light where it is beside the others.
 
 MAPPING = {"thread": None, "stop": threading.Event(), "lock": threading.Lock()}
-# Whether the last map that was kept had to be mirrored left to right to match the room: the next one starts out
-# mirrored too, on whichever phone it is made (a camera that hands its picture over flipped does so every time).
-MAP_SETTINGS = os.path.join(DATA, "map-settings.json")
-
-
-def map_mirror(keep=None):
-    """Whether maps are to start out mirrored; with keep (True or False), remembers it."""
-    if keep is not None:
-        try:
-            with open(MAP_SETTINGS, "w", encoding="utf-8") as f:
-                json.dump({"mirror": bool(keep)}, f)
-        except OSError:
-            pass
-        return bool(keep)
-    try:
-        with open(MAP_SETTINGS, encoding="utf-8") as f:
-            return json.load(f).get("mirror") is True
-    except (OSError, ValueError, AttributeError):
-        return False
-
-
 def map_runs(c):
     """Which of a controller's LEDs each of its parts is: [(first, past the last)]."""
     frame = getattr(c, "frame", 0) or c.leds
@@ -2251,7 +2230,6 @@ def map_about():
         first += parts
     thread = MAPPING["thread"]
     return {"parts": first, "leds": sum(c.leds for c in CONTROLLERS), "devices": devices, "busy": bool(thread and thread.is_alive()),
-            "mirror": map_mirror(),
             "test": bool(testmode is not None and testmode.ACTIVE)}      # TEST MODE (temporary: see testmode.py)
 
 
@@ -2461,8 +2439,6 @@ def map_save(body):
     else:
         layout.pop("tall", None)
     layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
-    if isinstance(body.get("mirror"), bool):
-        map_mirror(body["mirror"])
     return studio_save_layout(json.dumps(layout).encode("utf-8"))
 
 
@@ -2502,7 +2478,9 @@ def map_pretend():
             solid = solid or form["shape"] == "dome"
         else:
             coords, tall = govee_places("frame" if c.leds >= 8 else "line", c.leds), 1.0
-        leds += [[round(coords[3 * i] + 2.6 * n, 4), round(coords[3 * i + 1] * tall, 4), round(coords[3 * i + 2], 4)] for i in range(c.leds)]
+        # (the pretend camera first stands in front of the lights, where depth is counted towards it; in a map it is
+        # counted away from the viewer: so depth is turned round on the way out, and the map made comes back as the map)
+        leds += [[round(coords[3 * i] + 2.6 * n, 4), round(coords[3 * i + 1] * tall, 4), round(-coords[3 * i + 2], 4)] for i in range(c.leds)]
     return {"leds": leds, "solid": solid}
 
 
