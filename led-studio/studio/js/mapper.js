@@ -254,10 +254,12 @@ export function readFilm(frames, width, height, plan, options = {}) {
     for (let s = start - 0.02; s <= start + 0.02; s += 0.004) { const q = fit(s); if (q > best) { best = q; start = s; } }
     return { start, best };
   };
+  const swingers = new Map();                                     // (the pixels of a list that swing most, found once)
   const lineUp = (pixels, own, given) => {
     // (before the light's own pixels are known, those that swing most; after, a spread of all of them, so that a
     // hand wandering moves the light among them and not off them)
-    const some = pixels.length <= 6000 ? pixels : own ? pixels.filter((_, n) => n % Math.ceil(pixels.length / 6000) === 0) : pixels.slice().sort((a, b) => spread[b] - spread[a]).slice(0, 6000);
+    if (!own && pixels.length > 6000 && !swingers.has(pixels)) { swingers.set(pixels, pixels.slice().sort((a, b) => spread[b] - spread[a]).slice(0, 6000)); }
+    const some = pixels.length <= 6000 ? pixels : own ? pixels.filter((_, n) => n % Math.ceil(pixels.length / 6000) === 0) : swingers.get(pixels);
     // How much of the light is lit in each frame: the share of its pixels that are bright, by that frame's own
     // measure of bright. (Not how bright the picture is: a phone turns its exposure down when the light comes on and
     // up when it goes off, most of all when the light fills the picture, and brightness then follows the steps poorly.)
@@ -1589,14 +1591,39 @@ export function solve3d(views, options = {}) {
     while (b < P && !state.points.has(b)) { b++; }
     return a >= 0 && b < P ? Math.hypot(...state.points.get(a).map((v, i) => v - state.points.get(b)[i])) : 0.25 * size;
   };
+  // Or, where a whole stretch of the wire is seen from one place only (the side of a solid thing that only one film
+  // faces), so that the wire's straight run between the placed parts either side cuts through the thing and says
+  // nothing: it is believed if it sits where the wire runs in its own film's picture, close to a part next to it
+  // on the wire that the same film shows. A misreading lands anywhere in the picture, not beside its neighbors.
+  const inFilm = views.map(() => new Map());
+  for (const s of sightings) { inFilm[s.v].set(s.id, s); }
+  const stride = inFilm.map((map) => { const gaps = []; for (const [id, a] of map) { const b = map.get(id + 1); if (b) { gaps.push(Math.hypot(a.x - b.x, a.y - b.y)); } } return percentile(gaps, 0.5) || 0; });
+  const besideWire = (s) => {
+    if (!stride[s.v]) { return false; }
+    for (let step = 1; step <= 3; step++) {
+      for (const id of [s.id - step, s.id + step]) { const o = inFilm[s.v].get(id); if (o && Math.hypot(o.x - s.x, o.y - s.y) <= 3 * stride[s.v] * step) { return true; } }
+    }
+    return false;
+  };
   for (const [s, doubt] of lone) {
     if (state.points.has(s.id) || once.has(s.id)) { continue; }
     const cam = state.cams[s.v], place = timesT(cam.R, cam.t).map((v) => -v), d = unit(timesT(cam.R, [s.x / state.f, s.y / state.f, 1]));
     if (doubt) {
-      if (!along[s.id]) { continue; }
-      const reach = dot(along[s.id].map((v, i) => v - place[i]), d), foot = place.map((v, i) => v + reach * d[i]);
-      const off = Math.hypot(...foot.map((v, i) => v - along[s.id][i]));
-      if (reach > 0.05 && off <= 0.6 * roomFor(s.id) + 0.03 * size) { once.set(s.id, foot); }
+      if (along[s.id]) {
+        const reach = dot(along[s.id].map((v, i) => v - place[i]), d), foot = place.map((v, i) => v + reach * d[i]);
+        const off = Math.hypot(...foot.map((v, i) => v - along[s.id][i]));
+        if (reach > 0.05 && off <= 0.6 * roomFor(s.id) + 0.03 * size) { once.set(s.id, foot); continue; }
+      }
+      if (!besideWire(s)) { continue; }
+      // (how far off: as far from this camera as the wire is there, going by the placed parts either side of it on
+      // the wire. The wire's own depth, not that of whatever is beside it in the picture: a string hung about a
+      // room has near strands in front of far ones.)
+      let a = s.id - 1, b = s.id + 1;
+      while (a >= 0 && !state.points.has(a)) { a--; }
+      while (b < P && !state.points.has(b)) { b++; }
+      const depthOf = (id) => dot(cam.R[2], state.points.get(id)) + cam.t[2];
+      const depth = a >= 0 && b < P ? depthOf(a) + (depthOf(b) - depthOf(a)) * (s.id - a) / (b - a) : a >= 0 ? depthOf(a) : b < P ? depthOf(b) : 0;
+      if (depth > 0.05) { once.set(s.id, place.map((v, i) => v + depth / dot(cam.R[2], d) * d[i])); }
       continue;
     }
     const beside = [];

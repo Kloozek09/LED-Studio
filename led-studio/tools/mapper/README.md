@@ -363,11 +363,25 @@ it in the patch is made too, and of the places that agree with the placed lights
 that accounts for most of the film's sightings, the lights not yet placed among them (their lines of sight must
 meet those of the films already placed). The same tree: out by 0.3%, the worst by 0.7%. The answer is also built
 from three lenses in turn (0.72, 1.0, 0.5 of the picture's long side) and the best kept, since two films alone
-hardly say what the lens is. The fourth case, a dome from three places 120 degrees apart, is as it was: most of a
-solid thing is then seen from one place only.
+hardly say what the lens is. The fourth case, a dome from three places 120 degrees apart, was short for another
+reason (most of a solid thing is then seen from one place only: see below). With both, `bench.mjs all` has every
+case at its mark.
 
 The owner's real sessions give the same maps as before to the pixel (they were not among the wrong ones), in
 about a third longer: eight passes of 600 lights in 2.2 s on a desktop where it was 1.7 s.
+
+**Lights seen from one place only.** Where films check each other, a light seen in one film alone was believed
+only if its line of sight passed near the straight run between the placed lights either side of it on the wire.
+Where a whole stretch of the wire is seen from one place (the side of a solid thing that only one film faces),
+that straight run cuts through the thing, and none of the stretch was placed: it was "set between its neighbors",
+which is that same straight run. Such a light is now also believed if it sits beside a wire-neighbor in its own
+film's picture (a misreading lands anywhere, not beside its neighbors), and is put on its own line of sight, as far
+off as the wire is there going by the placed lights either side. (Taking that distance from whatever is beside it in
+the picture did better on a pretend dome and worse on the real passes, where near strands hang in front of far
+ones.) A pretend dome from three places: 91% of its parts placed where it was 57%, 56% within 5% of its size where
+it was 48%; from four places 93% where it was 79%. In the real sessions' first two passes about a quarter more
+lights have a place of their own (227 where it was 181), and maps move a little more from one pass to the next
+(1% of their size where it was 0.2%), those lights being rougher until a second pass sees them.
 
 **Filmed from one place.** In one real session all three passes were filmed from within two degrees of each other.
 There is then nothing to tell depth by, and the map moved by 11% of its size when the third pass was added. The
