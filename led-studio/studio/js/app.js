@@ -500,8 +500,15 @@ function showMobile(m) {
   $('#pin-studio').checked = m.pinStudio;
 }
 
+// The mobile view's two addresses, as a phone types them: the standard one, and the secure one its camera needs for
+// mapping. (Opened on this computer itself, the page's own address is no use to a phone: the server says what is.)
 async function loadMobile() {
-  $('#mobile-url').value = ports.remote ? pageAt(ports.remote, '/') : location.origin + '/';
+  await loadPorts();
+  const here = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
+  const host = here && ports.address ? ports.address : location.hostname;
+  $('#mobile-url').value = ports.remote ? `http://${host}:${ports.remote}/` : location.origin + '/';
+  $('#mobile-secure').hidden = !ports.secure;
+  $('#mobile-secure-url').value = ports.secure ? `https://${host}:${ports.secure}/` : '';
   try { showMobile(await (await fetch('api/mobile')).json()); } catch (err) { /* the cards keep what they showed */ }
 }
 
@@ -523,12 +530,14 @@ async function saveMobile(change, note, done) {
 }
 
 function bindMobile() {
-  $('#mobile-copy').addEventListener('click', async () => {
-    const field = $('#mobile-url');
-    try { await navigator.clipboard.writeText(field.value); } catch (err) { field.select(); document.execCommand('copy'); }
-    $('#mobile-copy').textContent = 'Copied';
-    setTimeout(() => { $('#mobile-copy').textContent = 'Copy'; }, 1500);
-  });
+  for (const [button, box] of [['#mobile-copy', '#mobile-url'], ['#mobile-secure-copy', '#mobile-secure-url']]) {
+    $(button).addEventListener('click', async () => {
+      const field = $(box);
+      try { await navigator.clipboard.writeText(field.value); } catch (err) { field.select(); document.execCommand('copy'); }
+      $(button).textContent = 'Copied';
+      setTimeout(() => { $(button).textContent = 'Copy'; }, 1500);
+    });
+  }
   $('#pin-new').addEventListener('input', () => { $('#pin-new').value = $('#pin-new').value.replace(/\D/g, '').slice(0, 4); });
   $('#pin-set').addEventListener('click', async () => {
     const pin = $('#pin-new').value, note = $('#pin-note');

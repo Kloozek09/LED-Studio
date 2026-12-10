@@ -275,10 +275,10 @@ function goveeDevices(w, problem) {
     none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' })
       : null,
     none ? null : list,
-    none ? null : el('p', { className: 'setup-hint', textContent: 'A light that is missing needs "LAN Control" switched on in its settings in the Govee Home app. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' }),
+    none ? null : el('p', { className: 'setup-hint', textContent: 'If your device is not found make sure LAN control is enabled on that device through its app. Select your device > settings wheel > toggle LAN control.' }),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
     el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Know its address?' }),
-      el('p', { className: 'setup-hint', textContent: 'Type the light\'s address to ask it directly. LAN Control still has to be on.' }),
+      el('p', { className: 'setup-hint', textContent: 'Manually connect. LAN Control still has to be on.' }),
       el('div', { className: 'setup-line' }, address, add))
   ], [
     ['Back', () => welcome(w), 'quiet'],

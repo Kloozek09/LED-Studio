@@ -305,6 +305,10 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .set-card .set-row button, .set-card .set-row a { flex: none; height: 36px; padding: 0 15px; border-radius: 11px; }
 .set-card .set-row a { display: grid; place-items: center; background: var(--panel-2); font-weight: 500; text-decoration: none; }
 .set-card .set-row a:hover { background: var(--fill); }
+/* An address is shown whole: where the card is too narrow for it beside its buttons, they go under it. */
+.set-card .set-row.addr { flex-wrap: wrap; }
+.set-card .set-row.addr input { flex: 1 1 240px; font-variant-numeric: tabular-nums; }
+.set-card #mobile-secure h2 { margin-top: 22px; }
 .set-card label.check { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; line-height: 1.4; }
 .set-card label.check input { margin-top: 2px; accent-color: var(--accent); }
 .set-card .note { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
