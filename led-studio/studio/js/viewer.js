@@ -94,8 +94,9 @@ export function multiply(a, b) {
   return o;
 }
 
-// How large a light is drawn, against the size the pictures were first made at (a quarter larger: easier to see).
-const LIGHT_SIZE = 1.25;
+// How large a light is drawn in the 3D pictures, against the size they were first made at (a quarter larger, and a
+// quarter larger again: easier to see). The flat pictures on the cards have their own sizes.
+const LIGHT_SIZE = 1.5625;
 
 export class TreeViewer {
   constructor(canvas) {
