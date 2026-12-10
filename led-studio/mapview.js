@@ -321,7 +321,7 @@ function ready(m, problem) {
   ], [
     n < most ? [n ? 'Next pass' : 'Begin', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
     n >= 2 && check.counts[2] >= 6 ? ['Generate 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
-    n ? [n === 1 ? 'Make a flat map from this pass' : `Make a flat map from these ${n} passes`, () => finish(m, false), 'ghost'] : null,
+    n ? ['Generate flat map', () => finish(m, false), 'ghost'] : null,
     n ? ['Restart', () => { m.takes = []; ready(m); }, 'ghost'] : null
   ]);
   if (m.pretend) { camNote(m, `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights`); }
