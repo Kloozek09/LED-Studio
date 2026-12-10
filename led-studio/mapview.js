@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: said small on its first screen and sent with every pass, so that nobody has to guess.
-const BUILD = '9 Dec 22:25';
+const BUILD = '9 Dec 22:45';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -50,6 +50,9 @@ const STYLE = `
   #map-sheet .sheet.map-filming .map-stage video, #map-sheet .sheet.map-filming .map-stage canvas { max-height: 84dvh; }
   #map-sheet .map-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: min(46vw, 260px); font-weight: 800; line-height: 1; text-shadow: 0 4px 28px rgba(0, 0, 0, .75); pointer-events: none; }
   #map-sheet .map-count[hidden] { display: none; }
+  #map-sheet .map-level { display: flex; align-items: center; gap: 14px; margin: 4px 4px 12px; font-size: 15px; font-weight: 600; }
+  #map-sheet .map-level input { flex: 1; height: 34px; }
+  #map-sheet .map-level span { min-width: 3.2em; text-align: right; }
   #map-sheet .map-clip { width: 46%; margin: 12px auto; }
   #map-sheet .map-clip video { max-height: 40dvh; }
   #map-sheet .map-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: rgba(5, 7, 13, .72); color: #fff; font-size: 14.5px; font-weight: 600; }
@@ -155,31 +158,23 @@ function start(m) {
     show(m, [el('p', { textContent: 'The lights have not been set up yet. Set them up in LED Studio on a computer first.' })]);
     return;
   }
-  // How the lights flash: in colors (three bits of each light's number to a step, so the code is a third as long
-  // and a hand has less time to drift) or in white (slower, but a camera that burns every light out to white still
-  // reads it); and how bright. Chosen here, before the first pass.
-  if (m.color === undefined) { m.color = true; m.level = 0.4; }
-  m.plan = flashPlan(a.parts, { color: m.color });
+  // The lights flash in colors (three bits of each light's number to a step: a third the length of white, and that
+  // much less time for a hand to drift). How bright is the person's to set, on a screen of its own (brightness).
+  m.color = true;
+  if (m.level === undefined) { let kept = 0; try { kept = Number(localStorage.getItem('led-map-level')) || 0; } catch (err) { /* private browsing */ } m.level = kept >= 0.05 && kept <= 1 ? kept : 1; }
+  m.plan = flashPlan(a.parts, { color: true });
   const seconds = Math.ceil(m.plan.seconds + 2);
-  const pick = (label, options, now, set) => {
-    const select = el('select', {}, ...options.map(([value, text]) => el('option', { value: String(value), textContent: text, selected: value === now })));
-    select.addEventListener('change', () => { set(select.value); start(m); });
-    return el('div', { className: 'line' }, el('label', { textContent: label }), select);
-  };
-  const choices = el('section', { className: 'panel' },
-    pick('The lights flash', [[true, 'in colors (quicker)'], [false, 'in white (slower)']], m.color, (v) => { m.color = v === 'true'; m.level = m.color ? 0.4 : 1; }),
-    pick('How bright', [[1, 'full'], [0.4, 'medium'], [0.15, 'low']], m.level, (v) => { m.level = Number(v); }));
   m.word = a.parts === a.leds ? 'lights' : 'groups of lights';      // what one part is, in words
   const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
   const what = a.devices.length === 1 ? a.devices[0].name : `${a.devices.length} lights`;
   const intro = [
     el('p', { textContent: `${what}: ${a.parts} ${m.word}. About ${seconds} seconds a pass.` }),
-    choices,
     el('p', { className: 'hint', textContent: `Mapper of ${BUILD}.` })
   ];
   const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
+  const bright = ['Mapping brightness', () => brightness(m), 'ghost'];
   if (canFilm) {
-    show(m, intro, [['Start the camera', () => camera(m), 'primary'], pretend]);
+    show(m, intro, [['Start the camera', () => camera(m), 'primary'], bright, pretend]);
     return;
   }
   // Not a secure page: the browser will not hand over the camera here. Say where it will.
@@ -189,24 +184,55 @@ function start(m) {
       : el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' }),
     there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null,
     a.test ? el('p', { className: 'map-warn', textContent: 'TEST MODE: pretend lights.' }) : null
-  ], [pretend]);
+  ], [bright, pretend]);
 }
 
-async function camera(m) {
+// Starts the camera, if it is not started. Says so on the screen if it cannot be. Returns whether it is running.
+async function startCamera(m) {
+  if (m.video) { return true; }
   show(m, [el('p', { className: 'hint', textContent: 'Starting the camera…' })]);
   try {
     m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch (err) {
     show(m, [el('p', { className: 'map-bad', textContent: 'The camera could not be started' + (err && err.name === 'NotAllowedError' ? ': it was not allowed. Allow the camera for this page in the browser\'s settings, then try again.' : '.') })],
       [['Back', () => start(m)]]);
-    return;
+    return false;
   }
-  if (!m.alive) { stopCamera(m); return; }
+  if (!m.alive) { stopCamera(m); return false; }
   m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
   m.video.setAttribute('playsinline', '');
   m.cam.prepend(m.video);                                          // into the page once, to stay there
   await m.video.play().catch(() => {});
-  ready(m);
+  return true;
+}
+
+async function camera(m) {
+  if (await startCamera(m)) { ready(m); }
+}
+
+// How bright the lights are to be while they are mapped: a slider over the camera's picture, with every light lit
+// white at that brightness as it moves, so that it can be set by what the camera makes of it.
+async function brightness(m) {
+  const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
+  if (canFilm && !m.pretend && !(await startCamera(m))) { return; }
+  const all = bitsOf(m.plan.parts, () => true), slider = el('input', { type: 'range', min: '5', max: '100', step: '5', value: String(Math.round(100 * m.level)) });
+  const says = el('span', { textContent: `${Math.round(100 * m.level)}%` });
+  let waiting = 0;
+  const light = () => { m.shown = ''; post('api/map/show', { r: all, g: all, b: all, level: m.level, seconds: 120 }).catch(() => {}); };
+  slider.addEventListener('input', () => {
+    m.level = Number(slider.value) / 100;
+    says.textContent = `${slider.value}%`;
+    try { localStorage.setItem('led-map-level', String(m.level)); } catch (err) { /* private browsing: for this time only */ }
+    clearTimeout(waiting);
+    waiting = setTimeout(light, 150);                              // (the lights follow the slider, a moment behind)
+  });
+  show(m, [el('div', { className: 'map-level' }, slider, says), m.video ? CAM : null], [['Done', () => {
+    clearTimeout(waiting);
+    if (m.takes.length) { ready(m); return; }                      // (the lights go back to showing how far the mapping has got)
+    fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+    if (m.video || m.pretend) { ready(m); } else { start(m); }
+  }, 'primary']]);
+  light();
 }
 
 function stopCamera(m) {

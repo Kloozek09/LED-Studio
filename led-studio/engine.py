@@ -2261,19 +2261,26 @@ def map_show(body):
     """Shows on the lights themselves how far the mapping has got, until the next pass or for `seconds` (four
     minutes if not said): {"r": which parts show red, "g": which green, a bit each in base64, "level"}. A part in
     both is yellow. The mapping screen sends red for a part no pass has found, yellow for one found but not yet
-    agreed on by two passes, green for one that is: a progress bar to walk along."""
+    agreed on by two passes, green for one that is: a progress bar to walk along. With "b" as well (which show
+    blue) a part in all three is white: the screen shows every light so while the brightness to map at is being
+    chosen, and sends again as the slider moves, which changes what is showing without a break."""
     asked = time.monotonic()
     if not CONTROLLERS:
         raise StudioError("The lights have not been set up yet.")
     total = map_about()["parts"]
     try:
         level, seconds = float(body.get("level", 0.5)), float(body.get("seconds", 240))
-        masks = [base64.b64decode(str(body[key])) for key in ("r", "g")]
+        masks = [base64.b64decode(str(body[key])) for key in ("r", "g", "b") if key != "b" or "b" in body]
         if not 0.05 <= level <= 1 or not 1 <= seconds <= 900 or any(len(bits) != (total + 7) // 8 for bits in masks):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise StudioError("Bad request.")
-    colors = [sum((masks[c][k >> 3] >> (k & 7) & 1) << c for c in range(2)) for k in range(total)]
+    colors = [sum((masks[c][k >> 3] >> (k & 7) & 1) << c for c in range(len(masks))) for k in range(total)]
+    with MAPPING["lock"]:
+        thread = MAPPING["thread"]
+        if thread and thread.is_alive() and MAPPING.get("kind") == "show" and not MAPPING["stop"].is_set():
+            MAPPING["blocks"], MAPPING["until"] = map_blocks(colors, level), time.monotonic() + seconds
+            return {"shown": True, "seconds": seconds}
     map_start([(seconds, colors)], level, "show", asked)
     return {"shown": True, "seconds": seconds}
 
@@ -2284,6 +2291,24 @@ def map_show(body):
 MAP_LEAD = 0.6
 
 
+def map_blocks(lit, level):
+    """One picture for the lights, as each controller takes it: lit says each part's color (red 1, green 2, blue 4,
+    added up), level how bright."""
+    full = max(1, min(255, round(255 * level)))
+    shades = [bytes(full if color >> c & 1 else 0 for c in range(3)) for color in range(8)]
+    blocks, part = [], 0
+    for c in CONTROLLERS:
+        block = bytearray(c.leds * c.bytes_per_led)
+        for first, past in map_runs(c):
+            if lit[part]:
+                for j in range(first, past):
+                    o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)       # four-color strings take white first
+                    block[o:o + 3] = shades[lit[part]]
+            part += 1
+        blocks.append(bytes(block))
+    return blocks
+
+
 def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
     sock, shading = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
     try:
@@ -2291,20 +2316,7 @@ def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
             if c.kind == "govee":
                 shading.append((c, c.blend))
                 c.blend = False
-        pictures, full = [], max(1, min(255, round(255 * level)))
-        shades = [bytes(full if color >> c & 1 else 0 for c in range(3)) for color in range(8)]
-        for _, lit in steps:                            # every step's colors for every controller, ready before the first
-            blocks, part = [], 0
-            for c in CONTROLLERS:
-                block = bytearray(c.leds * c.bytes_per_led)
-                for first, past in map_runs(c):
-                    if lit[part]:
-                        for j in range(first, past):
-                            o = j * c.bytes_per_led + (1 if c.bytes_per_led == 4 else 0)       # four-color strings take white first
-                            block[o:o + 3] = shades[lit[part]]
-                    part += 1
-                blocks.append(bytes(block))
-            pictures.append(blocks)
+        pictures = [map_blocks(lit, level) for _, lit in steps]       # every step's colors, ready before the first
         dark = [bytes(c.leds * c.bytes_per_led) for c in CONTROLLERS]
 
         def show(blocks, until):
@@ -2324,9 +2336,18 @@ def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
         due = time.monotonic() + ((lead or MAP_LEAD) if kind == "flash" else 0)
         if kind == "flash":
             show(dark, due)
-        for (seconds, _), blocks in zip(steps, pictures):
-            due += seconds
-            show(blocks, due)
+            for (seconds, _), blocks in zip(steps, pictures):
+                due += seconds
+                show(blocks, due)
+        else:
+            # A showing goes on until its time is up, and may be changed as it goes (map_show does, for a slider
+            # being moved): what to show, and until when, are looked up afresh each time round.
+            MAPPING["blocks"], MAPPING["until"] = pictures[0], due + steps[0][0]
+            while not stop.is_set() and time.monotonic() < MAPPING["until"]:
+                for c, block in zip(CONTROLLERS, MAPPING["blocks"]):
+                    if c.ready():
+                        c.send(sock, block)
+                stop.wait(0.2)
         if not stop.is_set():
             show(dark, time.monotonic() + 0.3)
     except Exception:
