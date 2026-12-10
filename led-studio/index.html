@@ -793,6 +793,10 @@
     show(state);                                   // answer the tap straight away
     plSave(hand, { effects: hand.effects });
   }
+  // What a new playlist is to hold when it is to start as the favorites: a mark no category can be called (a
+  // category's name has no line break in it), and the favorites' names, those that are on these lights.
+  const FROM_FAVORITES = String.fromCharCode(10) + 'favorites';
+  const favoriteNames = (s) => (s.favorites || []).map((id) => s.effects.find((e) => e.id === id)).filter(Boolean).map((e) => e.name);
   function drawPlaylistForm(s) {
     const hand = plHand(s), form = $('pl-form');
     form.hidden = !plForm;
@@ -810,6 +814,11 @@
     const from = $('pl-from');
     from.textContent = '';
     from.add(new Option('I will pick the designs', ''));
+    // (a new playlist can start as the favorites: it takes them as they are now, in their order, and is then a
+    // playlist like any other, to add to and take from)
+    const favs = favoriteNames(state), asFavs = new Option('Favorites', FROM_FAVORITES);
+    asFavs.disabled = !favs.length;
+    from.add(asFavs);
     for (const c of state.categories || []) { from.add(new Option('Everything in ' + c, c)); }
     drawPlaylistForm(state);
     $('pl-name').focus();
@@ -1581,10 +1590,13 @@
   $('pl-rename').addEventListener('click', () => openPlaylistForm('rename'));
   $('pl-cancel').addEventListener('click', () => { plForm = ''; if (state) { show(state); } });
   $('pl-name').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('pl-save').click(); } });
+  // (chosen to start as the favorites, a playlist not yet named is called Favorites)
+  $('pl-from').addEventListener('change', () => { if ($('pl-from').value === FROM_FAVORITES && !$('pl-name').value.trim()) { $('pl-name').value = 'Favorites'; } });
   $('pl-save').addEventListener('click', async () => {
     const name = $('pl-name').value.trim(), hand = state && plHand(state);
     if (!state || !name) { $('pl-name').focus(); return; }
-    const got = plForm === 'rename' && hand ? await plSave(hand, { name }) : await plSend({ save: { name, seconds: 300, effects: [], category: $('pl-from').value || null } });
+    const from = $('pl-from').value, asFavs = from === FROM_FAVORITES;
+    const got = plForm === 'rename' && hand ? await plSave(hand, { name }) : await plSend({ save: { name, seconds: 300, effects: asFavs ? favoriteNames(state) : [], category: asFavs ? null : from || null } });
     if (got) { plForm = ''; note.className = ''; note.textContent = ''; show(state); }
   });
   $('pl-delete').addEventListener('click', async () => {
