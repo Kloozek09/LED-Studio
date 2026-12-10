@@ -8,9 +8,15 @@
 // also make a map in 3D. The map then replaces the scene's map (the one it replaces is kept: LED Studio's mapping
 // tools can bring it back).
 //
-// The film itself is never kept. It is held in the phone's memory while it is being taken, read there the moment
-// the flashing stops, and let go: what is kept of a pass is where each light was found, and one still picture.
-// Nothing of it is sent anywhere but that (keepPass).
+// The film is taken by the phone itself, as a recording (MediaRecorder: the phone's own encoder, at the camera's
+// own rate, with nothing done to each frame by this page while it runs). Only when the flashing is over is the
+// recording played back, frame by frame at whatever pace the phone manages, and its frames read. (Taking each
+// frame out of the live camera through a canvas, as this did at first, holds a camera that films sixty frames a
+// second down to five when the phone is warm: that is the fallback now, for a browser that cannot record.)
+//
+// The film itself is never kept. The recording is held in the phone's memory until it has been read, which is the
+// moment the flashing stops, and then let go: what is kept of a pass is where each light was found, and one still
+// picture. Nothing of it is sent anywhere but that (keepPass).
 //
 // A browser lets a page use the camera only over a secure connection, so this needs the server's secure port
 // (server.py, secure.py); from the ordinary address it says where to go instead.
@@ -38,6 +44,8 @@ const STYLE = `
   #map-sheet .sheet.map-filming .map-stage video, #map-sheet .sheet.map-filming .map-stage canvas { max-height: 84dvh; }
   #map-sheet .map-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: min(46vw, 260px); font-weight: 800; line-height: 1; text-shadow: 0 4px 28px rgba(0, 0, 0, .75); pointer-events: none; }
   #map-sheet .map-count[hidden] { display: none; }
+  #map-sheet .map-clip { width: 46%; margin: 12px auto; }
+  #map-sheet .map-clip video { max-height: 40dvh; }
   #map-sheet .map-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: rgba(5, 7, 13, .72); color: #fff; font-size: 14.5px; font-weight: 600; }
   #map-sheet .map-bar { height: 4px; background: rgba(255, 255, 255, .25); border-radius: 2px; margin-top: 8px; overflow: hidden; }
   #map-sheet .map-bar i { display: block; height: 100%; width: 0; background: #34d399; }
@@ -291,6 +299,7 @@ async function film(m) {
   m.count.hidden = true;
   camNote(m, 'Filming. Keep still…', true);
   let shot;
+  m.over = false;
   try {
     shot = m.pretend ? await pretendFilm(m) : await realFilm(m);
   } catch (err) {
@@ -298,31 +307,165 @@ async function film(m) {
     return;
   }
   if (!m.alive) { return; }
-  // (the film is over: said and felt at once, so that the phone can be lowered; nothing after this is filmed)
-  if (navigator.vibrate) { try { navigator.vibrate(120); } catch (err) { /* not allowed: the words say it */ } }
-  // (the camera's picture is put away as well: what is on the screen from here on is not being filmed)
-  show(m, [el('p', { textContent: 'Done filming: you can lower the phone.' }), el('p', { className: 'hint', textContent: 'Reading the film…' })]);
+  filmed(m);
+  m.reading.textContent = 'Reading the film…';
   await wait(0.05);                                               // (lets the words show before the sums start)
   const view = readFilm(shot.frames, shot.width, shot.height, m.plan);
   view.stamp = ++m.stamps;
   if (!view.ok) {
     // (what a film that could not be read looked like, in numbers: how bright each frame was, and when)
     const curve = shot.frames.map((f) => { let sum = 0, n = 0; for (let q = 0; q < f.lum.length; q += 211) { sum += f.lum[q]; n++; } return [+(f.t - shot.frames[0].t).toFixed(3), +(sum / n).toFixed(1)]; });
-    reportFailure(m, view.problem, view, { width: shot.width, height: shot.height, curve });
+    reportFailure(m, view.problem, view, { width: shot.width, height: shot.height, curve, how: shot.how || '' });
   }
   // One picture is kept of the film, its brightest frame (the lights all on), to show what was found on. Then the
   // film is let go, at once: nothing holds it after this, on the phone or anywhere.
   let best = shot.frames[0], most = -1;
   for (let j = 0; j < shot.frames.length; j += 2) { let sum = 0; const a = shot.frames[j].lum; for (let q = 0; q < a.length; q += 37) { sum += a[q]; } if (sum > most) { most = sum; best = shot.frames[j]; } }
   const picture = { width: shot.width, height: shot.height, lum: best.lum, count: shot.frames.length };
-  view.frames = shot.frames.length;
+  view.frames = shot.frames.length; view.how = shot.how || '';
   shot.frames.length = 0;
   shot = null;
   if (m.alive) { result(m, picture, view); }
 }
 
-// Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
+// The film is over: said and felt at once, so that the phone can be lowered. The camera's picture is put away as
+// well: what is on the screen from here on is not being filmed.
+function filmed(m) {
+  if (m.over) { return; }
+  m.over = true;
+  if (navigator.vibrate) { try { navigator.vibrate(120); } catch (err) { /* not allowed: the words say it */ } }
+  m.reading = el('p', { className: 'hint', textContent: 'Reading the film…' });
+  m.replay = el('div', { className: 'map-stage map-clip' });
+  show(m, [el('p', { textContent: 'Done filming: you can lower the phone.' }), m.reading, m.replay]);
+}
+
+// Asks the server to flash the plan, and waits out the flashing with the bar filling: for as long as the lights
+// flash the code and no longer, so that a hand lowered once they are out is not in the film. (The dark step at
+// the code's end is not needed in the film: plan.filmed.) Returns how long that was.
+async function flashAndWait(m) {
+  const colors = m.plan.color;
+  const mask = (which) => {                                        // which parts, a bit each, as the server takes them
+    const bits = new Uint8Array(Math.ceil(m.plan.parts / 8));
+    for (let k = 0; k < m.plan.parts; k++) { if (which(k)) { bits[k >> 3] |= 1 << (k & 7); } }
+    return btoa(String.fromCharCode(...bits));
+  };
+  const steps = m.plan.steps.map((s) => (colors
+    ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
+    : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
+  const said = await post('api/map/flash', { steps, level: m.level });
+  const total = said.seconds - (m.plan.seconds - m.plan.filmed) + 0.3, began = performance.now();
+  while (m.alive && (performance.now() - began) / 1000 < total) {
+    m.bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
+    await wait(0.1);
+  }
+  return total;
+}
+
+// ---------- the film as a recording, read afterwards ----------
+
+// The kinds of recording to ask for, best first: the phone's own hardware encoder where the browser offers it.
+const KINDS = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.42E01E', 'video/webm;codecs=h264', 'video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/mp4', 'video/webm'];
+export function canRecord() {
+  return typeof MediaRecorder === 'function' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype && KINDS.some((k) => MediaRecorder.isTypeSupported(k));
+}
+
+// Records the camera for as long as `during` takes (it flashes the lights). Returns the recording, held in memory.
+export async function recordClip(stream, during) {
+  const kind = KINDS.find((k) => MediaRecorder.isTypeSupported(k));
+  const recorder = new MediaRecorder(stream, { mimeType: kind, videoBitsPerSecond: 20e6 });
+  const pieces = [];
+  recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) { pieces.push(e.data); } });
+  const begun = new Promise((ok, no) => { recorder.addEventListener('start', ok, { once: true }); recorder.addEventListener('error', () => no(new Error('The camera could not be recorded.')), { once: true }); });
+  const ended = new Promise((ok) => recorder.addEventListener('stop', ok, { once: true }));
+  recorder.start();
+  await begun;
+  try {
+    await during();
+  } finally {
+    if (recorder.state !== 'inactive') { recorder.stop(); }
+    await ended;
+  }
+  const clip = new Blob(pieces, { type: recorder.mimeType || kind });
+  if (clip.size < 2000) { throw new Error('The camera gave nothing to record. Film again.'); }
+  return clip;
+}
+
+// Plays a recording back and takes its frames as the reader wants them: one every `every` seconds of film, each
+// with its own time in the film, as large as the phone's memory can hold a film of. The recording is stopped
+// while each frame is being taken, so it does not matter how long that takes: no frame is missed for it.
+// options: { colors, every, seconds: about how long the film is, holder: an element on the screen to play it in
+// (a browser only hands out the frames of a video it is showing), progress(share), speed: how fast to play it }.
+export async function clipFrames(clip, options) {
+  const url = URL.createObjectURL(clip), video = el('video', { muted: true, playsInline: true, preload: 'auto' });
+  video.setAttribute('playsinline', '');
+  options.holder.append(video);
+  const frames = [];
+  let W = 0, H = 0;
+  try {
+    await new Promise((ok, no) => {
+      video.addEventListener('loadeddata', ok, { once: true });
+      video.addEventListener('error', () => no(new Error('The recording could not be played back to be read.')), { once: true });
+      video.src = url;
+    });
+    const vw = video.videoWidth, vh = video.videoHeight, memory = navigator.deviceMemory || 4;
+    const room = (memory >= 8 ? 420 : memory >= 4 ? 300 : 160) * 1048576, count = (options.seconds + 1) / options.every;
+    const scale = Math.min(1, Math.sqrt(room / (count * (options.colors ? 1.5 : 1) * vw * vh)));
+    W = Math.round(vw * scale / 2) * 2; H = Math.round(vh * scale / 2) * 2;
+    const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
+    await new Promise((done, fail) => {
+      let last = performance.now(), over = false;
+      const end = () => { if (!over) { over = true; clearInterval(watch); done(); } };
+      // (a recording that stops handing out frames, without saying it has ended, has ended)
+      const watch = setInterval(() => { if (performance.now() - last > (frames.length ? 2500 : 8000)) { frames.length >= 8 ? end() : (over = true, clearInterval(watch), fail(new Error('The recording could not be played back to be read.'))); } }, 500);
+      const each = (now, about) => {
+        if (over) { return; }
+        last = performance.now();
+        const t = about.mediaTime;
+        if (!frames.length || t - frames[frames.length - 1].t >= options.every - 0.004) {
+          video.pause();                                         // (held on this frame while it is taken)
+          c.drawImage(video, 0, 0, W, H);
+          frames.push({ t, ...packFrame(c.getImageData(0, 0, W, H).data, W, H, options.colors) });
+          if (options.progress) { options.progress(Math.min(1, t / options.seconds)); }
+          if (frames.length >= 500) { end(); return; }
+        }
+        video.requestVideoFrameCallback(each);
+        if (video.paused && !video.ended) { video.play().catch(end); }
+      };
+      video.addEventListener('ended', end, { once: true });
+      video.requestVideoFrameCallback(each);
+      video.playbackRate = options.speed || 3;                    // (the frames between those taken go by faster)
+      video.play().catch(() => fail(new Error('The recording could not be played back to be read.')));
+    });
+  } finally {
+    video.pause(); video.removeAttribute('src'); video.load(); video.remove();
+    URL.revokeObjectURL(url);                                     // the recording is let go here: nothing else holds it
+  }
+  return { frames, width: W, height: H };
+}
+
+// Films a pass with the real camera: as a recording read afterwards, where the browser can, and failing that
+// frame by frame as the lights flash (liveFilm).
 async function realFilm(m) {
+  if (m.noRecord || !canRecord()) { return liveFilm(m); }
+  if (m.video.paused) { await m.video.play().catch(() => {}); }
+  let clip = await recordClip(m.stream, () => flashAndWait(m));
+  if (!m.alive) { return { frames: [], width: 0, height: 0 }; }
+  filmed(m);
+  try {
+    const shot = await clipFrames(clip, { colors: m.plan.color, every: 1 / 13, seconds: m.plan.filmed + 1, holder: m.replay,
+      progress: (share) => { m.reading.textContent = `Reading the film… ${Math.round(100 * share)}%`; } });
+    shot.how = 'recorded, ' + (clip.type || '?') + ', ' + (clip.size / 1048576).toFixed(1) + ' MB';
+    clip = null;
+    if (shot.frames.length < 3 * (m.plan.filmed + 0.6)) { throw new Error(`The recording gave too few pictures to read (${shot.frames.length}).`); }
+    return shot;
+  } catch (err) {
+    m.noRecord = true;                                           // (the next pass is filmed the other way)
+    throw new Error(err.message + ' The next pass will be filmed another way: film again.');
+  }
+}
+
+// Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
+async function liveFilm(m) {
   const video = m.video, vw = video.videoWidth, vh = video.videoHeight;
   if (video.paused) { await video.play().catch(() => {}); }
   if (!vw || !vh) { throw new Error('The camera is not giving a picture yet. Try again in a moment.'); }
@@ -345,23 +488,7 @@ async function realFilm(m) {
   const each = video.requestVideoFrameCallback ? () => { grab(); if (on) { video.requestVideoFrameCallback(each); } } : null;
   const timer = each ? (video.requestVideoFrameCallback(each), 0) : setInterval(grab, 40);
   try {
-    const mask = (which) => {                                      // which parts, a bit each, as the server takes them
-      const bits = new Uint8Array(Math.ceil(m.plan.parts / 8));
-      for (let k = 0; k < m.plan.parts; k++) { if (which(k)) { bits[k >> 3] |= 1 << (k & 7); } }
-      return btoa(String.fromCharCode(...bits));
-    };
-    const steps = m.plan.steps.map((s) => (colors
-      ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
-      : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
-    const said = await post('api/map/flash', { steps, level: m.level });
-    // The film runs for as long as the lights flash the code and stops as they go out: a hand that is lowered
-    // once the lights are off is not in it. (It began just before the lights were asked, which leaves it a
-    // moment of dark before the code; the dark step at the code's end is not needed in it: plan.filmed.)
-    const total = said.seconds - (m.plan.seconds - m.plan.filmed) + 0.3, began = performance.now();
-    while (m.alive && (performance.now() - began) / 1000 < total) {
-      m.bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
-      await wait(0.1);
-    }
+    const total = await flashAndWait(m);
     // (a camera that stopped giving pictures part way must not pass for a film that shows nothing)
     if (m.alive && frames.length < 4 * total) {
       throw new Error(`The camera gave too few pictures to read (${frames.length} in ${Math.round(total)} seconds). Check that nothing else is using the camera, and film again.`);
@@ -370,7 +497,7 @@ async function realFilm(m) {
     on = false;
     clearInterval(timer);
   }
-  return { frames, width: W, height: H };
+  return { frames, width: W, height: H, how: 'frame by frame' };
 }
 
 // TEST MODE (temporary: see testmode.py): the pretend camera's film, made in a moment. The pretend lights are not
@@ -402,7 +529,7 @@ function reportFailure(m, problem, view, more) {
 function keepPass(m, view, still) {
   const found = view.parts.filter(Boolean).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.weight.toFixed(1), p.pixels]);
   const body = { version: 1, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
-    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames }, trace: view.trace, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
+    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames, how: view.how }, trace: view.trace, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), pretend: !!m.pretend, browser: navigator.userAgent, still };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 }

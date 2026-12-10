@@ -25,34 +25,69 @@
 
 const gray = (k) => k ^ (k >> 1);
 function ungray(g) { let k = 0; for (; g; g >>= 1) { k ^= g; } return k; }
-// The numbers the parts flash, mixed up: each part's own, but with nothing in common between one part's and the
-// next's along the wire. Flashed in the order of the wire (as gray() does it), a number's upper bits are the same
-// for long stretches, so whole sections of the light blink as one and the room is lit now from here, now from
-// there. Mixed up, every step shows each part in a color of its own among neighbors in others, about half of
-// everything lit all over, so that the room's light and the camera's exposure stay as they are from step to step,
-// and two parts side by side differ in every step and not just in one.
-function mixed(k, bits) {
-  const mask = (1 << bits) - 1, half = Math.ceil(bits / 2);
-  let x = Math.imul(k, 0x9E3779B1) & mask;
-  x ^= x >> half; x = Math.imul(x, 0x85EBCA6B) & mask; x ^= x >> half;
-  return x;                                                       // (each of the four turns every number into another, none into the same: still one each)
+// The numbers the parts flash. Three things are wanted of them at once.
+//
+// Two parts side by side on the wire must have numbers that differ in one bit only. Where lights sit closer than
+// the camera can part them, or the film was not steadied to the pixel, a pixel shows one light in one step and its
+// neighbor in the next, and reads a mixture of their two numbers: with one bit between them, the mixture is one of
+// the two, and the light lands a place along the wire, which hardly matters. (Numbers with nothing in common, as
+// were tried, turn such a pixel into some third light anywhere on the string.)
+//
+// No bit may stay the same for long along the wire. Counting up in the ordinary way (gray()) the upper bits are
+// the same for hundreds of lights, so whole sections blink as one, and the room is lit now from here, now from
+// there. So the bits take turns to change: the next part's number differs in whichever bit has gone longest
+// unchanged (and gives a number not yet used). Each bit then changes every dozen lights or so, each color of a
+// step every four, all the way along, and about half of everything is lit in every step.
+//
+// And a number read wrongly should not be some other part's number. So there are at least twice as many numbers
+// as parts (as many bits as fill the last step's three colors anyway): most mistakes are no part's number at all,
+// and are dropped.
+function walked(parts, bits) {
+  const used = new Uint8Array(1 << bits), codes = new Int32Array(parts), last = new Int32Array(bits);
+  for (let b = 0; b < bits; b++) { last[b] = -1 - ((b * 5) % bits); }          // (the order they first take their turns in)
+  let now = 0;
+  used[now] = 1; codes[0] = now;
+  const order = Array.from({ length: bits }, (_, b) => b);
+  for (let k = 1; k < parts; k++) {
+    order.sort((a, b) => last[a] - last[b]);
+    let next = -1;
+    for (const b of order) { if (!used[now ^ (1 << b)]) { next = now ^ (1 << b); last[b] = k; break; } }
+    if (next < 0) {                                              // boxed in (rare): the unused number with fewest bits changed
+      let fewest = 99;
+      for (let y = 0; y < used.length; y++) {
+        if (used[y]) { continue; }
+        let d = 0;
+        for (let z = y ^ now; z; z &= z - 1) { d++; }
+        if (d < fewest) { fewest = d; next = y; }
+      }
+    }
+    now = next; used[now] = 1; codes[k] = now;
+  }
+  return codes;
 }
 
 // Returns { parts, steps, seconds: how long the lights take over it, filmed: how much of that the film has to
 // hold (all but the spare step at the end), ... }.
 // options.step: seconds each step of the code is shown (0.45).
-// options.mixed: false for the numbers in the order of the wire (gray()) in place of mixed up (mixed()).
+// options.mixed: false for the numbers counted up in the ordinary way (gray()), on no more bits than it takes,
+// in place of bits taking turns on bits to spare (walked()).
+// options.stretch: every step so many times longer (1 or more). A step has to be on the film in two frames or
+// more that show it settled, so a camera that gives five pictures a second needs steps longer than one that gives
+// thirteen: see slowBy().
 // options.color: the code in colors. A light's red, green and blue are three lamps a camera tells apart, so one
 // step carries three bits of the number where a white step carries one: the code is a third as long, and with it
 // the time a hand has to drift in. (Each step is still followed by its opposite, color by color.) A step then has
 // rgb: for each part which of red (1), green (2) and blue (4) it shows, added up, and bits: which bit of the
 // number each color carries (-1: none). The film must be in colors too (frames with `rgb`, see readFilm).
 export function flashPlan(parts, options = {}) {
-  const seconds = options.step || 0.45;
-  const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, parts))));
+  // (stretch: everything so many times slower, for a camera that gives few pictures a second)
+  const stretch = Math.max(1, options.stretch || 1), seconds = (options.step || 0.45) * stretch;
+  const least = Math.max(1, Math.ceil(Math.log2(Math.max(2, parts))));
+  // (in colors, with the numbers taking turns: twice as many numbers as parts at least, and every step's three colors used)
+  const bits = options.mixed === false ? least : options.color ? 3 * Math.ceil((least + 1) / 3) : least + 1;
   const steps = [];
   // codes: the number each part flashes; back: which part a number read from the film is (-1: none)
-  const codes = Int32Array.from({ length: parts }, (_, k) => (options.mixed === false ? gray(k) : mixed(k, bits))), back = new Int32Array(1 << bits).fill(-1);
+  const codes = options.mixed === false ? Int32Array.from({ length: parts }, (_, k) => gray(k)) : walked(parts, bits), back = new Int32Array(1 << bits).fill(-1);
   codes.forEach((code, k) => { back[code] = k; });
   const add = (kind, time, bit, inverse) => {
     const lit = new Uint8Array(parts);
@@ -72,7 +107,7 @@ export function flashPlan(parts, options = {}) {
     }
     steps.push({ kind: 'bit', bit: Math.max(...three), bits: three, inverse: !!inverse, lit, rgb, seconds, share: n / parts / 3, at: 0 });
   };
-  add('on', 1.0); add('off', 0.6); add('on', 0.4); add('off', 0.6);
+  add('on', Math.max(1.0, 0.6 * stretch)); add('off', 0.6 * stretch); add('on', 0.4 * stretch); add('off', 0.6 * stretch);
   if (options.color) {
     // (the bits shared out evenly over the steps, ten as 3, 3, 2, 2 and not 3, 3, 3, 1, so that no step is left
     // with two colors only; a step of two bits takes its two colors from red, green and blue in turn)
@@ -85,13 +120,20 @@ export function flashPlan(parts, options = {}) {
   } else {
     for (let b = 0; b < bits; b++) { add('bit', seconds, b, false); add('bit', seconds, b, true); }
   }
-  add('on', 0.4); add('off', 0.5);
+  add('on', 0.4 * stretch); add('off', 0.5);
   // (The dark step at the end is there for the lights to end on, not for the film: a person lowers the camera when
   // the lights go out, so the film is stopped as they do and need not hold this step at all: `spare`.)
   steps[steps.length - 1].spare = true;
   let at = 0;
   for (const s of steps) { s.at = at; at += s.seconds; if (options.color && !s.rgb) { s.rgb = s.lit.map((v) => (v ? 7 : 0)); } }
   return { parts, bits, steps, seconds: at, filmed: at - steps[steps.length - 1].seconds, color: !!options.color, mixed: options.mixed !== false, codes, back };
+}
+
+// How much a plan has to be stretched for a camera that gives a picture every `gap` seconds. The reader takes a
+// step's pictures from 0.2 s after it begins (the lights answer late) until 0.06 s before it ends: that stretch of
+// it has to hold two and a half frames, as the frames fall.
+export function slowBy(gap) {
+  return Math.min(2.5, Math.max(1, (0.26 + 2.5 * gap) / 0.45));
 }
 
 // ---------- a frame of film, as the reader takes it ----------
@@ -102,9 +144,24 @@ export function flashPlan(parts, options = {}) {
 // hold a film of large pictures. Returns { lum } or { lum, cb, cr }.
 export function packFrame(rgba, width, height, colors) {
   const N = width * height, lum = new Uint8Array(N);
-  for (let i = 0, p = 0; i < N; i++, p += 4) { lum[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8; }
+  // (a pixel at a time as one number where the machine keeps red in its lowest part, which is every phone and
+  // computer there is: about twice as quick, and this is done for every frame while the film is being taken)
+  const whole = rgba.byteOffset % 4 === 0 && new Uint8Array(new Uint32Array([1]).buffer)[0] === 1 ? new Uint32Array(rgba.buffer, rgba.byteOffset, N) : null;
+  if (whole) { for (let i = 0; i < N; i++) { const p = whole[i]; lum[i] = ((p & 255) * 77 + ((p >>> 8) & 255) * 150 + ((p >>> 16) & 255) * 29) >> 8; } }
+  else { for (let i = 0, p = 0; i < N; i++, p += 4) { lum[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8; } }
   if (!colors) { return { lum }; }
   const cw = (width + 1) >> 1, ch = (height + 1) >> 1, cb = new Uint8Array(cw * ch), cr = new Uint8Array(cw * ch);
+  if (whole && width % 2 === 0 && height % 2 === 0) {
+    for (let cy = 0, k = 0; cy < ch; cy++) {
+      for (let cx = 0, i = 2 * cy * width; cx < cw; cx++, i += 2, k++) {
+        const a = whole[i], b = whole[i + 1], c = whole[i + width], d = whole[i + width + 1], bright = lum[i] + lum[i + 1] + lum[i + width] + lum[i + width + 1];
+        const blue = ((a >>> 16) & 255) + ((b >>> 16) & 255) + ((c >>> 16) & 255) + ((d >>> 16) & 255) - bright, red = (a & 255) + (b & 255) + (c & 255) + (d & 255) - bright;
+        const vb = Math.round(blue / 8) + 128, vr = Math.round(red / 8) + 128;
+        cb[k] = vb < 0 ? 0 : vb > 255 ? 255 : vb; cr[k] = vr < 0 ? 0 : vr > 255 ? 255 : vr;
+      }
+    }
+    return { lum, cb, cr };
+  }
   for (let cy = 0; cy < ch; cy++) {
     for (let cx = 0; cx < cw; cx++) {
       let blue = 0, red = 0, n = 0;

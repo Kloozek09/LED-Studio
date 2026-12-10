@@ -212,6 +212,39 @@ failed sent nothing. Since then:
   pixels flash, how well the film follows the code before and after steadying, how many pixels are the lights'
   own) and how bright each frame was. `passes.mjs` prints it.
 
+## The fourth real run (9 December 2026, night): five pictures a second
+
+Every pass of this run came in at five frames a second, one every 0.2 s, where the runs before had thirteen. Two
+passes read all the same (244 and 353 lights); two found that "no part of the light could be told from the rest"
+with the colors plain to see on the screen (11 and 15 pixels passed as the lights' own, of some 80,000 before); one
+gave "too few pictures". That is known because a failed pass now says why (`trace`): before, it could only have
+been guessed.
+
+The cause was how the film was taken, not the phone, whose camera films 4K at sixty frames a second. Each frame
+was copied out of the live camera into a canvas, read back pixel by pixel and packed, on the page's own thread,
+while the lights flashed: two million pixels thirteen times a second when all went well, five when it did not.
+
+- **The film is now a recording** (`recordClip` in mapview.js: MediaRecorder, the phone's own encoder, at the
+  camera's own rate, with nothing done to each frame while it runs), and **its frames are read out afterwards**
+  (`clipFrames`: the recording played back at three times the speed, held still on each frame wanted while it is
+  taken, each frame with its own time in the film). How long a frame takes to take no longer matters. Tried in a
+  real browser with a pretend camera (a canvas the pretend film is painted into as time passes, handed out as a
+  camera's stream): H.264 at 20 Mbit/s, 86 frames read back, 80 of 80 lights found 0.31 px out, the same as
+  reading the film directly; as good played back at four times the speed, in 2.7 s. The recording is held in
+  memory only and let go when its frames have been taken: the rule that no film is kept stands. Taking frames
+  live is the fallback, for a browser that cannot record. **Not yet run on a phone.**
+- **The numbers the lights flash were changed again.** Mixed up with nothing in common between neighbors, as
+  they were for a day, a pixel that sees one light in one step and its neighbor in the next reads some third
+  light anywhere on the string. Lights closer together than the camera can part them (the pretend eaves: under
+  2 px apart) came out 18 to 40 px wrong. Now (`walked`) neighbors differ in one bit, so such a pixel reads one
+  of the two; the bits take turns, so none stays the same for more than a couple of dozen lights and a step's
+  color changes every four lights or so (no sections blinking as one); and there are at least twice as many
+  numbers as lights, so most misreadings are nobody's number and are dropped. The same eaves: 60 of 60, 1 to 2 px.
+- `flashPlan` can stretch its steps (`stretch`, `slowBy`) for a camera that gives few pictures a second, and
+  `packFrame` packs a frame in a third of the time: both for the fallback.
+
+`node footage.mjs <folder>` makes videos of what the pretend camera films (it needs ffmpeg), for watching.
+
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing

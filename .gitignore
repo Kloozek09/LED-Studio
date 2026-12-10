@@ -39,3 +39,6 @@ led-studio/secure/
 led-studio/map-films/
 led-studio/map-passes/
 led-studio/map-settings.json
+
+# Videos of what the pretend camera films (led-studio/tools/mapper/footage.mjs): made, not kept in the repository
+fake-camera-footage/
