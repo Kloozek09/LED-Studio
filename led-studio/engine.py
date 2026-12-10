@@ -1327,7 +1327,8 @@ def map_mark():
     try:
         layout = json.loads(raw)
         if isinstance(layout, dict):                        # (written out one way, so that the same map always gives the same mark)
-            layout.pop("tall", None)
+            for key in ("tall", "from", "read"):            # (nor is where the map came from, or when it was read)
+                layout.pop(key, None)
             raw = json.dumps(layout, sort_keys=True, separators=(",", ":")).encode("utf-8")
     except ValueError:
         pass
@@ -2540,22 +2541,27 @@ def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
 def map_save(body):
     """Keeps the map the page worked out: {"coords": [x, up, z for every LED], "tall"}. The map it replaces is kept,
     as with every change of map (LED Studio's mapping tools can bring it back). Nothing is sent to the lights."""
-    try:
-        with open(LAYOUT, encoding="utf-8") as f:
-            layout = json.load(f)
-        total, coords = int(layout["ledCount"]), body["coords"]
-        if len(coords) != 3 * total or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or abs(v) > 50 for v in coords):
-            raise ValueError
-    except (OSError, KeyError, TypeError, ValueError):
-        raise StudioError("That map does not match these lights.")
-    layout["coords"] = [round(float(v), 5) for v in coords]
-    tall = body.get("tall")
-    if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.02 <= tall <= 6:
-        layout["tall"] = round(float(tall), 4)
-    else:
-        layout.pop("tall", None)
-    layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
-    saved = studio_save_layout(json.dumps(layout).encode("utf-8"))
+    with MAPS_LOCK:
+        try:
+            with open(LAYOUT, encoding="utf-8") as f:
+                layout = json.load(f)
+            total, coords = int(layout["ledCount"]), body["coords"]
+            if len(coords) != 3 * total or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or abs(v) > 50 for v in coords):
+                raise ValueError
+        except (OSError, KeyError, TypeError, ValueError):
+            raise StudioError("That map does not match these lights.")
+        if map_from(layout) == "controller":                # the controller's map stays to be chosen again (Devices page)
+            map_keep(layout)
+        layout["coords"] = [round(float(v), 5) for v in coords]
+        tall = body.get("tall")
+        if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.02 <= tall <= 6:
+            layout["tall"] = round(float(tall), 4)
+        else:
+            layout.pop("tall", None)
+        layout.pop("read", None)
+        layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
+        layout["from"] = "studio"
+        saved = studio_save_layout(json.dumps(layout).encode("utf-8"))
     # (with it, where the lights now are in the designs' small pictures, "shape": the pictures follow the new map at
     # once. What each design shows on the lights is drawn again afterwards, by the page that made the map or by LED
     # Studio.)
@@ -2565,6 +2571,134 @@ def map_save(body):
         except StudioError:
             pass
     return saved
+
+
+# ---------- the maps a scene has, by where each came from ----------
+# A scene's lights can have two maps: the one their own controller holds (read when they were set up, and again
+# whenever the Devices page asks), and one made here with a phone's camera. The one in use is layout.json, which
+# says where it came from ("from"); the other waits beside the backups, and the Devices page swaps them. A map is
+# put aside as it is at that moment, so what the mapping tools changed in it comes back with it. Only files here
+# are touched: the one thing that asks the lights anything is reading the controller's map again.
+
+MAP_KEPT = {"controller": "map-controller.json", "studio": "map-studio.json"}
+MAPS_LOCK = threading.Lock()
+
+
+def map_from(layout):
+    """Where a map came from: "studio" (made here with a camera) or "controller" (read from the lights, or laid
+    out by the Setup Wizard for lights that keep no map)."""
+    said = layout.get("from")
+    return said if said in MAP_KEPT else "studio" if str(layout.get("mapped") or "").startswith("camera") else "controller"
+
+
+def map_fits(kept, layout):
+    """Is this map one for the lights as they are set up now?"""
+    try:
+        n = int(layout["ledCount"])
+        return (int(kept["ledCount"]) == n and len(kept["coords"]) == 3 * n
+                and [int(d["leds"]) for d in kept["devices"]] == [int(d["leds"]) for d in layout["devices"]])
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def map_kept(which, layout):
+    """The map put aside from that source, if there is one and it is for these lights."""
+    try:
+        with open(os.path.join(LAYOUT_BACKUPS, MAP_KEPT[which]), encoding="utf-8") as f:
+            kept = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return kept if isinstance(kept, dict) and map_fits(kept, layout) else None
+
+
+def map_keep(layout):
+    """Puts a map aside, under where it came from."""
+    which = map_from(layout)
+    os.makedirs(LAYOUT_BACKUPS, exist_ok=True)
+    path = os.path.join(LAYOUT_BACKUPS, MAP_KEPT[which])
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(dict(layout, **{"from": which}), f, separators=(",", ":"))
+    swap_in(path + ".tmp", path)
+
+
+def map_when(layout):
+    """When a map was made or read, as it is written in it ("" if it does not say)."""
+    made = str(layout.get("mapped") or "")
+    return made[8:] if map_from(layout) == "studio" and made.startswith("camera, ") else str(layout.get("read") or "") if map_from(layout) == "controller" else ""
+
+
+def map_with(layout, other, which):
+    """The scene's layout with another map's places for its lights. The devices and their names stay as they are."""
+    new = dict(layout)
+    new["coords"] = other["coords"]
+    for key in ("tall", "mapped", "read"):
+        new.pop(key, None)
+        if key in other:
+            new[key] = other[key]
+    new["from"] = which
+    return new
+
+
+def map_now():
+    try:
+        with open(LAYOUT, encoding="utf-8") as f:
+            layout = json.load(f)
+        return layout if isinstance(layout, dict) and map_fits(layout, layout) else None
+    except (OSError, ValueError):
+        return None
+
+
+def map_choices():
+    """The maps this scene can use: {"from": the one in use, "maps": [{"from", "when"}, ...], "refresh": whether
+    its lights have a controller that can be asked for its map}."""
+    layout = map_now()
+    if layout is None:
+        return {"from": "", "maps": [], "refresh": False}
+    using, maps = map_from(layout), []
+    for which in MAP_KEPT:
+        one = layout if which == using else map_kept(which, layout)
+        if one:
+            maps.append({"from": which, "when": map_when(dict(one, **{"from": which}))})
+    return {"from": using, "maps": maps, "refresh": bool(CONTROLLERS) and all(c.kind == "twinkly" for c in CONTROLLERS)}
+
+
+def map_use(body):
+    """Brings the map from {"from": "controller" or "studio"} into use, and puts the one in use aside."""
+    which = body.get("from")
+    if which not in MAP_KEPT:
+        raise StudioError("Bad request.")
+    with MAPS_LOCK:
+        layout = map_now()
+        if layout is None:
+            raise StudioError("These lights have no map yet.")
+        if map_from(layout) != which:
+            kept = map_kept(which, layout)
+            if kept is None:
+                raise StudioError("There is no such map for these lights.")
+            map_keep(layout)
+            studio_save_layout(json.dumps(map_with(layout, kept, which), separators=(",", ":")).encode("utf-8"))
+            note("The map in use is now the one from %s" % ("LED Studio" if which == "studio" else "the controller"))
+    return map_choices()
+
+
+def map_refresh():
+    """Asks the lights' controllers for their map again. It becomes the controller's map here: in use at once if
+    that is the map in use, else waiting to be chosen. Only reads from the lights. {"changed": is it in use}."""
+    if not CONTROLLERS or any(c.kind != "twinkly" for c in CONTROLLERS):
+        raise StudioError("These lights keep no map of their own to read.")
+    read = setup_read([c.ip for c in CONTROLLERS])["layout"]
+    with MAPS_LOCK:
+        layout = map_now()
+        if layout is None or not map_fits(read, layout):
+            raise StudioError("The lights are not as they were when they were set up. Run the Setup Wizard to set them up as they are now.")
+        using = map_from(layout)
+        fresh = map_with(layout, {"coords": read["coords"], "read": time.strftime("%Y-%m-%d %H:%M")}, "controller")
+        if using == "controller":
+            studio_save_layout(json.dumps(fresh, separators=(",", ":")).encode("utf-8"))
+        else:
+            map_keep(fresh)
+        note("The controller's map was read again (%s)" % ("it is the map in use" if using == "controller" else "the map in use is LED Studio's"))
+    return dict(map_choices(), changed=using == "controller")
 
 
 MAP_PASSES = os.path.join(DATA, "map-passes")
@@ -2771,7 +2905,7 @@ def setup_read(ips):
     for ip in ips:
         d = setup_describe(ip)
         if not d:
-            raise StudioError("Nothing answered at %s. Check the lights are on and on the Wi-Fi." % ip)
+            raise StudioError("Nothing answered at %s. Check the lights are powered on and connected to Wi-Fi." % ip)
         c = setup_controller(ip)
         try:
             layout = c.call("GET", "led/layout/full")
@@ -3397,7 +3531,11 @@ def setup_save(body):
     tall = layout.get("tall")                               # a map that was made flat: the height it had (LED Studio's own note)
     if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.2 <= tall <= 6:
         clean["tall"] = round(float(tall), 3)
+    clean["from"], clean["read"] = "controller", time.strftime("%Y-%m-%d %H:%M")
     with ACTION:
+        was = map_now()                                     # a map made here for these same lights stays, to be chosen again
+        if was is not None and map_from(was) == "studio" and map_fits(was, clean):
+            map_keep(was)
         STREAMER.stop()                                     # whatever was streaming was made for the old setup
         PREVIEW["design"] = None
         BORROWED.clear()
@@ -3815,6 +3953,14 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 self._send(200, layout_tall(body) if sub == "api/layout/tall" else preview_shape(body))
+            elif sub in ("api/maps/use", "api/maps/refresh"):
+                try:
+                    body = json.loads((self._upload(400) or b"{}").decode("utf-8"))
+                except (ValueError, UnicodeDecodeError):
+                    body = None
+                if not isinstance(body, dict):
+                    raise StudioError("Bad request.")
+                self._send(200, map_use(body) if sub == "api/maps/use" else map_refresh())
             elif sub == "api/layout/save":
                 self._send(200, studio_save_layout(self._upload(2 * 1024 * 1024) or b""))
             elif sub == "api/layout/restore":

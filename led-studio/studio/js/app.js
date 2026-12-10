@@ -567,7 +567,7 @@ function showConnection() {
   dot.classList.toggle('away', n > 0 && away >= n);
   line.hidden = !away;
   line.textContent = !away ? '' : away >= n
-    ? 'Not connected. Check the lights are plugged in and on the Wi-Fi.'
+    ? 'Not connected. Check the lights are powered on and connected to Wi-Fi.'
     : awayText(here) + ': ' + here.devices.filter((d) => d.online === false).map((d) => d.name).join(', ');
 }
 
@@ -686,16 +686,61 @@ function drawDevices() {
         ? `Scene · ${s.leds.toLocaleString()} lights on ${devices.length} device${devices.length === 1 ? '' : 's'}${s.synced ? ' · sync group ' + s.group : ''}`
         : 'Scene · no lights yet. Open it and run the Setup Wizard.',
         awayText(s) ? el('span', { className: 'dev-away', textContent: '· ' + awayText(s) }) : ''));
+    // The maps the scene can use (its controller's, and one made here with a phone's camera), and the controller's read again.
+    const maps = s.maps || { from: '', maps: [], refresh: false };
+    if (s.setup && (maps.maps.length > 1 || maps.refresh)) {
+      const row = el('div', { className: 'dev-maps' });
+      if (maps.maps.length > 1) {
+        const pick = el('select');
+        pick.setAttribute('aria-label', 'Map in use for ' + s.name);
+        for (const m of maps.maps) {
+          const from = m.from === 'studio' ? 'LED Studio' : maps.refresh ? 'Controller' : 'Setup Wizard';
+          pick.append(new Option(m.when ? `${from} · ${m.when}` : from, m.from, false, m.from === maps.from));
+        }
+        pick.addEventListener('change', () => { pick.disabled = true; changeMap(s, 'api/maps/use', { from: pick.value }); });
+        row.append(el('label', { className: 'tick' }, 'Map', pick));
+      }
+      if (maps.refresh) {
+        const again = el('button', { type: 'button', textContent: 'Refresh map from controller' });
+        again.addEventListener('click', () => { again.disabled = true; again.textContent = 'Reading…'; changeMap(s, 'api/maps/refresh', {}); });
+        row.append(again);
+      }
+      card.append(row);
+    }
     for (const d of devices) {
       card.append(el('div', { className: 'dev-row' },
         nameField(d.name, 'Name of this device', (name) => renameDevice(s, d, name)),
         el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.type === 'hue' ? 'Hue area' : d.type === 'govee' ? 'Govee light' : d.kind} · ${String(d.ip).split('#')[0]}` }),
-        d.online === false ? el('span', { className: 'dev-away', title: 'It is not answering. Check it is plugged in and on the Wi-Fi; it is picked up again by itself when it comes back.', textContent: 'Not connected' }) : ''));
+        d.online === false ? el('span', { className: 'dev-away', title: 'It is not answering. Check it is powered on and connected to Wi-Fi; it is picked up again by itself when it comes back.', textContent: 'Not connected' }) : ''));
     }
     card.append(mapBox);
     box.append(card);
     if (s.setup && shownMaps.has(s.id)) { showMap(s, mapBox); }
   }
+}
+
+// Another of a scene's maps brought into use, or its controller's read again (Devices page). When the map in use
+// has changed, the small pictures of the scene's designs follow at once, and what each design shows on the lights
+// is drawn again: by this page after it has loaded again, if it is the scene that is open.
+async function changeMap(scene, path, body) {
+  let ok = true, text = path.endsWith('refresh') ? 'Map read from the controller.' : 'Map changed.';
+  try {
+    const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': scene.id }, body: JSON.stringify(body) });
+    if (!res.ok) { throw new Error(await res.text()); }
+    if ((await res.json()).changed !== false) {
+      const got = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': scene.id } });
+      if (got.ok) { await sendShape(scene.id, await got.json()).catch(() => {}); }
+      if (scene.id === scenes.current) {
+        try { sessionStorage.setItem('led-republish', '1'); sessionStorage.setItem(RETURN_KEY, JSON.stringify({ page: 'devices' })); } catch (err) { /* it opens on the first page instead */ }
+        location.reload();
+        return;
+      }
+    }
+  } catch (err) { ok = false; text = err.message || 'That did not work.'; }
+  await loadScenes();
+  const note = $('#device-note');
+  note.className = 'note ' + (ok ? 'good' : 'bad');
+  note.textContent = text;
 }
 
 // "Show map" on the Devices page: a scene's own map, opened in its card. Each device gets a color of its own,
@@ -768,7 +813,18 @@ async function renameDevice(scene, device, name) {
 // being asked: when LED Studio opens (for anything missing or edited since), when an effect is saved, and when
 // its settings are changed here. Settings people chose on a phone are kept when a script changes.
 
-const publishing = { busy: false, again: false, force: false, timer: 0, by: 'studio-' + Math.random().toString(36).slice(2, 10) };      // (by: this page's own mark, for saying which design it is drawing)
+// (by: this page's own mark, for saying which design it is drawing. It is the same after the page loads again, so
+// that what it had taken before, to draw for a map that has since been changed here, is still its own to draw.)
+function pageMark() {
+  let mark = '';
+  try { mark = sessionStorage.getItem('led-page-mark') || ''; } catch (err) { /* no storage: a new one each time */ }
+  if (!/^studio-[a-z0-9]{4,12}$/.test(mark)) {
+    mark = 'studio-' + Math.random().toString(36).slice(2, 10);
+    try { sessionStorage.setItem('led-page-mark', mark); } catch (err) { /* as above */ }
+  }
+  return mark;
+}
+const publishing = { busy: false, again: false, force: false, timer: 0, by: pageMark() };
 function publishNote(text, kind) {
   const n = $('#publish-note');
   n.textContent = text;

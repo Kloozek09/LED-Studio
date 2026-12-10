@@ -189,9 +189,9 @@ function choose(w, problem) {
   const none = !f.choices.length;
   const row = show(w, 2, none ? 'No lights answered' : fresh ? 'Choose your lights' : 'No new lights found', [
     none
-      ? el('p', { textContent: 'Check the lights are switched on and on the same Wi-Fi as this server, then search again. Lights that have only just been plugged in can take a minute to join the Wi-Fi.' })
-      : !fresh ? el('p', { textContent: 'Everything that answered is already set up. If you were expecting new lights, check they are switched on and on the Wi-Fi, then search again.' })
-      : el('p', { textContent: fresh === 1 ? 'This is what answered. Select it to carry on.' : 'These answered. Choose the group (or the single set) you want LED Studio to play on.' }),
+      ? el('p', { textContent: 'Check the lights are powered on and connected to the same Wi-Fi as this server, then search again. Lights that have only just been plugged in can take a minute to join the Wi-Fi.' })
+      : !fresh ? el('p', { textContent: 'Everything that answered is already set up. If you were expecting new lights, check they are powered on and connected to Wi-Fi, then search again.' })
+      : null,
     fresh ? list : null,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
     el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Lights missing from the list?' }),
@@ -267,7 +267,7 @@ function goveeDevices(w, problem) {
   const none = !g.devices.length;
   const row = show(w, 2, none ? 'No Govee lights answered' : 'Choose a Govee light', [
     none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' })
-      : el('p', { textContent: g.devices.length === 1 ? 'This light answered. Select it to carry on.' : 'These lights answered. Choose one; the others can be added afterwards, to the same scene or to their own.' }),
+      : null,
     none ? null : list,
     none ? null : el('p', { className: 'setup-hint', textContent: 'A light that is missing needs "LAN Control" switched on in its settings in the Govee Home app. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' }),
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
@@ -814,7 +814,7 @@ function hueBridges(w, problem) {
   const none = !h.bridges.length;
   const row = show(w, 2, none ? 'No Hue bridge answered' : 'Choose your Hue bridge', [
     none ? el('p', { textContent: 'Check the bridge is plugged in and on the same network as this server, then search again.' })
-      : el('p', { textContent: h.bridges.length === 1 ? 'This bridge answered. Select it to carry on.' : 'These bridges answered. Choose the one your lights are on.' }),
+      : null,
     none ? null : list,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,
     el('details', { className: 'setup-more', open: none }, el('summary', { textContent: 'Bridge missing from the list?' }),

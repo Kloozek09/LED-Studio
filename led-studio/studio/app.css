@@ -357,6 +357,13 @@ dl.about dd { margin: 0; overflow-wrap: anywhere; }
 .dev-name button:disabled, .dev-card .scene-acts button:disabled { opacity: .45; cursor: default; }
 .dev-card .scene-acts { display: flex; gap: 8px; }
 .dev-meta { margin: 8px 0 2px; color: var(--muted); font-size: 12.5px; }
+/* Which of the scene's maps is in use, and its controller's read again. */
+.dev-maps { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-top: 10px; }
+.dev-maps label.tick { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.dev-maps select, .dev-maps button { height: 36px; border-radius: 11px; }
+.dev-maps select { color: var(--text); }
+.dev-maps button { flex: none; padding: 0 14px; white-space: nowrap; }
+.dev-maps button:disabled, .dev-maps select:disabled { opacity: .45; cursor: default; }
 .dev-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; margin-top: 10px; padding: 10px 0 0 16px; border-top: 1px solid var(--line); }
 .dev-row .dev-name { max-width: 400px; }
 .dev-info { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
