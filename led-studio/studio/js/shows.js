@@ -301,7 +301,7 @@ export function createShows(host) {
   async function loadSchedule() {
     try {
       S.data = await (await fetch('api/schedule')).json();
-    } catch (err) { say('#sc-note', 'The timers could not be read. Is the server running?', 'bad'); return; }
+    } catch (err) { say('#sc-note', 'The events could not be read. Is the server running?', 'bad'); return; }
     S.timers = S.data.timers.map((t) => Object.assign({}, t));
     drawSchedule();
   }
@@ -312,7 +312,7 @@ export function createShows(host) {
     try {
       for (const id of new Set(scenes)) {
         const entries = S.timers.filter((t) => t.scene === id).map((t) => ({ time: t.time, action: t.action, what: t.action === 'on' && !t.effect ? t.what : '', effect: t.action === 'on' ? t.effect : '', days: t.days, paused: t.paused }));
-        if (entries.length > 20) { throw new Error('One scene holds up to 20 timers.'); }
+        if (entries.length > 20) { throw new Error('One scene holds up to 20 events.'); }
         S.data = await send('api/schedule', { scene: id, entries });
       }
       S.timers = S.data.timers.map((t) => Object.assign({}, t));
@@ -373,7 +373,7 @@ export function createShows(host) {
         b.setAttribute('aria-label', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][i]);
         b.addEventListener('click', () => {
           const next = t.days.includes(i) ? t.days.filter((x) => x !== i) : t.days.concat(i).sort();
-          if (!next.length) { say('#sc-note', 'A timer needs at least one day. To stop it for now, switch it off at the right.', 'bad'); return; }
+          if (!next.length) { say('#sc-note', 'An event needs at least one day. To stop it for now, switch it off at the right.', 'bad'); return; }
           t.days = next; keep([t.scene]);
         });
         days.append(b);
@@ -411,10 +411,10 @@ export function createShows(host) {
       });
 
       const on = el('input', { type: 'checkbox', checked: !t.paused });
-      on.setAttribute('aria-label', 'This timer is on');
+      on.setAttribute('aria-label', 'This event is on');
       on.addEventListener('change', () => { t.paused = !on.checked; keep([t.scene]); });
       const out = el('button', { type: 'button', className: 'quiet', textContent: '×' });
-      out.setAttribute('aria-label', 'Delete this timer');
+      out.setAttribute('aria-label', 'Delete this event');
       out.addEventListener('click', () => { S.timers = S.timers.filter((x) => x !== t); keep([t.scene]); });
 
       row.append(time, days, el('label', { className: 'sc-field' }, el('span', { textContent: 'On' }), where),
