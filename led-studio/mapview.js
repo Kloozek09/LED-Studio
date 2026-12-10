@@ -672,7 +672,7 @@ function result(m, shot, view) {
   ], [
     view.ok ? ['Keep pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
     ['Retry', () => film(m), view.ok ? 'ghost' : 'primary'],
-    n ? ['Back without keeping it', () => ready(m), 'ghost'] : null
+    n ? ['Discard', () => ready(m), 'ghost'] : null
   ]);
 }
 
