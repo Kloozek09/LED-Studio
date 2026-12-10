@@ -744,6 +744,8 @@ button.quiet:disabled { opacity: .4; cursor: default; }
 .np-row:not(.on) .np-what strong { color: var(--muted); font-weight: 500; }
 .np-row select, .np-row button { height: 34px; }
 .np-row select { min-width: 0; width: 100%; }
+/* A dropdown given a height of its own is not also padded above and below: the two together cut its text off. */
+.scene-row label.tick select, .dev-maps select, .setup-name select, .ed-map select, .np-row select, .pl-every select, .pl-source select, .pl-find select, .sc-field select { padding-top: 0; padding-bottom: 0; }
 
 .pl-cols { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 18px; align-items: start; max-width: 1100px; }
 .pl-list { display: grid; gap: 8px; }
