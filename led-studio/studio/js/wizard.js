@@ -23,6 +23,9 @@ import { createSolids } from './solid.js';
 const Compose = window.Compose;
 const DRAFT = 'led-wizard-draft';
 const SWATCHES = ['#ff0014', '#ff7a00', '#ffc21a', '#fff4ec', '#ffffff', '#00c040', '#00d0c8', '#0a5cff', '#7a2cff', '#ff2aa0', '#000000'];
+// Warm white: on lights with a white LED of their own (RGBW) a color set to this lights that LED; on other lights
+// it is this color. (runtime/Compose.js knows it by the same value.)
+const WARM_WHITE = '#ffb46b';
 const MIN_LENGTH = 0.02;
 const HEX = /^#[0-9a-f]{6}$/i;
 const ICON = {
@@ -228,7 +231,7 @@ export function createWizard(host) {
     if (!rgb || rgb.length !== n * 3) { return; }
     for (let i = 0, o = f * n * 4, p = 0; i < n; i++, o += 4, p += 3) {
       const w = d[o + 3];
-      rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + w); rgb[p + 2] = Math.min(255, d[o + 2] + w);
+      rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + (w * 181 >> 8)); rgb[p + 2] = Math.min(255, d[o + 2] + (w * 107 >> 8));       // (the white LED is a warm white)
     }
     wz.viewer.setColors(rgb);
     wz.shownFrame = f; wz.shownAnim = a;
@@ -484,6 +487,11 @@ export function createWizard(host) {
       b.addEventListener('click', () => { input.value = c; onChange(c, true); });
       row.append(b);
     }
+    const warm = el('button', { type: 'button', className: 'warm', title: 'Warm white', textContent: 'W' });
+    warm.style.background = WARM_WHITE;
+    warm.setAttribute('aria-label', label + ' warm white');
+    warm.addEventListener('click', () => { input.value = WARM_WHITE; onChange(WARM_WHITE, true); });
+    row.append(warm);
     input.addEventListener('input', () => onChange(input.value, false));
     return el('div', { className: 'wz-field' }, el('div', { className: 'setting-head' }, el('span', { textContent: label }), input), row);
   }

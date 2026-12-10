@@ -1,8 +1,8 @@
 // Colors for effect scripts.
 //
 // An effect script builds its pictures out of these, for example Color.colorWithRedGreenBlue(1, 0.5, 0). Every
-// channel runs from 0 (off) to 1 (full). "white" is the separate white LED that RGBW lights have; lights without
-// one ignore it.
+// channel runs from 0 (off) to 1 (full). "white" is the separate white LED that RGBW lights have, a warm white;
+// lights without one show it as that warm white, made from their red, green and blue.
 //
 // This file is LED Studio's own. The names are the ones effect scripts of this kind are written against, so a
 // script written elsewhere for the same sort of lights runs here unchanged.

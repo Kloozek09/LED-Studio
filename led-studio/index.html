@@ -1135,7 +1135,7 @@
       edStatus((m.frameCount / m.fps).toFixed(0) + ' second loop. Save to put it on the lights.');
     };
     worker.onerror = () => { if (mine === ed.run) { clearTimeout(giveUp); edStatus('This design could not be drawn on this phone.', true); } };
-    worker.postMessage({ script: ed.design.script, coords: ed.layout.coords, maxFrameRate: ed.design.fps || 12, movieCapacity: 2000, profile: 'rgb', overrides: overrides || null });
+    worker.postMessage({ script: ed.design.script, coords: ed.layout.coords, maxFrameRate: ed.design.fps || 12, movieCapacity: 2000, profile: profileFor(ed.layout), overrides: overrides || null });
   }
   function regenerateSoon() {
     $('ed-save').disabled = true; $('ed-copy').disabled = true;
@@ -1225,7 +1225,7 @@
       const base = f * stepFrame * n * 4;
       for (let q = 0; q < leds.length; q++) {
         const s = base + leds[q] * 4, w = a.data[s + 3], vis = seen[q];
-        bytes[o++] = Math.min(255, a.data[s] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 1] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 2] + w) * vis;
+        bytes[o++] = Math.min(255, a.data[s] + w) * vis; bytes[o++] = Math.min(255, a.data[s + 1] + (w * 181 >> 8)) * vis; bytes[o++] = Math.min(255, a.data[s + 2] + (w * 107 >> 8)) * vis;      // (the white LED is a warm white)
       }
     }
     return { v: 2, fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes };
@@ -1233,6 +1233,8 @@
 
   // Turns the design into what each controller needs: its own LEDs, corrected for how LEDs respond (gamma 2.5),
   // one controller after another. The four-color string takes white first.
+  // The kind of lights a scene has, for the effects drawn for it: with a white LED of their own (RGBW) if any device has one.
+  const profileFor = (layout) => (layout && (layout.devices || []).some((d) => d.profile === 'RGBW') ? 'rgbw' : 'rgb');
   function controllerBytes(a, layout = ed.layout) {
     const lut = new Uint8Array(256);
     for (let v = 0; v < 256; v++) { lut[v] = Math.floor(Math.pow(v / 255, 2.5) * 255); }
@@ -1245,7 +1247,7 @@
         for (let i = 0; i < d.leds; i++, s += 4) {
           const r = a.data[s], g = a.data[s + 1], b = a.data[s + 2], w = a.data[s + 3];
           if (four) { out[o++] = lut[w]; out[o++] = lut[r]; out[o++] = lut[g]; out[o++] = lut[b]; }
-          else { out[o++] = lut[Math.min(255, r + w)]; out[o++] = lut[Math.min(255, g + w)]; out[o++] = lut[Math.min(255, b + w)]; }
+          else { out[o++] = lut[Math.min(255, r + w)]; out[o++] = lut[Math.min(255, g + (w * 181 >> 8))]; out[o++] = lut[Math.min(255, b + (w * 107 >> 8))]; }      // (no white LED: its warm white is made from the three)
         }
       }
       parts.push(out); total += out.length;
@@ -1325,7 +1327,7 @@
         ok({ fps: m.fps, frames: m.frameCount, count: m.ledCount, data: new Uint8Array(m.data) });
       };
       worker.onerror = () => { clearTimeout(giveUp); worker.terminate(); no(new Error('could not be drawn')); };
-      worker.postMessage({ script, coords: layout.coords, maxFrameRate: fps || 12, movieCapacity: 2000, profile: 'rgb', overrides: settings || null });
+      worker.postMessage({ script, coords: layout.coords, maxFrameRate: fps || 12, movieCapacity: 2000, profile: profileFor(layout), overrides: settings || null });
     });
   }
   async function redrawOld() {

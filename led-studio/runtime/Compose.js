@@ -24,6 +24,12 @@ var Compose = (function () {
     if (isNaN(v)) { v = 0; }
     return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
   }
+  // Warm white: the color that stands for the white LED of lights that have one (RGBW). A layer given this color
+  // (the "Warm white" swatch in the Effect Wizard) lights that LED with it, on such lights; on lights with red,
+  // green and blue only it is this color and nothing more. A color mixed from it and another gives the white LED
+  // its share: what of the light is warm white, and no more.
+  var WARM_HEX = '#ffb46b', WARM = rgb(WARM_HEX);
+  function isWarm(hex) { return String(hex || '').toLowerCase() === WARM_HEX; }
   function hsv(h, s, v, o) {
     var i = Math.floor(frac(h) * 6), f = frac(h) * 6 - i, p = v * (1 - s), q = v * (1 - f * s), u = v * (1 - (1 - f) * s);
     var c = [[v, u, p], [q, v, p], [p, v, u], [p, q, v], [u, p, v], [v, p, q]][i % 6];
@@ -903,12 +909,17 @@ var Compose = (function () {
       return partC[k];
     }
     var base = rgb(comp.base), stack = [];
+    var white = typeof lightsHaveWhite === 'function' && lightsHaveWhite();       // do these lights have a white LED of their own?
     (comp.layers || []).forEach(function (L, k) {
       var ty = BY_ID[L.type];
       if (!ty || L.hidden) { return; }
       var x = { k: k, L: L, ty: ty, c: {}, p: {}, s0: clamp(Number(L.start) || 0), s1: clamp(L.end === undefined ? 1 : Number(L.end)), fade: clamp(Number(L.fade) || 0),
         op: clamp(L.opacity === undefined ? 1 : Number(L.opacity)), blend: L.blend || 'normal' };
-      ty.colors.forEach(function (k2) { x.c[k2.key] = rgb((L.colors || {})[k2.key] || k2.def); });
+      ty.colors.forEach(function (k2) {
+        var hex = (L.colors || {})[k2.key] || k2.def;
+        x.c[k2.key] = rgb(hex);
+        if (white && isWarm(hex)) { x.warm = true; }
+      });
       ty.params.forEach(function (k2) {
         var v = (L.p || {})[k2.key];
         x.p[k2.key] = v === undefined || v === null ? k2.def : k2.kind === 'toggle' ? !!v : Number(v);
@@ -939,18 +950,35 @@ var Compose = (function () {
       x.st = ty.prep ? ty.prep(c, x) : null;
       stack.push(x);
     });
-    function put(at, o, a, blend) {
+    // The white LED has a layer of its own to be drawn on (W), kept only when some layer or the background is
+    // warm white on lights that have that LED: everything else is drawn exactly as before.
+    var baseWarm = white && isWarm(comp.base), W = baseWarm || stack.some(function (x) { return x.warm; }) ? new Float32Array(n) : null;
+    function put(at, o, a, blend, warm) {
       if (a > 1) { a = 1; }
-      if (blend === 'add') { R[at] += o[0] * a; G[at] += o[1] * a; B[at] += o[2] * a; }
-      else if (blend === 'multiply') { R[at] *= 1 + (o[0] - 1) * a; G[at] *= 1 + (o[1] - 1) * a; B[at] *= 1 + (o[2] - 1) * a; }
-      else { R[at] += (o[0] - R[at]) * a; G[at] += (o[1] - G[at]) * a; B[at] += (o[2] - B[at]) * a; }
+      if (!W) {
+        if (blend === 'add') { R[at] += o[0] * a; G[at] += o[1] * a; B[at] += o[2] * a; }
+        else if (blend === 'multiply') { R[at] *= 1 + (o[0] - 1) * a; G[at] *= 1 + (o[1] - 1) * a; B[at] *= 1 + (o[2] - 1) * a; }
+        else { R[at] += (o[0] - R[at]) * a; G[at] += (o[1] - G[at]) * a; B[at] += (o[2] - B[at]) * a; }
+        return;
+      }
+      var r = o[0], g = o[1], b = o[2], w = 0;
+      if (warm) {                                          // what of this light is warm white is the white LED's to show
+        w = Math.max(0, Math.min(r / WARM[0], g / WARM[1], b / WARM[2]));
+        r -= w * WARM[0]; g -= w * WARM[1]; b -= w * WARM[2];
+      }
+      if (blend === 'add') { R[at] += r * a; G[at] += g * a; B[at] += b * a; W[at] += w * a; }
+      else if (blend === 'multiply') {                     // a tint: the white underneath is dimmed as far as the tint is dark
+        R[at] *= 1 + (o[0] - 1) * a; G[at] *= 1 + (o[1] - 1) * a; B[at] *= 1 + (o[2] - 1) * a; W[at] *= 1 + ((o[0] + o[1] + o[2]) / 3 - 1) * a;
+      } else { R[at] += (r - R[at]) * a; G[at] += (g - G[at]) * a; B[at] += (b - B[at]) * a; W[at] += (w - W[at]) * a; }
     }
     var anim = Animation.animationWithFrameInterval(1 / fps);
     anim.title = comp.name || 'Effect';
     var R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), o = [0, 0, 0, 0], i, j, f;
+    var baseW = baseWarm ? 1 : 0, base0 = baseWarm ? [0, 0, 0] : base;
     for (f = 0; f < frames; f++) {
       var t = f / frames, frame = Frame.frameWithLedCount(n);
-      for (i = 0; i < n; i++) { R[i] = base[0]; G[i] = base[1]; B[i] = base[2]; }
+      for (i = 0; i < n; i++) { R[i] = base0[0]; G[i] = base0[1]; B[i] = base0[2]; }
+      if (W) { for (i = 0; i < n; i++) { W[i] = baseW; } }
       for (j = 0; j < stack.length; j++) {
         var x = stack[j], e;
         if (x.parts) {
@@ -961,7 +989,7 @@ var Compose = (function () {
             for (i = 0; i < pp.n && pp.first + i < n; i++) {
               o[3] = 0;
               x.ty.led(pp.c, pp.x, tt, i, o);
-              if (o[3] * pe > 0.002) { put(pp.first + i, o, o[3] * pe, x.blend); }
+              if (o[3] * pe > 0.002) { put(pp.first + i, o, o[3] * pe, x.blend, x.warm); }
             }
           }
           continue;
@@ -975,13 +1003,18 @@ var Compose = (function () {
           x.ty.led(c, x, t, i, o);
           var a = o[3] * e;
           if (!(a > 0.002)) { continue; }
+          if (W) { put(i, o, a, x.blend, x.warm); continue; }
           if (a > 1) { a = 1; }
           if (x.blend === 'add') { R[i] += o[0] * a; G[i] += o[1] * a; B[i] += o[2] * a; }
           else if (x.blend === 'multiply') { R[i] *= 1 + (o[0] - 1) * a; G[i] *= 1 + (o[1] - 1) * a; B[i] *= 1 + (o[2] - 1) * a; }
           else { R[i] += (o[0] - R[i]) * a; G[i] += (o[1] - G[i]) * a; B[i] += (o[2] - B[i]) * a; }
         }
       }
-      for (i = 0; i < n; i++) { frame.setColorForLedAtIndex(Color.colorWithRedGreenBlue(clamp(R[i] * bright), clamp(G[i] * bright), clamp(B[i] * bright)), i); }
+      if (W) {
+        for (i = 0; i < n; i++) { frame.setColorForLedAtIndex(Color.colorWithRedGreenBlueWhite(clamp(R[i] * bright), clamp(G[i] * bright), clamp(B[i] * bright), clamp(W[i] * bright)), i); }
+      } else {
+        for (i = 0; i < n; i++) { frame.setColorForLedAtIndex(Color.colorWithRedGreenBlue(clamp(R[i] * bright), clamp(G[i] * bright), clamp(B[i] * bright)), i); }
+      }
       anim.addFrame(frame);
     }
     anim.loopingStyle = 0;
@@ -989,5 +1022,5 @@ var Compose = (function () {
   }
 
   return { SHAPES: SHAPES, TYPES: TYPES, BLENDS: BLENDS, type: function (id) { return BY_ID[id]; }, shape: function (id) { return SHAPE_BY_ID[id] || SHAPES[0]; },
-    model: model, newLayer: newLayer, settings: settings, animation: animation };
+    model: model, newLayer: newLayer, settings: settings, animation: animation, WARM: WARM_HEX };
 })();

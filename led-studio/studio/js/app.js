@@ -48,6 +48,10 @@ const depthFor = (coords, strings) => sceneShape(coords, strings).deep;
 try { localStorage.removeItem('led-studio-heights'); } catch (err) { /* no storage */ }
 
 // The Height slider was moved: kept with the scene, and the small pictures on the mobile view moved to match.
+// The kind of lights a scene has, for the effects drawn for it: with a white LED of their own (RGBW) if any of
+// its devices has one. (Lights without one stand in for it with their red, green and blue.)
+const profileFor = (layout) => (layout && (layout.devices || []).some((d) => d.profile === 'RGBW') ? 'rgbw' : 'rgb');
+
 // The lights the page shows while none are set up: a tree of 400, wound from the ground to the tip.
 function exampleLayout() {
   const n = 400, coords = [];
@@ -450,7 +454,7 @@ async function wholeCard(entry) {
   for (let f = 0, o = 0; f < frames; f++) {
     for (const i of leds) {
       const s = (f * stepFrame * n + i) * 4, w = a.data[s + 3];
-      bytes[o++] = Math.min(255, a.data[s] + w); bytes[o++] = Math.min(255, a.data[s + 1] + w); bytes[o++] = Math.min(255, a.data[s + 2] + w);
+      bytes[o++] = Math.min(255, a.data[s] + w); bytes[o++] = Math.min(255, a.data[s + 1] + (w * 181 >> 8)); bytes[o++] = Math.min(255, a.data[s + 2] + (w * 107 >> 8));      // (the white LED is a warm white: #ffb46b at full)
     }
   }
   return { fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes, seconds: a.frameCount / a.fps, whole: true };
@@ -872,7 +876,7 @@ function drawScript(script, layout, overrides, room) {
     };
     w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || 'it could not be drawn')); };
     w.postMessage({ script, coords: room ? room.coords : Float64Array.from(layout.coords), maxFrameRate: state.fps,
-      movieCapacity: room ? room.capacity : Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)), profile: state.profile, overrides: overrides || null,
+      movieCapacity: room ? room.capacity : Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)), profile: room ? state.profile : profileFor(layout), overrides: overrides || null,
       parts: room ? partsFor(room) : null });
   });
 }
@@ -2332,7 +2336,7 @@ function previewOf(a, coords, sceneId, layout) {
     const base = f * stepFrame * n * 4;
     for (let q = 0; q < leds.length; q++) {
       const s = base + leds[q] * 4, w = a.data[s + 3], vis = seen[q];
-      rgbBytes[o++] = Math.min(255, a.data[s] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 1] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 2] + w) * vis;
+      rgbBytes[o++] = Math.min(255, a.data[s] + w) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 1] + (w * 181 >> 8)) * vis; rgbBytes[o++] = Math.min(255, a.data[s + 2] + (w * 107 >> 8)) * vis;
     }
   }
   return { fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes: rgbBytes };
@@ -2344,7 +2348,7 @@ function showFrame(f) {
   const a = state.anim, n = a.ledCount, d = a.data, base = f * n * 4;
   for (let i = 0, o = base, p = 0; i < n; i++, o += 4, p += 3) {
     const w = d[o + 3];
-    rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + w); rgb[p + 2] = Math.min(255, d[o + 2] + w);
+    rgb[p] = Math.min(255, d[o] + w); rgb[p + 1] = Math.min(255, d[o + 1] + (w * 181 >> 8)); rgb[p + 2] = Math.min(255, d[o + 2] + (w * 107 >> 8));
   }
   viewer.setColors(rgb);
   state.shownFrame = f; state.shownAnim = a;
@@ -2628,6 +2632,8 @@ async function init() {
   state.none = !mapped.ok || !!(setup && !setup.configured);
   const layout = state.none ? exampleLayout() : await mapped.json();
   state.layout = layout;
+  state.profile = profileFor(layout);
+  $('#gen-profile').value = state.profile;
   state.coords = Float64Array.from(layout.coords);
   state.capacity = Math.min(...layout.devices.map((d) => d.movieCapacity || 2000));      // (a bridge or a Govee light stores no effects: 0)
   state.sceneId = (setup && setup.scene) || 'main';

@@ -2019,9 +2019,10 @@ def split_frames(raw):
             o = f * per
             if c.bytes_per_led == 4:                 # four-color strings take white first
                 block[o:o + per:4], block[o + 1:o + per:4], block[o + 2:o + per:4], block[o + 3:o + per:4] = w, r, g, b
-            else:                                    # three-color strings show white by adding it to each color
-                if any(w):
-                    r, g, b = (bytes(min(255, x + y) for x, y in zip(ch, w)) for ch in (r, g, b))
+            else:                                    # three-color strings show the white LED's warm white with their own colors
+                if any(w):                           # (#ffb46b at full: all of it to red, 181/256 to green, 107/256 to blue)
+                    shares = (w, bytes(v * 181 >> 8 for v in w), bytes(v * 107 >> 8 for v in w))
+                    r, g, b = (bytes(min(255, x + y) for x, y in zip(ch, share)) for ch, share in zip((r, g, b), shares))
                 block[o:o + per:3], block[o + 1:o + per:3], block[o + 2:o + per:3] = r, g, b
         # LEDs driven directly need the correction; a Hue bridge works the brightness out for its own lamps
         blocks.append(bytes(block).translate(GAMMA) if c.kind == "twinkly" else bytes(block))
