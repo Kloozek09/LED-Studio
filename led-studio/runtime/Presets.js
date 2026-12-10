@@ -57,7 +57,7 @@
         params.push({ key: s.paramName, label: s.title, kind: 'slider', min: s.minValue, max: s.maxValue, def: s.defaultValue, step: whole ? 1 : 0.1 });
       }
     });
-    Compose.add({ id: def.id, name: def.name, about: def.about, group: 'Presets', colors: colors, params: params,
+    Compose.add({ id: def.id, name: def.name, about: def.about, group: 'Effects from the original presets', colors: colors, params: params,
       own: { settings: def.settings, wells: wells },
       prep: function (c, x) { return start(def, wells, body, c, x); },
       frame: function (c, x, t) {
