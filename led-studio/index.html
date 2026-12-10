@@ -280,6 +280,7 @@
   .row.add { color: var(--accent-text); font-weight: 600; }
   .row.add > svg { color: inherit; }
   #sched-list > .line:first-child { border-top: 0; }
+  #sched-list:not([hidden]), #sched-add { border-top: 1px solid var(--line); }       /* (under the sleep timer's row, which heads the schedule) */
   #more-sheet .sheet > p.hint { margin-top: 10px; }
   .sheet p.hint { padding: 0 4px; margin-top: 8px; }
   input[type="time"], input[type="text"] { font: inherit; font-size: 16px; min-height: 44px; color: var(--text); background: var(--panel-2); border: 0; border-radius: 10px; padding: 8px 10px; min-width: 0; }
@@ -491,6 +492,14 @@
 
     <section class="panel">
       <div class="line">
+        <label for="transition">Transition</label>
+        <select id="transition"></select>
+      </div>
+    </section>
+
+    <h3>Schedule</h3>
+    <section class="panel">
+      <div class="line">
         <label for="sleep">Sleep timer<span class="sub" id="sleep-note"></span></label>
         <select id="sleep">
           <option value="">Choose…</option>
@@ -504,14 +513,6 @@
           <option value="0">Cancel the timer</option>
         </select>
       </div>
-      <div class="line">
-        <label for="transition">Transition</label>
-        <select id="transition"></select>
-      </div>
-    </section>
-
-    <h3>Schedule</h3>
-    <section class="panel">
       <div id="sched-list"></div>
       <button type="button" class="row add" id="sched-add">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
