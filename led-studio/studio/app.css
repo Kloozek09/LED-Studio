@@ -314,9 +314,9 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .set-card .set-row.addr input { flex: 1 1 240px; font-variant-numeric: tabular-nums; }
 .set-card #mobile-secure h2 { margin-top: 22px; }
 /* An address as a QR code: black on white whatever the theme, since that is what a camera reads. */
-.qr-box { display: grid; place-items: center; margin-top: 12px; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.qr-box { display: block; width: fit-content; max-width: 100%; margin-top: 12px; padding: 2px; background: #fff; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }      /* (no wider than the code: the clear edge a camera needs is in the picture itself) */
 .qr-box[hidden] { display: none; }
-.qr-box svg { display: block; width: min(232px, 100%); height: auto; }
+.qr-box svg { display: block; width: 232px; max-width: 100%; height: auto; }
 .set-card label.check { display: flex; align-items: flex-start; gap: 8px; margin-top: 14px; line-height: 1.4; }
 .set-card label.check input { margin-top: 2px; accent-color: var(--accent); }
 .set-card .note { margin-top: 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
