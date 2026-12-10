@@ -527,14 +527,8 @@
 
     <section class="panel actions">
       <button type="button" class="row" id="map-open"><span>Map the lights</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-      <a class="row" id="backup-get" href="api/backup" download><span>Download a backup</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a>
-      <button type="button" class="row" id="backup-put"><span>Restore from a backup</span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V5M7 9l5-5 5 5M5 20h14"/></svg></button>
     </section>
-    <input type="file" id="backup-file" accept=".zip,application/zip" hidden>
     <p class="hint" id="map-note"></p>
-    <p class="hint" id="backup-note"></p>
   </div>
 </div>
 
@@ -1301,7 +1295,7 @@
   $('editor').addEventListener('click', (ev) => { if (ev.target === $('editor')) { closeEditor(); } });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('editor').hidden) { closeEditor(); } });
 
-  // ---- settings: sleep timer, transition, schedule, mapping and backup ----
+  // ---- settings: transition, schedule and sleep timer, mapping ----
   const TRANSITION_NAMES = { fade: 'Fade', rise: 'Rise from the bottom', fall: 'Fall from the top', spin: 'Sweep round', spiral: 'Spiral', sparkle: 'Sparkle', random: 'Random' };
   // (Random first in the lists: it is the one most people want)
   const transitionsInOrder = (list) => [...list].sort((a, b) => (b === 'random') - (a === 'random'));
@@ -1447,21 +1441,6 @@
     } catch (err) {
       $('map-note').textContent = 'The mapping screen could not be fetched. Try again.';
     }
-  });
-  $('backup-put').addEventListener('click', () => $('backup-file').click());
-  $('backup-file').addEventListener('change', async () => {
-    const file = $('backup-file').files[0];
-    $('backup-file').value = '';
-    if (!file || !confirm('Restore from "' + file.name + '"?\n\nDesigns in the backup replace ones here with the same name, and favorites, playlist and timers go back to how they were when it was made. Designs that are only here are kept.')) { return; }
-    $('backup-note').textContent = 'Restoring…';
-    try {
-      const res = await fetch('api/restore', { method: 'POST', headers: { 'Content-Type': 'application/zip' }, body: file });
-      const r = await res.json();
-      if (!res.ok) { throw new Error(r.error || 'The remote refused it.'); }
-      $('backup-note').textContent = 'Restored ' + r.restored + ' designs.';
-      listKey = ''; schedKey = null;
-      refresh();
-    } catch (err) { $('backup-note').textContent = 'Could not restore: ' + err.message; }
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('more-sheet').hidden) { closeMore(); } });
 
