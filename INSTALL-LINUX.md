@@ -24,7 +24,10 @@ If the computer has a firewall switched on, let the port through:
 
 ```bash
 sudo ufw allow 8080/tcp
+sudo ufw allow 8443/tcp
 ```
+
+(8443 is the mobile view's secure address, which a phone's camera needs for mapping the lights.)
 
 You can also get `LED-Studio-Linux.tar.gz` from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/latest) in a browser and copy it into your home folder, instead of the `wget` line.
 

@@ -16,8 +16,10 @@ added later keep their files in <data>/scenes/<id>/.
   --config <file>   the first scene's controllers, and the port   LED_STUDIO_CONFIG    default: config.json beside this file
   --data <folder>   library, previews, settings, the scene list   LED_STUDIO_DATA      default: the folder this file is in
   --layout <file>   the first scene's 3D mapping                  LED_STUDIO_LAYOUT    default: layout.json beside this file
-  --secure-port <n> secure (https) port for the mobile view,      LED_STUDIO_SECURE_PORT  default: the Remote's port + 363 (8443)
+  --secure-port <n> secure (https) port for the mobile view,      LED_STUDIO_SECURE_PORT  default: 8443, or the next one free
                     for its camera; 0 for none
+  --hosts <names>   other names this server may be opened by,     LED_STUDIO_HOSTS     default: none (see HOME_ENDINGS)
+                    with commas between: your own domain, a VPN's name
   --port <number>   port to listen on, for both pages             LED_STUDIO_PORT      default: as set on LED Studio's Advanced
                                                                                        page, else the port in the config, else 8080
   --clear-pin       forget the PINs (the mobile view's and Preset Protection's), then stop. A running server notices at once.
@@ -28,6 +30,8 @@ then also asks each address in it, for a container whose own network keeps the u
 """
 import hashlib
 import hmac
+import http.client
+import ipaddress
 import importlib.util
 import json
 import logbook
@@ -1297,11 +1301,64 @@ def valid_port(value):
 # ---------- the secure port ----------
 # A phone's browser lets a page use the camera only over a secure (https) connection, and the mobile view maps the
 # lights with the camera. So the mobile view is also on a secure port, with a certificate this server makes for
-# itself (secure.py); the first visit from each phone shows a warning to tap through. It is the Remote's port plus
-# 363 (8443 for 8080) unless --secure-port says otherwise (0 for none), and stays where it is until the server is
-# started again, whatever the Advanced page does to the other ports. LED Studio itself is not on it.
+# itself (secure.py); the first visit from each phone shows a warning to tap through. It is port 8443, whatever port
+# the Remote is on: a phone that has been told to go ahead in spite of the warning is told so for one address and
+# port, and so is a firewall's rule and a container's published port, so it should not move when the Remote's does.
+# If 8443 is taken, the next one free up to 8452 is used (the page is told which: /api/secure). --secure-port names
+# another, and that one only (0 for none). LED Studio itself is not on it.
 
 SECURE = {"port": 0, "why": "", "addresses": []}
+SECURE_PORT = 8443
+
+
+# ---------- the names this server is opened by ----------
+# A web page anywhere can make a browser at home fetch from this server, by pointing a name of its own at this
+# machine's address ("DNS rebinding"): the browser then takes this server for that website and lets its pages read
+# and change everything here, with no PIN set. What gives such a request away is the name it asks for. So only
+# requests are answered that ask for this server by an address in numbers, by a plain name with no dot in it (this
+# computer's own name), by a name that only a home network gives out (HOME_ENDINGS), or by a name the owner has
+# said may be used (--hosts, LED_STUDIO_HOSTS, or "hosts" in server-settings.json): their own domain, a VPN's name
+# for this machine, a proxy in front of it.
+
+HOME_ENDINGS = (".local", ".lan", ".home", ".home.arpa", ".internal", ".intranet", ".localdomain", ".localhost", ".fritz.box")
+MORE_HOSTS = {h.strip().lower().strip(".") for h in (option("hosts", "") or "").split(",") if h.strip()}
+
+
+def host_allowed(header):
+    """May a request that asks for this server by this Host header be answered?"""
+    host = (header or "").strip().lower()
+    if not host:
+        return True                                     # (nothing asked for by name: no browser sends that)
+    if host.startswith("["):                            # an IPv6 address, [..] or [..]:port
+        name = host[1:host.find("]")] if "]" in host else host
+    else:
+        name = host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+    name = name.strip(".")
+    try:
+        ipaddress.ip_address(name)
+        return True
+    except ValueError:
+        pass
+    if not re.fullmatch(r"[a-z0-9_.-]{1,253}", name):
+        return False
+    if "." not in name or name.endswith(HOME_ENDINGS):
+        return True
+    more = MORE_HOSTS | {str(h).strip().lower().strip(".") for h in (settings().get("hosts") or []) if isinstance(h, str)}
+    return any(name == h or name.endswith("." + h) for h in more if h)
+
+
+def is_led_studio(port):
+    """Is it LED Studio that answers on this port of this machine (and not some other program)?"""
+    try:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=2)
+        try:
+            conn.request("GET", "/api/secure")
+            said = conn.getresponse().getheader("Server") or ""
+        finally:
+            conn.close()
+        return said.startswith(("LEDStudio/", "Remote/"))
+    except (OSError, http.client.HTTPException):
+        return False
 
 
 class SecureListener(Listener):
@@ -1322,26 +1379,42 @@ class SecureListener(Listener):
 def open_secure(remote):
     """Starts answering on the secure port. Whatever goes wrong is kept in SECURE["why"]; the server runs without."""
     wanted = option("secure-port", os.environ.get("LED_STUDIO_SECURE_PORT"))
-    try:
-        port = int(wanted) if wanted is not None else (remote + 363 if remote + 363 <= 65535 else remote - 363)
-    except ValueError:
-        port = -1
-    if wanted is not None and port == 0:
-        SECURE["why"] = "switched off (--secure-port 0)"
-        return
-    if not valid_port(port) or port in LISTENERS:
-        SECURE["why"] = "port %s cannot be used for it" % (wanted if wanted is not None else port)
-        return
+    if wanted is None:
+        tries = [p for p in range(SECURE_PORT, SECURE_PORT + 10) if p not in LISTENERS and p not in (remote, PORTS["studio"])]
+    else:
+        try:
+            port = int(wanted)
+        except ValueError:
+            port = -1
+        if port == 0:
+            SECURE["why"] = "switched off (--secure-port 0)"
+            return
+        if not valid_port(port) or port in LISTENERS:
+            SECURE["why"] = "port %s cannot be used for it" % wanted
+            return
+        tries = [port]
     try:
         import secure
         import ssl
         context, named, fresh = secure.context(os.path.join(MAIN_DATA, "secure"))
-        server = SecureListener(("0.0.0.0", port), Front)
-        server.context = context
-    except Exception as e:                               # no ssl in this Python, the port is taken, the folder cannot be written
+    except Exception as e:                               # no ssl in this Python, or the folder cannot be written
         SECURE["why"] = "%s: %s" % (e.__class__.__name__, e)
-        log("The secure port %d could not be opened: %s" % (port, SECURE["why"]))
+        log("The secure port could not be opened: %s" % SECURE["why"])
         return
+    server = None
+    for port in tries:
+        try:
+            server = SecureListener(("0.0.0.0", port), Front)
+            break
+        except OSError as e:                             # taken by another program: the next one
+            SECURE["why"] = "port %d cannot be used (%s)" % (port, e.strerror or e.__class__.__name__)
+    if server is None:
+        if len(tries) > 1:
+            SECURE["why"] = "ports %d to %d are all in use" % (tries[0], tries[-1])
+        log("The secure port could not be opened: %s" % SECURE["why"])
+        return
+    server.context = context
+    SECURE["why"] = ""
     threading.Thread(target=server.serve_forever, daemon=True).start()
     SECURE.update(port=port, addresses=named, server=server)
     log("The mobile view is also on the secure port %d%s" % (port, " (a certificate was made for it: %s)" % ", ".join(named) if fresh else ""))
@@ -1524,6 +1597,13 @@ class Front(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         if not SCENES:                                  # the first second after starting, before the scenes are loaded
             self._send(503, {"error": "Starting"})
+            return
+        if not host_allowed(self.headers.get("Host")):
+            asked = one_line(self.headers.get("Host") or "", 80)
+            self._send(403, ("LED Studio is opened by this computer's address or its name on your home network. "
+                             "It was asked for as %s, which it does not know. If that is a name of your own for this "
+                             "computer, start the server with  --hosts %s  (or set LED_STUDIO_HOSTS) and it will answer to it."
+                             % (asked, asked.rsplit(":", 1)[0])).encode("utf-8"), "text/plain; charset=utf-8")
             return
         studio = path == "/studio" or path.startswith("/studio/")
         if studio and self.server.server_address[1] != PORTS["studio"]:
@@ -1780,7 +1860,9 @@ if __name__ == "__main__":
         remote = studio = DEFAULT_PORT
         opened, problem = listen([remote])
     if problem:
-        print(problem.replace(" Nothing was changed.", "") + " Is LED Studio already running?", flush=True)
+        # (said as it is: another copy of LED Studio, or some other program that has the port)
+        print(problem.replace(" Nothing was changed.", "") + (" LED Studio is already running." if is_led_studio(remote) or is_led_studio(studio)
+              else " Another program is using it. Close that program, or start LED Studio on another port:  server.py --port 8081"), flush=True)
         sys.exit(1)
     PORTS["remote"], PORTS["studio"] = remote, studio
     open_secure(remote)

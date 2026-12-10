@@ -65,6 +65,7 @@ It prints two addresses. Open the LED Studio one from a PC on the same network a
 - **Make an effect:** Open the Effect Wizard in LED Studio, pick a starting point, change the layers, and press Save.
 - **Play it:** Open the Remote on a phone and tap an effect. Everything saved in LED Studio appears there by itself.
 - **Add more lights:** Run the Setup Wizard again. Each group of lights becomes a scene; Sync makes scenes play together.
+- **Map your lights with a phone:** On the Remote, open Settings (the gear) and tap **Map lights**. A phone only gives a page its camera over a secure address, so the Remote has one as well, `https://<this computer's address>:8443/`, and the page takes you there. The first time, the phone warns that the page is "not private": the certificate is one LED Studio makes for itself. Tell it to go ahead. The phone has to be on the same Wi-Fi as the computer, not a guest network.
 - **Keep it private:** Mobile view sets a PIN for the Remote; Preset Protection sets a PIN for deleting.
 
 ## If something does not work
@@ -72,6 +73,8 @@ It prints two addresses. Open the LED Studio one from a PC on the same network a
 In LED Studio, open **Advanced** and press **Download report**. That one file says what the server has been doing, errors included, and is what to send when asking for help. If LED Studio will not open at all, the same logs are in the `logs` folder where it is installed; the install guides say where.
 
 <p><img src="docs/problem-report.png" alt="The Problem report card on LED Studio's Advanced page" width="45%"></p>
+
+LED Studio answers when it is opened by this computer's address, or by its name on your home network. To open it by a name of your own as well (your own domain, a VPN's name for the computer, a proxy in front of it), start the server with `--hosts that.name`, or set `LED_STUDIO_HOSTS`.
 
 ## License
 

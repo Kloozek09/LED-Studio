@@ -8,6 +8,7 @@ overwritten, and one that has been deleted does not come back.
   python start.py             get the effects in place, then run the server (this program becomes the server)
   python start.py --healthy   for the container's health check: 0 if LED Studio's page answers, otherwise 1
 """
+import http.client
 import os
 import shutil
 import socket
@@ -59,9 +60,14 @@ def healthy():
     try:
         said = subprocess.run([sys.executable, os.path.join(APP, "server.py"), "--show-ports"], capture_output=True, text=True, timeout=10).stdout.split()
         port = int(said[1]) if len(said) == 2 else 8080
-        with socket.create_connection(("127.0.0.1", port), timeout=3):
-            return True
-    except (OSError, ValueError, subprocess.SubprocessError):
+        # (LED Studio itself, by the name it answers with: not just anything that has the port)
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+        try:
+            conn.request("GET", "/api/secure")
+            return (conn.getresponse().getheader("Server") or "").startswith(("LEDStudio/", "Remote/"))
+        finally:
+            conn.close()
+    except (OSError, ValueError, subprocess.SubprocessError, http.client.HTTPException):
         return False
 
 

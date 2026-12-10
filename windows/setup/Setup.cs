@@ -287,10 +287,34 @@ static class Core
         catch { return false; }
     }
 
+    // Is it LED Studio that answers on this port (by the name its server gives), and not some other program?
+    static bool IsLedStudio(int port)
+    {
+        try
+        {
+            HttpWebRequest ask = (HttpWebRequest)WebRequest.Create("http://127.0.0.1:" + port + "/api/secure");
+            ask.Timeout = 2000; ask.ReadWriteTimeout = 2000; ask.Proxy = null; ask.AllowAutoRedirect = false;
+            try { using (WebResponse said = ask.GetResponse()) { return Named(said); } }
+            catch (WebException e) { if (e.Response == null) { return false; } using (e.Response) { return Named(e.Response); } }
+        }
+        catch { return false; }
+    }
+    static bool Named(WebResponse said)
+    {
+        string server = said.Headers["Server"] ?? "";
+        return server.StartsWith("LEDStudio/") || server.StartsWith("Remote/");
+    }
+
     // Starts the server with no window if it is not already answering, and waits for it to come up.
     public static bool StartServer(string dir, int[] ports)
     {
-        if (Answers(ports[1])) { return true; }
+        if (IsLedStudio(ports[1])) { return true; }
+        if (Answers(ports[1]))
+        {
+            // (something answers there that is not LED Studio: said, and not taken for it)
+            Log(dir, "Port " + ports[1] + " is in use by another program, so the server cannot start on it. Close that program, or choose another port for LED Studio.");
+            return false;
+        }
         Stopwatch watch = Stopwatch.StartNew();
         if (ServiceInstalled())
         {
@@ -298,7 +322,7 @@ static class Core
             Log(dir, asked ? "Asked the Windows service to start the server." : "The Windows service could not be started.");
             for (int i = 0; asked && i < 60; i++)
             {
-                if (Answers(ports[1])) { Log(dir, "The server answered on port " + ports[1] + " after " + watch.ElapsedMilliseconds + " ms, run by the service."); return true; }
+                if (IsLedStudio(ports[1])) { Log(dir, "The server answered on port " + ports[1] + " after " + watch.ElapsedMilliseconds + " ms, run by the service."); return true; }
                 Thread.Sleep(250);
             }
             if (asked) { Log(dir, "The service is running, but the server did not answer on port " + ports[1] + " within 15 seconds. Starting it directly instead."); }
@@ -311,7 +335,7 @@ static class Core
         for (int i = 0; i < 60; i++)
         {
             Thread.Sleep(250);
-            if (Answers(ports[1])) { Log(dir, "The server answered on port " + ports[1] + " after " + watch.ElapsedMilliseconds + " ms, started directly."); return true; }
+            if (IsLedStudio(ports[1])) { Log(dir, "The server answered on port " + ports[1] + " after " + watch.ElapsedMilliseconds + " ms, started directly."); return true; }
         }
         Log(dir, "The server was started with " + python + " but did not answer on port " + ports[1] + " within 15 seconds. Its own log, led-studio.log, is beside this one.");
         return false;

@@ -19,7 +19,7 @@ import socket
 import ssl
 import time
 
-DAYS = 397                                  # browsers refuse certificates that last longer than 398 days
+DAYS = 397                                  # well inside what phones accept of a certificate (Apple: 825 days at most)
 SMALL = [p for p in range(3, 2000, 2) if all(p % q for q in range(3, int(p ** 0.5) + 1, 2))]
 
 
@@ -107,38 +107,63 @@ def make(names, addresses):
     return _pem("CERTIFICATE", _seq(body, RSA_SIGNED, _der(0x03, b"\x00" + signature))), _pem("RSA PRIVATE KEY", key)
 
 
+def _home(address):
+    return ipaddress.ip_address(address).is_private and not address.startswith("127.")
+
+
+def main_address():
+    """The address phones reach this machine at: the one its own traffic leaves by. None if it has none just now
+    (no network), or if that is an address out on the internet."""
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 9))              # nothing is sent: this only asks which address would be used
+            found = probe.getsockname()[0]
+        finally:
+            probe.close()
+        return found if _home(found) else None
+    except (OSError, ValueError):
+        return None
+
+
 def addresses():
-    """This machine's addresses on the home network (never an address out on the internet)."""
-    found = set()
+    """Every address this machine has on a home network (never one out on the internet): the main one first, then
+    the rest, which are mostly not for phones at all (a virtual machine's switch, a container's network, a VPN)."""
+    main, found = main_address(), set()
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             found.add(info[4][0])
     except OSError:
         pass
-    try:
-        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        probe.connect(("192.0.2.1", 9))                  # nothing is sent: this only asks which address would be used
-        found.add(probe.getsockname()[0])
-        probe.close()
-    except OSError:
-        pass
-    return sorted(a for a in found if ipaddress.ip_address(a).is_private and not a.startswith("127."))
+    return ([main] if main else []) + sorted(a for a in found if _home(a) and a != main)
 
 
 def context(folder):
-    """What a secure port needs, from the certificate kept in `folder` (made now if there is none, if it is about to
-    run out, or if this machine has an address it does not name). (context, the addresses it names, made afresh?)"""
+    """What a secure port needs, from the certificate kept in `folder`. (context, the addresses it names, made afresh?)
+
+    The certificate is made now if there is none, if it is about to run out, or if it does not name the address
+    phones reach this machine at. Not for any other address the machine has or gains: a phone that has been told
+    to go ahead in spite of the warning is told so for this one certificate, and is warned afresh by a new one. A
+    computer with virtual machines, containers or a VPN has addresses that come and go (some change at every
+    start), which no phone ever uses: making a new certificate for each of those brought the warning back for
+    nothing."""
     cert, key, about = (os.path.join(folder, n) for n in ("certificate.pem", "key.pem", "certificate.json"))
-    mine, fresh = addresses(), False
+    mine, main, fresh = addresses(), main_address(), False
     try:
         with open(about, encoding="utf-8") as f:
             said = json.load(f)
-        good = said["until"] - time.time() > 30 * 86400 and set(mine) <= set(said["addresses"]) and os.path.exists(cert) and os.path.exists(key)
+        good = (said["until"] - time.time() > 30 * 86400 and (main is None or main in said["addresses"])
+                and os.path.exists(cert) and os.path.exists(key))
     except (OSError, ValueError, KeyError, TypeError):
         said, good = {}, False
     if not good:
         os.makedirs(folder, exist_ok=True)
-        named = sorted(set(mine) | set(said.get("addresses") or []))[-16:]
+        # (named: the addresses it has now, the main one first, then those the last certificate named, sixteen at most)
+        named = []
+        for a in mine + [a for a in (said.get("addresses") or []) if isinstance(a, str)]:
+            if a not in named:
+                named.append(a)
+        named = named[:16]
         cert_text, key_text = make(["localhost"], ["127.0.0.1"] + named)
         with open(key, "w", encoding="ascii") as f:
             f.write(key_text)

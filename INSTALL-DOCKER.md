@@ -39,6 +39,8 @@ docker run -d --name led-studio --network host --restart unless-stopped -e TZ=Eu
 - **On Docker Desktop (Windows or Mac)**, or if you would rather not use the host's network: in `compose.yaml`, take out the `network_mode: host` line and remove the `#` from the `ports` lines (8443 is the mobile view over https, which a phone's camera needs for mapping the lights). The container can then still reach your lights, but its search cannot see them. In the Setup Wizard, type each set's address into the address box and press **Add** instead. Or add your home network to the `environment` lines, such as `- LED_STUDIO_FIND_IN=192.168.1.0/24`, and the search asks each address in it (tried with Apple's `container`, not yet with Docker Desktop). With `ports`, leave the port set to 8080 on LED Studio's Advanced page.
 - **Hue and Govee lights** need nothing more on the host's network. With `ports` instead: a Hue bridge is found by typing its address in the Setup Wizard. A Govee light sends its answers to this computer on UDP port 4002, so add `- "4002:4002/udp"` under `ports` and type the light's address in the Setup Wizard (not yet tried on Docker Desktop).
 
+- **Updating an older setup that uses `ports`:** add `- "8443:8443"` beside the `8080` line, or mapping the lights with a phone's camera will not open. Keep both numbers as they are on both sides: the page sends phones to port 8443.
+
 ## With Home Assistant
 
 - **Home Assistant running in Docker:** run this beside it on the same computer. You can paste the `led-studio` service from `compose.yaml` into the compose file you already use.

@@ -191,7 +191,10 @@ function start(m) {
   // Not a secure page: the browser will not hand over the camera here. Say where it will.
   const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}` : '';
   show(m, [...intro,
-    there ? el('p', { textContent: 'The camera needs the secure address. On the "not private" warning choose Advanced, then continue.' })
+    // (the way through the warning, in the words the phone's own browser uses for it)
+    there ? el('p', { textContent: /iPhone|iPad|iPod/.test(navigator.userAgent)
+      ? 'The camera needs the secure address. On the "not private" warning choose Show Details, then visit this website.'
+      : 'The camera needs the secure address. On the "not private" warning choose Advanced, then continue.' })
       : el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' }),
     there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null
   ], [bright]);

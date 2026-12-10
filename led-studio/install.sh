@@ -86,9 +86,13 @@ EOF
   up=""
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
     sleep 1
-    if "${PY}" -c "import socket, sys
-s = socket.socket(); s.settimeout(1)
-sys.exit(0 if s.connect_ex(('127.0.0.1', ${STUDIO_PORT:-$PORT})) == 0 else 1)" 2>/dev/null; then up="yes"; break; fi
+    # (LED Studio itself, by the name it answers with: not just anything that has the port)
+    if "${PY}" -c "import http.client, sys
+try:
+    c = http.client.HTTPConnection('127.0.0.1', ${STUDIO_PORT:-$PORT}, timeout=2); c.request('GET', '/api/secure')
+    sys.exit(0 if (c.getresponse().getheader('Server') or '').startswith(('LEDStudio/', 'Remote/')) else 1)
+except Exception:
+    sys.exit(1)" 2>/dev/null; then up="yes"; break; fi
   done
   if [ -z "${up}" ]; then
     echo
