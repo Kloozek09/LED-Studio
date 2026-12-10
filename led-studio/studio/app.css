@@ -243,7 +243,7 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 
 /* ---------- the setup wizard ---------- */
 .setup { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--scrim); overflow: auto; }
-.setup-card { container: setup / inline-size; width: min(600px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 26px 28px 22px; }
+.setup-card { position: relative; container: setup / inline-size; width: min(600px, 100%); max-height: 100%; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 22px; padding: 26px 28px 22px; }
 .setup-steps { color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; min-height: 16px; }
 .setup-body h2 { font-size: 22px; font-weight: 600; margin: 6px 0 12px; outline: none; }
 .setup-body p { margin: 0 0 12px; line-height: 1.5; }
@@ -255,6 +255,10 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .setup-bad { color: var(--bad); }
 .setup-warn { color: var(--warn); font-size: 13px; }
 .setup-body a { color: var(--text); }
+/* The way out of the first screen, in the card's corner. */
+.setup-x { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border-radius: 50%; background: none; border-color: transparent; box-shadow: none; color: var(--muted); }
+.setup-x:hover { background: var(--fill); color: var(--text); }
+.setup-x svg { width: 18px; height: 18px; }
 .setup-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 .setup-buttons button { padding: 9px 16px; border-radius: 12px; white-space: nowrap; }
 /* A card too narrow for the row: the way back stays on a line of its own, and each of the others takes the card's width. */

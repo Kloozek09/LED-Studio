@@ -47,11 +47,22 @@ const depthFor = (coords, strings) => sceneShape(coords, strings).deep;
 try { localStorage.removeItem('led-studio-heights'); } catch (err) { /* no storage */ }
 
 // The Height slider was moved: kept with the scene, and the small pictures on the mobile view moved to match.
+// The lights the page shows while none are set up: a tree of 400, wound from the ground to the tip.
+function exampleLayout() {
+  const n = 400, coords = [];
+  for (let i = 0; i < n; i++) {
+    const t = i / (n - 1), a = t * Math.PI * 2 * 16, r = 0.96 * (1 - t) + 0.03;
+    coords.push(+(r * Math.cos(a)).toFixed(5), +t.toFixed(5), +(r * Math.sin(a)).toFixed(5));
+  }
+  return { ledCount: n, strings: [[0, n]], coords, devices: [{ name: 'Example lights', ip: '', product: '', leds: n, offset: 0, profile: 'RGB', frameRate: 12, movieCapacity: 0 }] };
+}
+
 let heightTimer = 0;
 function keepHeight() {
   state.layout.tall = viewer.opts.yScale;
   thumbs.clear();
   clearTimeout(heightTimer);
+  if (state.none) { return; }                               // (example lights: there is no scene to keep it with)
   const sceneId = state.sceneId, tall = viewer.opts.yScale;
   heightTimer = setTimeout(async () => {
     try {
@@ -2597,24 +2608,25 @@ async function init() {
   // The Scene Builder has another scene loaded: a scene named in the bar on some other page is no longer the one in use.
   document.addEventListener('led-scene', (e) => { if (state.pillScene && state.pillScene.name !== (e.detail || 'Whole scene')) { state.pillScene = null; } showPillName(); });
   const mapped = await fetch('data/layout.json');
-  if (!mapped.ok || (setup && !setup.configured)) {
-    $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';
-    setStatus('');
-    watchSceneBar();                                    // (with no lights too, the pill sits on the title line)
-    openSetup(setup, true);
-    return;
-  }
-  const layout = await mapped.json();
+  // With no lights set up the page works all the same, on example lights (a tree): effects can be looked at and
+  // made before any lights are found. The example is this page's alone: nothing of it is kept on the server.
+  state.none = !mapped.ok || !!(setup && !setup.configured);
+  const layout = state.none ? exampleLayout() : await mapped.json();
   state.layout = layout;
   state.coords = Float64Array.from(layout.coords);
   state.capacity = Math.min(...layout.devices.map((d) => d.movieCapacity || 2000));      // (a bridge or a Govee light stores no effects: 0)
   state.sceneId = (setup && setup.scene) || 'main';
   rgb = new Uint8Array(layout.ledCount * 3);
   viewer.setLayout(state.coords, layout.strings);
-  $('#lights-count').textContent = (setup && setup.name) || `${layout.ledCount.toLocaleString()} lights`;
-  $('#lights-dot').classList.add('ready');
-  $('#tree-summary').textContent = `${layout.ledCount.toLocaleString()} lights · ${layout.devices.length} controller${layout.devices.length === 1 ? '' : 's'}`;
-  $('#tree-summary').parentElement.title = layout.devices.map((d) => `${d.name}: ${d.leds} lights`).join('\n');
+  if (state.none) {
+    $('#tree-summary').textContent = 'Run the Setup Wizard to begin.';
+    setStatus('');
+  } else {
+    $('#lights-count').textContent = (setup && setup.name) || `${layout.ledCount.toLocaleString()} lights`;
+    $('#lights-dot').classList.add('ready');
+    $('#tree-summary').textContent = `${layout.ledCount.toLocaleString()} lights · ${layout.devices.length} controller${layout.devices.length === 1 ? '' : 's'}`;
+    $('#tree-summary').parentElement.title = layout.devices.map((d) => `${d.name}: ${d.leds} lights`).join('\n');
+  }
 
   await loadMine();
   await loadCats();
@@ -2627,6 +2639,7 @@ async function init() {
   applyShape();
   watchSceneBar();
   showPage('effects');
+  if (state.none) { openSetup(setup, true); }             // nothing is set up: the wizard is offered first, and can be closed
   // The 3D map editor asked for this scene: carry on in it.
   let reopen = '';
   try { reopen = sessionStorage.getItem('led-open-tool') || ''; sessionStorage.removeItem('led-open-tool'); } catch (err) { reopen = ''; }

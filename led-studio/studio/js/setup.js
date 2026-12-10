@@ -29,7 +29,8 @@ async function fetchScenes(w) {
 
 let open = null;      // the wizard that is showing, if any
 
-// status: what the server says about its setup now. firstRun: nothing is set up, so the wizard cannot be closed.
+// status: what the server says about its setup now. firstRun: nothing is set up yet. The first screen can always
+// be closed (the X in its corner, or Escape); once lights have been saved the only way on is to load the page again.
 export function openSetup(status, firstRun) {
   if (open) { return; }
   const w = { status, firstRun, found: null, extra: [], choice: null, read: null, viewer: null, alive: true, frame: 0, scenes: null, at: '', into: '' };
@@ -42,7 +43,7 @@ export function openSetup(status, firstRun) {
   w.root.setAttribute('aria-modal', 'true');
   w.root.setAttribute('aria-label', 'Set up your lights');
   document.body.append(w.root);
-  w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.firstRun) { close(w); } });
+  w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.saved) { close(w); } });
   welcome(w);
   fetchScenes(w).then(() => { if (w.alive && w.at === 'welcome') { welcome(w); } });
 }
@@ -99,11 +100,16 @@ function welcome(w) {
     el('p', { className: 'setup-hint', textContent: 'The lights must be switched on, and on the same network as this server. Setting up only reads from the lights; nothing on them is changed.' }),
     now
   ], [
-    w.firstRun ? null : ['Close', () => close(w), 'quiet'],
     ['Add Govee Lights', () => goveeFind(w)],
     ['Add Hue Lights', () => hueFind(w)],
     ['Add Twinkly Lights', () => { w.back = w.again = null; find(w); }, 'primary']
-  ].filter(Boolean));
+  ]);
+  // In the corner, the way out: LED Studio can be used before any lights are set up.
+  const x = el('button', { type: 'button', className: 'setup-x', title: 'Close' });
+  x.setAttribute('aria-label', 'Close');
+  x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  x.addEventListener('click', () => close(w));
+  w.body.append(x);
 }
 
 // ---------- 2: find and choose ----------
@@ -1077,7 +1083,7 @@ async function mapWith(w) {
     el('p', { className: 'setup-after', textContent: 'Once devices or scenes are mapped you can continue using the standard address.' }),
     el('div', { className: 'setup-address plain', textContent: `http://${host}:${at.remote}/` })
   ], [['Open LED Studio', () => location.reload(), 'primary']]);
-  w.firstRun = true;      // the page behind is out of date now: the only way on is to reload
+  w.saved = true;         // the page behind is out of date now: the only way on is to reload
   return true;
 }
 
@@ -1128,5 +1134,5 @@ async function save(w) {
           : el('li', {}, 'If the picture is not quite right (a few lights far from the rest, or flat lights shown with depth), the ', el('b', { textContent: '3D map editor' }), ' under Tools puts it right.')),
     el('p', { className: 'setup-hint', textContent: 'You can run this setup again at any time from "Setup Wizard" on the left, for example after re-mapping the lights or adding a set.' })
   ], [['Open LED Studio', () => location.reload(), 'primary']]);
-  w.firstRun = true;      // the page behind is out of date now: the only way on is to reload
+  w.saved = true;         // the page behind is out of date now: the only way on is to reload
 }
