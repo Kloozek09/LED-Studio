@@ -2199,8 +2199,8 @@ def map_flash(body):
         raise StudioError("The lights have not been set up yet.")
     total, steps = map_about()["parts"], []
     try:
-        level = float(body.get("level", 1))
-        if not 0.05 <= level <= 1:
+        level, lead = float(body.get("level", 1)), float(body.get("lead", MAP_LEAD))
+        if not 0.05 <= level <= 1 or not 0.3 <= lead <= 3:
             raise ValueError
         for step in body["steps"]:
             seconds = float(step["seconds"])
@@ -2213,12 +2213,12 @@ def map_flash(body):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise StudioError("Bad request.")
-    errors = map_start(steps, level, "flash")
+    errors = map_start(steps, level, "flash", lead=lead)
     note("Flashing the mapping code: %d parts, %d steps, %.1f s" % (total, len(steps), sum(sec for sec, _ in steps)))
-    return {"seconds": round(MAP_LEAD + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
+    return {"seconds": round(lead + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
 
 
-def map_start(steps, level, kind, asked=None):
+def map_start(steps, level, kind, asked=None, lead=None):
     """Takes the lights and starts showing `steps` on them: the code ("flash"), or how far the mapping has got
     ("show"). A flash waits for nothing but another flash; a showing gives way to either, and what was playing
     before the first of them is remembered through all of them, to carry on with when the last is over."""
@@ -2252,7 +2252,7 @@ def map_start(steps, level, kind, asked=None):
             raise StudioError(errors[0])
         stop = MAPPING["stop"] = threading.Event()
         MAPPING["kind"], MAPPING["was"] = kind, was
-        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop, level, kind), daemon=True)
+        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop, level, kind, lead), daemon=True)
         MAPPING["thread"].start()
     return errors
 
@@ -2278,10 +2278,13 @@ def map_show(body):
     return {"shown": True, "seconds": seconds}
 
 
-MAP_LEAD = 0.6              # seconds the lights stay dark before the first step, once they are taken
+# Seconds the lights stay dark before the first step, once they are taken, unless the page asks for more ("lead").
+# It asks for a full second: the lights may have been showing how far the mapping has got until that moment, and
+# the film has to hold a stretch of dark, and nothing before it, ahead of the code.
+MAP_LEAD = 0.6
 
 
-def map_run(steps, was, stop, level=1.0, kind="flash"):
+def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
     sock, shading = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
     try:
         for c in CONTROLLERS:                           # a Govee light is not to shade one part into the next
@@ -2318,7 +2321,7 @@ def map_run(steps, was, stop, level=1.0, kind="flash"):
                     return
                 stop.wait(0.12 if kind == "flash" else 0.5)
 
-        due = time.monotonic() + (MAP_LEAD if kind == "flash" else 0)
+        due = time.monotonic() + ((lead or MAP_LEAD) if kind == "flash" else 0)
         if kind == "flash":
             show(dark, due)
         for (seconds, _), blocks in zip(steps, pictures):

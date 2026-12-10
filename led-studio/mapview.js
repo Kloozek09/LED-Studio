@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: said small on its first screen and sent with every pass, so that nobody has to guess.
-const BUILD = '9 Dec 21:25';
+const BUILD = '9 Dec 21:40';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -324,7 +324,14 @@ async function film(m) {
   filmed(m);
   m.reading.textContent = 'Reading the film…';
   await wait(0.05);                                               // (lets the words show before the sums start)
-  const view = readFilm(shot.frames, shot.width, shot.height, m.plan, typeof shot.expect === 'number' ? { expect: shot.expect } : {});
+  const told = typeof shot.expect === 'number' ? { expect: shot.expect } : {};
+  let view = readFilm(shot.frames, shot.width, shot.height, m.plan, told);
+  // A second reading, without following the hand from frame to frame, where the first looks to have gone astray
+  // (nothing read, or the picture followed further than a hand moves): whichever finds more lights is kept.
+  if (shot.frames.length && (!view.ok || view.shake > 0.04 * Math.max(shot.width, shot.height))) {
+    const other = readFilm(shot.frames, shot.width, shot.height, m.plan, { ...told, follow: false });
+    if (other.ok && (!view.ok || other.seen > view.seen)) { other.trace.instead = `not following (first: ${view.ok ? view.seen + ' found, steadied by ' + view.shake : view.problem.slice(0, 40)})`; view = other; }
+  }
   view.stamp = ++m.stamps;
   if (!view.ok) {
     // (what a film that could not be read looked like, in numbers: how bright each frame was, and when)
@@ -382,9 +389,10 @@ async function flashAndWait(m) {
   const steps = m.plan.steps.map((s) => (colors
     ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
     : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
-  const said = await post('api/map/flash', { steps, level: m.level });
+  const said = await post('api/map/flash', { steps, level: m.level, lead: 1 });
   // (when the first step is due, by this page's clock: the lights have been taken and stay dark this long first)
-  m.codeAt = performance.now() / 1000 + (said.seconds - m.plan.seconds);
+  m.lead = said.seconds - m.plan.seconds;
+  m.codeAt = performance.now() / 1000 + m.lead;
   const total = said.seconds - (m.plan.seconds - m.plan.filmed) + 0.3, began = performance.now();
   while (m.alive && (performance.now() - began) / 1000 < total) {
     m.bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
@@ -428,13 +436,14 @@ export async function recordClip(stream, during) {
 // with its own time in the film, as large as the phone's memory can hold a film of. The recording is stopped
 // while each frame is being taken, so it does not matter how long that takes: no frame is missed for it.
 // options: { colors, every, seconds: about how long the film is, holder: an element on the screen to play it in
-// (a browser only hands out the frames of a video it is showing), progress(share), speed: how fast to play it }.
+// (a browser only hands out the frames of a video it is showing), progress(share), speed: how fast to play it,
+// from: seconds into the recording before which no frame is wanted }.
 export async function clipFrames(clip, options) {
   const url = URL.createObjectURL(clip), video = el('video', { muted: true, playsInline: true, preload: 'auto' });
   video.setAttribute('playsinline', '');
   options.holder.append(video);
   const frames = [];
-  let W = 0, H = 0;
+  let W = 0, H = 0, zero = null;                                   // (zero: the recording's own time at its first frame)
   try {
     await new Promise((ok, no) => {
       video.addEventListener('loadeddata', ok, { once: true });
@@ -455,7 +464,9 @@ export async function clipFrames(clip, options) {
         if (over) { return; }
         last = performance.now();
         const t = about.mediaTime;
-        if (!frames.length || t - frames[frames.length - 1].t >= options.every - 0.004) {
+        if (zero === null) { zero = t; }
+        if (t - zero < (options.from || 0)) { /* before the dark that leads up to the code: not wanted */ }
+        else if (!frames.length || t - frames[frames.length - 1].t >= options.every - 0.004) {
           video.pause();                                         // (held on this frame while it is taken)
           c.drawImage(video, 0, 0, W, H);
           frames.push({ t, ...packFrame(c.getImageData(0, 0, W, H).data, W, H, options.colors) });
@@ -474,7 +485,7 @@ export async function clipFrames(clip, options) {
     video.pause(); video.removeAttribute('src'); video.load(); video.remove();
     URL.revokeObjectURL(url);                                     // the recording is let go here: nothing else holds it
   }
-  return { frames, width: W, height: H };
+  return { frames, width: W, height: H, zero: zero || 0 };
 }
 
 // Films a pass with the real camera: as a recording read afterwards, where the browser can, and failing that
@@ -486,11 +497,15 @@ async function realFilm(m) {
   if (!m.alive) { return { frames: [], width: 0, height: 0 }; }
   filmed(m);
   try {
-    const shot = await clipFrames(clip, { colors: m.plan.color, every: 1 / 20, speed: 2, seconds: m.plan.filmed + 1, holder: m.replay,
+    // When the code is due, by the recording's own clock (which starts when the recording began), and from when
+    // the film is wanted: the lights go dark `lead` seconds before the code, having perhaps shown how far the
+    // mapping has got until then. Whatever is before that dark would only mislead the reader, so it is left out.
+    const due = m.codeAt - clip.began, from = Math.max(0, due - Math.max(0.2, m.lead - 0.4));
+    const shot = await clipFrames(clip, { colors: m.plan.color, every: 1 / 20, speed: 2, seconds: m.plan.filmed + due, from, holder: m.replay,
       progress: (share) => { m.reading.textContent = `Reading the film… ${Math.round(100 * share)}%`; } });
     shot.how = 'recorded, ' + (clip.type || '?') + ', ' + (clip.size / 1048576).toFixed(1) + ' MB';
     // (where in the recording the code is due: the recording's own clock starts when it began)
-    if (shot.frames.length && m.codeAt) { shot.expect = shot.frames[0].t + (m.codeAt - clip.began); }
+    shot.expect = shot.zero + due;
     clip = null;
     if (shot.frames.length < 3 * (m.plan.filmed + 0.6)) { throw new Error(`The recording gave too few pictures to read (${shot.frames.length}).`); }
     return shot;
@@ -533,7 +548,8 @@ async function liveFilm(m) {
     on = false;
     clearInterval(timer);
   }
-  return { frames, width: W, height: H, how: 'frame by frame', expect: m.codeAt };
+  const wanted = m.codeAt - Math.max(0.2, (m.lead || 0.6) - 0.4);           // (as with a recording: nothing from before the dark)
+  return { frames: frames.filter((f) => f.t >= wanted), width: W, height: H, how: 'frame by frame', expect: m.codeAt };
 }
 
 // TEST MODE (temporary: see testmode.py): the pretend camera's film, made in a moment. The pretend lights are not

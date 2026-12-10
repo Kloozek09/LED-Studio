@@ -268,6 +268,22 @@ flashing code was not found in the film". What came of it:
   tapped by an owner who wanted it mirrored, and turned it off. It now says "Mirror is ON (left and right
   swapped). Tap to turn it off" or "Mirror is OFF. Tap to swap left and right".
 
+## The sixth real run (9 December 2026, 21:12): the progress display got into the film
+
+The first run with the lights showing red, yellow and green between passes: 376 and 374 lights read, then 87
+(steadied by 100 px), then two passes with "the flashing code was not found" (0.08 and 0.13 for how well the film
+follows the code, where good films score 0.4 to 0.7 at that stage). The display was the cause. It is still lit
+when the next pass's recording begins, so each film now began with every light lit in colors, where the reader
+takes whatever is before the code for dark. A pretend film made that way fails the same.
+
+- The page asks for **a full second of dark before the code** (`lead` in `api/map/flash`; it was 0.6 s), and
+  **takes no frames out of the recording from before that dark** (`from` in `clipFrames`): the film the reader
+  gets begins in the dark, as it always did before the display existed.
+- **A second reading** without following the hand, where the first found nothing or followed the picture further
+  than a hand moves (4% of it): whichever finds more is kept, and the pass's data says so (`trace.instead`).
+- Earlier that evening the phone had gone on using the mapper it loaded hours before, through several fixes:
+  the mapper and the reader are now fetched afresh each time the mapping screen is opened, and name their build.
+
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing
