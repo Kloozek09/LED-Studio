@@ -127,7 +127,7 @@ var Compose = (function () {
     var n = strip.ledCount, i, X = new Array(n), Y = new Array(n), Z = new Array(n);
     for (i = 0; i < n; i++) { var led = strip.ledAtIndex(i); X[i] = led.x || 0; Y[i] = led.y || 0; Z[i] = led.z || 0; }
     var c = { n: n, U: new Float32Array(n), V: new Float32Array(n), R: new Float32Array(n), S: new Float32Array(n),
-      PX: new Float32Array(n), PY: new Float32Array(n), PZ: new Float32Array(n), shape: lay };
+      PX: new Float32Array(n), PY: new Float32Array(n), PZ: new Float32Array(n), shape: lay, strip: strip };       // (strip: the lights as they were given)
     var xLo = percentile(X, 0.01), xHi = percentile(X, 0.99), yLo = percentile(Y, 0.01), yHi = percentile(Y, 0.99), zLo = percentile(Z, 0.01), zHi = percentile(Z, 0.99);
     var ex = (xHi - xLo) || 1e-6, ey = (yHi - yLo) || 1e-6, ez = (zHi - zLo) || 1e-6;
     var mx = percentile(X, 0.5), mz = percentile(Z, 0.5), my = (yLo + yHi) / 2;
@@ -1010,6 +1010,23 @@ var Compose = (function () {
   ];
   var BY_ID = Object.create(null);
   TYPES.forEach(function (ty) { BY_ID[ty.id] = ty; });
+  // Another kind of layer, from outside this file (runtime/Presets.js adds the ones that were effect scripts).
+  function add(ty) {
+    if (!ty || !ty.id || BY_ID[ty.id]) { return; }
+    TYPES.splice(TYPES.length - 1, 0, ty);                // (before "One of my effects", which stays last)
+    BY_ID[ty.id] = ty;
+  }
+  // A composition that is one layer of a kind that was an effect script (ty.own says so, and keeps the script's
+  // own list of settings) is that effect and nothing else: it offers the settings the script offered, under the
+  // same names and in the same order, so that what was chosen for it on a phone still holds. Returns its kind.
+  function ownKind(comp) {
+    var Ls = comp && comp.layers;
+    if (!Ls || Ls.length !== 1 || !Ls[0] || Ls[0].hidden) { return null; }
+    var ty = BY_ID[Ls[0].type];
+    return ty && ty.own ? ty : null;
+  }
+  function hex0x(hex) { return '0x' + String(hex || '#000000').replace('#', '').toUpperCase(); }
+  function hexHash(text) { return '#' + String(text).replace('#', '').replace('0x', '').toLowerCase().slice(0, 6); }
   var BLENDS = [{ id: 'normal', name: 'Covers what is underneath' }, { id: 'add', name: 'Adds its light on top' }, { id: 'multiply', name: 'Tints what is underneath' }];
   var ROOT = typeof self !== 'undefined' ? self : this;
 
@@ -1064,7 +1081,30 @@ var Compose = (function () {
 
   // What a wizard effect offers on the mobile view's "Adjust". (Not the loop length: a setting chosen on a phone
   // is kept when the effect is changed in the wizard, so it would stop the wizard's own length taking effect.)
-  function settings() {
+  function settings(comp) {
+    var ty = ownKind(comp);
+    if (ty) {
+      // The script's own settings, starting where the composition has them: its length, the layer's numbers, and
+      // the layer's colors (as the palette they are, if they are one of the script's; else in place of its first).
+      var L = comp.layers[0];
+      return ty.own.settings.map(function (s) {
+        var out = JSON.parse(JSON.stringify(s));
+        if (s.paramName === 'seconds') {
+          var secs = Number(comp.seconds);
+          if (secs > 0) { out.defaultValue = secs; out.minValue = Math.min(s.minValue, secs); out.maxValue = Math.max(s.maxValue, secs); }
+        } else if (s.type === 'color-well') {
+          var keys = ty.own.wells[s.paramName], mine = keys.map(function (k) { return hex0x((L.colors || {})[k.key] || k.def); });
+          var at = -1;
+          out.options.forEach(function (opt, k) { if (at < 0 && opt.length === mine.length && opt.every(function (h, j) { return hex0x(hexHash(h)) === mine[j]; })) { at = k; } });
+          if (at < 0) { at = s.defaultValue; out.options[at] = mine; }
+          out.defaultValue = at;
+        } else {
+          var v = (L.p || {})[s.paramName];
+          if (typeof v === 'number' && isFinite(v)) { out.defaultValue = v; }
+        }
+        return out;
+      });
+    }
     return [
       { paramName: 'speed', title: 'Speed', type: 'slider', defaultValue: 5, minValue: 1, maxValue: 10 },
       { paramName: 'brightness', title: 'Brightness', type: 'slider', defaultValue: 10, minValue: 1, maxValue: 10 }
@@ -1075,6 +1115,21 @@ var Compose = (function () {
   function animation(comp, chosen) {
     var strip = defaultStrip, n = strip.ledCount, fps = strip.maxFrameRate || 12, opts = {};
     (chosen || []).forEach(function (s) { if (s) { opts[s.paramName] = s.defaultValue; } });
+    var own = ownKind(comp);
+    if (own) {
+      // An effect that was a script: what is chosen for it comes under the script's own names (see settings).
+      var mine = JSON.parse(JSON.stringify(comp.layers[0]));
+      mine.p = mine.p || {}; mine.colors = mine.colors || {};
+      (chosen || []).forEach(function (s) {
+        if (!s || s.paramName === 'seconds') { return; }
+        if (s.type === 'color-well') {
+          var palette = (s.options || [])[s.defaultValue] || [], keys = own.own.wells[s.paramName] || [];
+          keys.forEach(function (k, j) { if (palette[j] !== undefined) { mine.colors[k.key] = hexHash(palette[j]); } });
+        } else if (own.params.some(function (q) { return q.key === s.paramName; }) && isFinite(Number(s.defaultValue))) { mine.p[s.paramName] = Number(s.defaultValue); }
+      });
+      comp = { name: comp.name, shape: comp.shape, base: comp.base, room: comp.room, layers: [mine], seconds: opts.seconds !== undefined && Number(opts.seconds) > 0 ? Number(opts.seconds) : comp.seconds };
+      opts = {};                                          // (a setting of its own called "speed" or "brightness" is the layer's, not the loop's)
+    }
     var designed = Math.max(1, Math.min(600, Number(comp.seconds) || 12));
     var speed = opts.speed === undefined ? 5 : Number(opts.speed);
     var seconds = designed * Math.pow(2, (5 - speed) / 2.5);              // 10 plays it four times as fast, 1 about three times slower
@@ -1085,13 +1140,13 @@ var Compose = (function () {
     // one set of lights alone, it is an ordinary effect.
     var room = comp.room && strip.parts && strip.parts.length ? strip.parts : null;
     var c = measure(strip, room ? 'room' : (SHAPE_BY_ID[comp.shape] || SHAPES[0]).lay);
-    c.seconds = designed;
+    c.seconds = designed; c.frames = frames; c.fps = fps;
     var partC = [];
     function ownC(k) {                                   // one set of lights measured by itself, as its own shape
       if (!partC[k]) {
         var own = room[k].own || [];
         partC[k] = measure({ ledCount: room[k].count, ledAtIndex: function (i) { return { x: own[3 * i] || 0, y: own[3 * i + 1] || 0, z: own[3 * i + 2] || 0 }; } }, room[k].lay || 'cone');
-        partC[k].seconds = designed;
+        partC[k].seconds = designed; partC[k].frames = frames; partC[k].fps = fps;
       }
       return partC[k];
     }
@@ -1160,7 +1215,9 @@ var Compose = (function () {
     }
     var anim = Animation.animationWithFrameInterval(1 / fps);
     anim.title = comp.name || 'Effect';
-    var R = new Float32Array(n), G = new Float32Array(n), B = new Float32Array(n), o = [0, 0, 0, 0], i, j, f;
+    // (an effect that was a script gives its colors to the last place, as it did: kept as it gives them)
+    var Kept = stack.some(function (x) { return x.ty.own; }) ? Float64Array : Float32Array;
+    var R = new Kept(n), G = new Kept(n), B = new Kept(n), o = [0, 0, 0, 0], i, j, f;
     var baseW = baseWarm ? 1 : 0, base0 = baseWarm ? [0, 0, 0] : base;
     for (f = 0; f < frames; f++) {
       var t = f / frames, frame = Frame.frameWithLedCount(n);
@@ -1209,6 +1266,6 @@ var Compose = (function () {
   }
 
   return { SHAPES: SHAPES, TYPES: TYPES, BLENDS: BLENDS, type: function (id) { return BY_ID[id]; }, shape: function (id) { return SHAPE_BY_ID[id] || SHAPES[0]; },
-    model: model, newLayer: newLayer, settings: settings, animation: animation,
+    model: model, newLayer: newLayer, settings: settings, animation: animation, add: add,
     kelvin: kelvin, kelvinOf: kelvinOf, KELVIN: { min: KELVIN_MIN, max: KELVIN_MAX, step: KELVIN_STEP } };
 })();

@@ -5,7 +5,7 @@
 // The server sends this file with the script library already joined on in front of it, so that nothing has to be
 // loaded from here (and its Content-Security-Policy can forbid loading anything at all). Served plain, as a file,
 // it fetches the library itself.
-if (typeof Compose === 'undefined') { importScripts('../runtime/Color.js', '../runtime/Frame.js', '../runtime/Led.js', '../runtime/Compose.js'); }
+if (typeof Compose === 'undefined') { importScripts('../runtime/Color.js', '../runtime/Frame.js', '../runtime/Led.js', '../runtime/Compose.js', '../runtime/Presets.js'); }
 
 // An effect script only needs to do sums and hand back frames. So before any script runs, everything that
 // reaches outside this worker is taken away: the network, loading more code, other workers, storage. A script

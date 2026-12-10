@@ -105,6 +105,7 @@ STATIC = {
     "/runtime/Frame.js": (os.path.join("runtime", "Frame.js"), "text/javascript; charset=utf-8"),
     "/runtime/Led.js": (os.path.join("runtime", "Led.js"), "text/javascript; charset=utf-8"),
     "/runtime/Compose.js": (os.path.join("runtime", "Compose.js"), "text/javascript; charset=utf-8"),  # Effect Wizard effects
+    "/runtime/Presets.js": (os.path.join("runtime", "Presets.js"), "text/javascript; charset=utf-8"),  # the kinds of layer that were effect scripts
     "/layout.json": ("layout.json", "application/json; charset=utf-8"),      # the same file LED Studio edits
     # mapping the lights with the phone's camera: the screen, and the sums that read the film (the Studio's own copy)
     "/mapview.js": ("mapview.js", "text/javascript; charset=utf-8"),
@@ -117,7 +118,7 @@ MAX_DESIGN = 40 * 1024 * 1024
 # worker load nothing and connect to nothing: no requests to this server, the lights or the internet.
 # 'unsafe-eval' is what lets it run an effect script at all.
 WORKER_POLICY = "default-src 'none'; script-src 'unsafe-eval'; connect-src 'none'"
-WORKER_LIBRARY = ("Color.js", "Frame.js", "Led.js", "Compose.js")
+WORKER_LIBRARY = ("Color.js", "Frame.js", "Led.js", "Compose.js", "Presets.js")
 
 
 def effect_runner(path):
