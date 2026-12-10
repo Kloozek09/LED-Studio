@@ -999,8 +999,7 @@ function check(w, problem) {
   where.addEventListener('change', () => { w.into = where.value; showWhere(); });
   showWhere();
   const unmapped = r.report.some((x) => !x.mapped3d);
-  // (a string of lights has a map in its controller, and can be mapped here with a phone; the others are laid out already)
-  const strings = (r.controllers || []).every((c) => !c.kind);
+  const strings = isStrings(r);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
     el('p', { textContent: `${strings ? Number(n).toLocaleString() + (n === 1 ? ' LED' : ' LEDs') : lights(n)} ${holders(r.controllers, L.devices.length)}.` }),
@@ -1057,6 +1056,31 @@ function holders(controllers, count) {
 }
 
 
+// A string of lights has a map in its controller, and can be mapped here with a phone's camera; the other kinds
+// are laid out already.
+const isStrings = (r) => (r.controllers || []).every((c) => !c.kind);
+
+// After "Map with LED Studio": where a phone opens the mobile view to map the lights (the secure address, which
+// its camera needs), and where it opens it the rest of the time. False if the server has no secure port: the
+// usual last step is shown then.
+async function mapWith(w) {
+  let at = null;
+  try { at = await (await fetch('api/advanced')).json(); } catch (err) { /* an older server */ }
+  if (!w.alive) { return true; }
+  if (!at || !at.secure) { return false; }
+  // (opened on this computer itself, the page's own address is no use to a phone: the server says what is)
+  const here = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
+  const host = here ? at.address || "<this computer's address>" : location.hostname;
+  show(w, 4, 'Map with LED Studio', [
+    el('div', { className: 'setup-address', textContent: `https://${host}:${at.secure}/` }),
+    el('p', { textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' }),
+    el('p', { className: 'setup-after', textContent: 'Once devices or scenes are mapped you can continue using the standard address.' }),
+    el('div', { className: 'setup-address plain', textContent: `http://${host}:${at.remote}/` })
+  ], [['Open LED Studio', () => location.reload(), 'primary']]);
+  w.firstRun = true;      // the page behind is out of date now: the only way on is to reload
+  return true;
+}
+
 async function save(w) {
   const r = w.read;
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
@@ -1091,6 +1115,7 @@ async function save(w) {
     return;
   }
   if (!w.alive) { return; }
+  if (isStrings(r) && await mapWith(w)) { return; }
   const remote = location.origin + '/';
   show(w, 4, 'Your lights are ready', [
     el('p', { textContent: `${lights(r.layout.ledCount)} ${holders(r.controllers, r.layout.devices.length)} ${w.into && w.savedName ? 'have joined the scene "' + w.savedName + '"' : 'are set up' + (w.savedName ? ' as the scene "' + w.savedName + '"' : '')}. What to do next:` }),

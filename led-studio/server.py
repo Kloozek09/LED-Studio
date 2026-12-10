@@ -1471,8 +1471,26 @@ def drop_pending(token=None):
             PENDING.clear()
 
 
+def home_address():
+    """The address phones on the home network reach this machine at, or None: no network just now, or this is a
+    container, whose own address is not the one the computer it runs on is reached at."""
+    if os.path.exists("/.dockerenv") or os.path.exists("/run/.containerenv"):
+        return None
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(("192.0.2.1", 9))              # nothing is sent: this only asks which address would be used
+            found = probe.getsockname()[0]
+        finally:
+            probe.close()
+        return found if ipaddress.ip_address(found).is_private and not found.startswith("127.") else None
+    except (OSError, ValueError):
+        return None
+
+
 def port_settings():
     return {"remote": PORTS["remote"], "studio": PORTS["studio"], "fixed": FIXED_PORT is not None, "default": DEFAULT_PORT,
+            "secure": SECURE["port"], "address": home_address(),
             "folder": HERE, "data": MAIN_DATA, "python": sys.version.split()[0]}
 
 
