@@ -8,13 +8,17 @@
 // also make a map in 3D. The map then replaces the scene's map (the one it replaces is kept: LED Studio's mapping
 // tools can bring it back).
 //
+// The film itself is never kept. It is held in the phone's memory while it is being taken, read there the moment
+// the flashing stops, and let go: what is kept of a pass is where each light was found, and one still picture.
+// Nothing of it is sent anywhere but that (keepPass).
+//
 // A browser lets a page use the camera only over a secure connection, so this needs the server's secure port
 // (server.py, secure.py); from the ordinary address it says where to go instead.
 //
 // TEST MODE (temporary: see testmode.py): a server started with --test has pretend lights, which no camera can
 // film. There this offers a pretend camera (tools/mapper/sim.mjs, handed out as /pretend-camera.js) that films
 // them as a real one would, from six places round them.
-import { flashPlan, readFilm, stackViews, checkViews, solve3d, toLayout, fillGaps } from './mapper.js';
+import { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } from './mapper.js';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -129,7 +133,6 @@ function start(m) {
   // reads it); and how bright. Chosen here, before the first pass.
   if (m.color === undefined) { m.color = true; m.level = 0.4; }
   m.plan = flashPlan(a.parts, { color: m.color });
-  m.long = a.parts > 150 ? 640 : 480;                             // many small parts want a finer picture
   const seconds = Math.ceil(m.plan.seconds + 2);
   const pick = (label, options, now, set) => {
     const select = el('select', {}, ...options.map(([value, text]) => el('option', { value: String(value), textContent: text, selected: value === now })));
@@ -168,7 +171,7 @@ function start(m) {
 async function camera(m) {
   show(m, [el('p', { className: 'hint', textContent: 'Starting the camera. If the phone asks, allow it.' })]);
   try {
-    m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } } });
+    m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch (err) {
     show(m, [el('p', { className: 'map-bad', textContent: 'The camera could not be started' + (err && err.name === 'NotAllowedError' ? ': it was not allowed. Allow the camera for this page in the browser\'s settings, then try again.' : '.') })],
       [['Back', () => start(m)]]);
@@ -283,7 +286,15 @@ async function film(m) {
   await wait(0.05);                                               // (lets the words show before the sums start)
   const view = readFilm(shot.frames, shot.width, shot.height, m.plan);
   view.stamp = ++m.stamps;
-  if (m.alive) { result(m, shot, view); }
+  // One picture is kept of the film, its brightest frame (the lights all on), to show what was found on. Then the
+  // film is let go, at once: nothing holds it after this, on the phone or anywhere.
+  let best = shot.frames[0], most = -1;
+  for (let j = 0; j < shot.frames.length; j += 2) { let sum = 0; const a = shot.frames[j].lum; for (let q = 0; q < a.length; q += 37) { sum += a[q]; } if (sum > most) { most = sum; best = shot.frames[j]; } }
+  const picture = { width: shot.width, height: shot.height, lum: best.lum, count: shot.frames.length };
+  view.frames = shot.frames.length;
+  shot.frames.length = 0;
+  shot = null;
+  if (m.alive) { result(m, picture, view); }
 }
 
 // Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
@@ -291,23 +302,20 @@ async function realFilm(m) {
   const video = m.video, vw = video.videoWidth, vh = video.videoHeight;
   if (video.paused) { await video.play().catch(() => {}); }
   if (!vw || !vh) { throw new Error('The camera is not giving a picture yet. Try again in a moment.'); }
-  const scale = m.long / Math.max(vw, vh), W = Math.round(vw * scale), H = Math.round(vh * scale);
+  // The film is taken as large as the camera gives it, as far as the phone can hold a film that size in its memory
+  // until it is read: a dozen frames a second are all the code needs, a frame in colors is packed to one and a half
+  // values a pixel (packFrame), and what still would not fit is filmed a little smaller.
+  const colors = m.plan.color, every = 1 / 13, memory = navigator.deviceMemory || 4;
+  const room = (memory >= 8 ? 420 : memory >= 4 ? 300 : 160) * 1048576, long = (m.plan.seconds + 3.2) / every;
+  const scale = Math.min(1, Math.sqrt(room / (long * (colors ? 1.5 : 1) * vw * vh))), W = Math.round(vw * scale / 2) * 2, H = Math.round(vh * scale / 2) * 2;
   const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
   const frames = [];
   let on = true;
-  const colors = m.plan.color;
   const grab = () => {
     const t = performance.now() / 1000;
-    if (!on || frames.length >= 700) { return; }
-    // (in colors a frame is four times the size, and the code needs no more than a dozen frames a second)
-    if (colors && frames.length && t - frames[frames.length - 1].t < 0.062) { return; }
+    if (!on || frames.length >= 400 || (frames.length && t - frames[frames.length - 1].t < every - 0.012)) { return; }
     c.drawImage(video, 0, 0, W, H);
-    const rgba = c.getImageData(0, 0, W, H).data, lum = new Uint8Array(W * H), rgb = colors ? new Uint8Array(3 * W * H) : null;
-    for (let i = 0, p = 0; i < lum.length; i++, p += 4) {
-      lum[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
-      if (rgb) { rgb[3 * i] = rgba[p]; rgb[3 * i + 1] = rgba[p + 1]; rgb[3 * i + 2] = rgba[p + 2]; }
-    }
-    frames.push(rgb ? { t, lum, rgb } : { t, lum });
+    frames.push({ t, ...packFrame(c.getImageData(0, 0, W, H).data, W, H, colors) });
   };
   // every frame the camera gives, where the browser says when there is one; else twenty-five times a second
   const each = video.requestVideoFrameCallback ? () => { grab(); if (on) { video.requestVideoFrameCallback(each); } } : null;
@@ -330,7 +338,7 @@ async function realFilm(m) {
       await wait(0.1);
     }
     // (a camera that stopped giving pictures part way must not pass for a film that shows nothing)
-    if (m.alive && frames.length < (colors ? 4 : 6) * total) {
+    if (m.alive && frames.length < 4 * total) {
       throw new Error(`The camera gave too few pictures to read (${frames.length} in ${Math.round(total)} seconds). Check that nothing else is using the camera, and film again.`);
     }
   } finally {
@@ -352,45 +360,16 @@ async function pretendFilm(m) {
 
 // ---------- what a pass came to, sent to the server ----------
 
-// The film is read here on the phone and goes nowhere. What it came to does: where in the picture each part was
-// found and how surely, with one small still of the lights all on. A few tens of kilobytes, kept by the server
+// The film is read here on the phone, goes nowhere, and is gone by now. What it came to is sent: where in the
+// picture each part was found and how surely, with one small still of the lights all on. A few tens of kilobytes, kept by the server
 // beside the scene's other files, so that the map can be worked out again there (tools/mapper/passes.mjs) and a
-// map that came out wrong can be looked into without the film.
+// map that came out wrong can be looked into. (There is no film to look into: none is ever kept.)
 function keepPass(m, view, still) {
   const found = view.parts.filter(Boolean).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.weight.toFixed(1), p.pixels]);
   const body = { version: 1, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
-    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync }, code: m.plan.color ? 'colors' : 'white', level: m.level || 1,
+    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames }, code: m.plan.color ? 'colors' : 'white', level: m.level || 1,
     devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), pretend: !!m.pretend, browser: navigator.userAgent, still };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
-}
-
-// ---------- a film, sent to the server to be looked into ----------
-
-// When a film reads badly, the film itself says why. This sends it (a line of JSON about it, then every frame's
-// brightness, gzipped where the browser can) to the server, which keeps it on its own computer, where
-// tools/mapper/replay.mjs reads it again. Only when asked: it is, after all, a film of somebody's home.
-async function sendFilm(m, shot, view, button) {
-  button.disabled = true;
-  button.textContent = 'Sending the film…';
-  try {
-    const about = { version: 2, color: !!m.plan.color, level: m.level, width: shot.width, height: shot.height, parts: m.plan.parts, frames: shot.frames.length,
-      times: shot.frames.map((f) => +f.t.toFixed(4)), pretend: !!m.pretend, take: m.takes.length + 1, devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })),
-      browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null,
-      read: { ok: view.ok, problem: view.problem || '', seen: view.seen, shake: view.shake, noise: view.noise, start: view.start, sync: view.sync } };
-    const pieces = [new TextEncoder().encode(JSON.stringify(about) + String.fromCharCode(10))];
-    for (const f of shot.frames) {                                 // (a film in colors: each frame's brightness, then its red, green, blue)
-      pieces.push(f.lum instanceof Uint8Array ? f.lum : Uint8Array.from(f.lum, (v) => Math.max(0, Math.min(255, Math.round(v)))));
-      if (m.plan.color) { pieces.push(f.rgb); }
-    }
-    let body = new Blob(pieces);
-    if (typeof CompressionStream === 'function') { body = await new Response(body.stream().pipeThrough(new CompressionStream('gzip'))).blob(); }
-    const res = await fetch('api/map/film', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body });
-    const said = await res.json().catch(() => ({}));
-    button.textContent = res.ok ? `Sent (${(said.bytes / 1048576).toFixed(1)} MB), kept on the server as ${said.saved}` : (said.error || 'The film could not be sent.');
-  } catch (err) {
-    button.textContent = 'The film could not be sent.';
-    button.disabled = false;
-  }
 }
 
 // ---------- what a film showed ----------
@@ -398,13 +377,17 @@ async function sendFilm(m, shot, view, button) {
 function result(m, shot, view) {
   // the film's brightest frame (the lights all on), with a dot where each part was found, in the color of how sure
   // it now is, and a red ring where a part nobody has found yet ought to be: between its neighbors along the wire
-  let best = shot.frames[0], most = -1;
-  for (let j = 0; j < shot.frames.length; j += 2) { let s = 0; const a = shot.frames[j].lum; for (let p = 0; p < a.length; p += 37) { s += a[p]; } if (s > most) { most = s; best = shot.frames[j]; } }
+  const best = shot;
   const canvas = el('canvas', { width: shot.width, height: shot.height }), c = canvas.getContext('2d');
   const image = c.createImageData(shot.width, shot.height);
   for (let i = 0, p = 0; i < best.lum.length; i++, p += 4) { const v = Math.min(255, best.lum[i] * 0.6); image.data[p] = image.data[p + 1] = image.data[p + 2] = v; image.data[p + 3] = 255; }
   c.putImageData(image, 0, 0);
-  const still = view.ok ? canvas.toDataURL('image/jpeg', 0.55) : '';           // (kept with the pass's data: see keepPass)
+  let still = '';                                                  // (kept with the pass's data, small: see keepPass)
+  if (view.ok) {
+    const small = Math.min(1, 640 / Math.max(shot.width, shot.height)), copy = el('canvas', { width: Math.round(shot.width * small), height: Math.round(shot.height * small) });
+    copy.getContext('2d').drawImage(canvas, 0, 0, copy.width, copy.height);
+    still = copy.toDataURL('image/jpeg', 0.55);
+  }
   const total = m.plan.parts, n = m.takes.length, before = foundBy(m), check = view.ok ? sureness(m, view) : sureness(m);
   let fresh = 0;
   if (view.ok) {
@@ -442,7 +425,7 @@ function result(m, shot, view) {
     !view.ok ? el('p', { className: 'map-bad', textContent: view.problem })
       : n > 0 && check.pairs.filter((p) => p.b === n).every((p) => p.shared < 6) ? el('p', { className: 'map-warn', textContent: 'This pass shares hardly any lights with the earlier ones, so it cannot be fitted to them. Film from nearer where an earlier pass was filmed, so that some of the same lights are in both.' })
         : n > 0 && check.pairs.filter((p) => p.b === n).every((p) => !p.sound && p.shared >= 16) ? el('p', { className: 'map-warn', textContent: 'This pass does not agree with the earlier ones about the lights they share: the phone may have moved while filming. Better to film it again.' })
-        : view.shake >= 6 ? el('p', { className: 'map-warn', textContent: 'The phone moved a good deal during this film. Propping it against something gives a better map.' })
+        : view.shake >= 6 * Math.max(1, Math.round(Math.max(shot.width, shot.height) / 640)) ? el('p', { className: 'map-warn', textContent: 'The phone moved a good deal during this film. Propping it against something gives a better map.' })
           : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half were found. If the rest are out of the picture or hidden from here, keep this and do another pass from where they show. If they were in plain view, move closer and film again.' }) : null,
     view.ok ? el('p', { className: 'hint', textContent: (n === 0
       ? 'Yellow dots are lights this pass found: found once, they need a second pass from another place to be sure of. '
@@ -451,8 +434,7 @@ function result(m, shot, view) {
   ], [
     view.ok ? ['Keep this pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
     ['Film again from here', () => film(m), view.ok ? 'ghost' : 'primary'],
-    n ? ['Back without keeping it', () => ready(m), 'ghost'] : null,
-    ['For fixing problems: send the whole film to the server (large)', (ev) => sendFilm(m, shot, view, ev.currentTarget), 'ghost']
+    n ? ['Back without keeping it', () => ready(m), 'ghost'] : null
   ]);
 }
 

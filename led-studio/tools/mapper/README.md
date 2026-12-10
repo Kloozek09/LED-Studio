@@ -160,20 +160,30 @@ white, and full, medium or low brightness, to find out.
 
 The film never leaves the phone. Each kept pass sends what it came to (`api/map/pass`: where in the picture each
 light was found, how surely, and one small still; about 5 to 60 KB), kept in `map-passes/` beside the scene's
-files. `node passes.mjs [out=<folder>] <pass.json> ...` works the map out again from them. The whole film goes
-only when asked for on the result screen, for fixing the reader, as before.
+files. `node passes.mjs [out=<folder>] <pass.json> ...` works the map out again from them.
 
-## When a real film reads badly
+## The film is never kept
 
-The result screen has "Send this film to the server, to be looked into". The film (every frame's brightness, and
-what the phone made of it) is kept in `map-films/` beside the scene's other files, the twelve newest only, and
-never leaves that computer. Then:
+The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing
+stops, and let go at once: one still picture and the places of the lights are all that is left of it. No film is
+sent to the server, and the server has nothing that would take one. (For a few hours on 9 December 2026 the
+result screen could send a whole film to be looked into; three films from then are still in `map-films/` on the
+owner's computer, and `replay.mjs` reads those. Nothing makes such films any more.)
 
-    node replay.mjs <film>            what mapper.js makes of it now, beside what the phone found
-    node replay.mjs <film> picture    and a picture of the lights all on, a mark on every part found
-    node replay.mjs <film> frames     and a picture of every step of the code as filmed
+So what goes wrong with a real film has to be worked out from what the phone sends of each kept pass
+(`map-passes/`, read by `passes.mjs`), from the bench, and from those three.
 
-A real film that reads badly is worth more than any pretend one: mend mapper.js until `replay` reads it, then run
-the bench to see that nothing else got worse.
+## The camera's full size
+
+The phone films as large as its camera gives (full HD is asked for), as far as its memory can hold a film of that
+size until it is read: thirteen frames a second in place of every frame (the code needs no more), a frame in colors
+packed to one and a half values a pixel (`packFrame`: brightness for every pixel, two color values for every square
+of four, as cameras pack pictures themselves), and whatever still would not fit filmed a little smaller. The
+reader takes any size: what it measured in pixels of a 640-long picture it now measures in `hop`s, and it looks for
+a frame's slide hop by hop before putting it right to the pixel.
+
+`node hires.mjs` films pretend lights at 480x270 as the bench does, then at 1440x810 and 1920x1080 with the hand
+wandering that many times further, at thirteen frames a second, in colors, packed: the same lights found, as near
+or nearer (0.1 to 0.6 px of the small picture), read in 1.2 to 2.3 seconds on a desktop.
 
 First tried with a real phone and a real light on 9 December 2026; how well real films read is not yet known.

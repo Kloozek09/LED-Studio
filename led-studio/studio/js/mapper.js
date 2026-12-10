@@ -66,6 +66,29 @@ export function flashPlan(parts, options = {}) {
   return { parts, bits, steps, seconds: at, color: !!options.color };
 }
 
+// ---------- a frame of film, as the reader takes it ----------
+// From the red, green, blue (and a fourth value, unused) of every pixel, as a browser's canvas gives them: the
+// frame's brightness and, for a film in colors, its colors packed as a camera packs them itself, the brightness
+// of every pixel and two color values for every square of four (cb: how much bluer than bright, cr: how much
+// redder, halved, about 128). That is one and a half values a pixel in place of four, which is what lets a phone
+// hold a film of large pictures. Returns { lum } or { lum, cb, cr }.
+export function packFrame(rgba, width, height, colors) {
+  const N = width * height, lum = new Uint8Array(N);
+  for (let i = 0, p = 0; i < N; i++, p += 4) { lum[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8; }
+  if (!colors) { return { lum }; }
+  const cw = (width + 1) >> 1, ch = (height + 1) >> 1, cb = new Uint8Array(cw * ch), cr = new Uint8Array(cw * ch);
+  for (let cy = 0; cy < ch; cy++) {
+    for (let cx = 0; cx < cw; cx++) {
+      let blue = 0, red = 0, n = 0;
+      for (let y = 2 * cy; y < Math.min(height, 2 * cy + 2); y++) {
+        for (let x = 2 * cx; x < Math.min(width, 2 * cx + 2); x++) { const i = y * width + x; blue += rgba[4 * i + 2] - lum[i]; red += rgba[4 * i] - lum[i]; n++; }
+      }
+      cb[cy * cw + cx] = Math.max(0, Math.min(255, Math.round(blue / n / 2) + 128)); cr[cy * cw + cx] = Math.max(0, Math.min(255, Math.round(red / n / 2) + 128));
+    }
+  }
+  return { lum, cb, cr };
+}
+
 // ---------- 2. reading one viewpoint's film ----------
 
 function percentile(values, p) {
@@ -75,7 +98,8 @@ function percentile(values, p) {
 }
 
 // frames: [{ t: seconds, lum: Uint8Array or Float32Array of width * height brightness values, and for a plan in
-// colors also rgb: Uint8Array of 3 * width * height, red green blue for each pixel }], in order of time,
+// colors also its colors: rgb, a Uint8Array of 3 * width * height, red green blue for each pixel, or cb and cr as
+// packFrame packs them }], in order of time,
 // all filmed from one place. Returns { ok, problem, parts: [null or { id, x, y, weight, pixels, ax, ay }], seen,
 // width, height, start, shake } with x, y in pixels of the frames.
 export function readFilm(frames, width, height, plan, options = {}) {
@@ -185,6 +209,10 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const key = frames[line.settled[onSteps[0]][line.settled[onSteps[0]].length >> 1]].lum;
   const dim = new Float32Array(N);
   { let n = 0; for (const i of offSteps) { for (const j of line.settled[i]) { const a = frames[j].lum; for (let q = 0; q < N; q++) { dim[q] += a[q]; } n++; } } for (let q = 0; q < N; q++) { dim[q] /= n || 1; } }
+  // (The reader was made on pictures some 500 to 640 pixels long. In a larger one everything is that many times
+  // larger in pixels, a hand's wandering too: `hop` is how many. A slide is first looked for hop by hop, as far as
+  // before in terms of the picture, and then put right to the pixel.)
+  const hop = Math.max(1, Math.round(Math.max(width, height) / 640));
   const reach = options.shake === undefined ? 8 : options.shake;
   const watch = live.length > 7000 ? live.filter((_, i) => i % Math.ceil(live.length / 7000) === 0) : live;
   // (how bright the light's brightest pixels are in the all-on picture: a frame with little lit is exposed brighter
@@ -206,14 +234,18 @@ export function readFilm(frames, width, height, plan, options = {}) {
     let total = 0;
     for (let n = 1; n < bright.length; n += 2) { bright[n] *= level; total += bright[n]; }
     let least = Infinity;
+    const spilt = (sx, sy) => {                                    // how much light falls where there should be none, slid so
+      let over = 0;
+      for (let n = 0; n < bright.length; n += 2) {
+        const q = bright[n], x = q % width - sx, y = (q / width | 0) - sy;
+        const allowed = x >= 0 && x < width && y >= 0 && y < height ? lit[y * width + x] : 0;
+        if (bright[n + 1] > allowed) { over += bright[n + 1] - allowed; }
+      }
+      return over;
+    };
     for (let dy = -reach; dy <= reach; dy++) {
       for (let dx = -reach; dx <= reach; dx++) {
-        let over = 0;
-        for (let n = 0; n < bright.length; n += 2) {
-          const q = bright[n], x = q % width - dx, y = (q / width | 0) - dy;
-          const allowed = x >= 0 && x < width && y >= 0 && y < height ? lit[y * width + x] : 0;
-          if (bright[n + 1] > allowed) { over += bright[n + 1] - allowed; }
-        }
+        const over = spilt(dx * hop, dy * hop);
         spill[(dy + reach) * side + dx + reach] = over;
         if (over < least) { least = over; }
       }
@@ -222,14 +254,25 @@ export function readFilm(frames, width, height, plan, options = {}) {
     for (let dy = -reach; dy <= reach; dy++) {
       for (let dx = -reach; dx <= reach; dx++) {
         if (spill[(dy + reach) * side + dx + reach] > least + 0.002 * total) { continue; }
-        const off = (dx - from[0]) ** 2 + (dy - from[1]) ** 2;
-        if (off < small) { small = off; bx = dx; by = dy; }
+        const off = (dx * hop - from[0]) ** 2 + (dy * hop - from[1]) ** 2;
+        if (off < small) { small = off; bx = dx * hop; by = dy * hop; }
         x0 = Math.min(x0, dx); x1 = Math.max(x1, dx); y0 = Math.min(y0, dy); y1 = Math.max(y1, dy);
       }
     }
     // (loose: slides far apart fit equally well, as when all that is lit lies along one straight line, so this frame
     // cannot say how it was slid along that line)
-    return [bx, by, Math.max(x1 - x0, y1 - y0) > 4];
+    const loose = Math.max(x1 - x0, y1 - y0) > 4;
+    if (hop > 1) {                                                 // to the pixel, round where the hops put it
+      let best = Infinity, fx = bx, fy = by;
+      for (let dy = by - hop + 1; dy < by + hop; dy++) {
+        for (let dx = bx - hop + 1; dx < bx + hop; dx++) {
+          const over = spilt(dx, dy) * (1 + 1e-4 * ((dx - bx) ** 2 + (dy - by) ** 2));
+          if (over < best) { best = over; fx = dx; fy = dy; }
+        }
+      }
+      bx = fx; by = fy;
+    }
+    return [bx, by, loose];
   };
   let known = [];
   const steady = (settled) => {                                   // works out the slide of every frame that shows something lit
@@ -302,7 +345,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const label = new Int32Array(N).fill(-1), weight = new Float32Array(N);
   const strength = new Float32Array(L), sure = new Float32Array(L), which = new Int32Array(L).fill(-1);
   {
-    const pairs = [], inColors = !!plan.color && !!frames[0].rgb;
+    const pairs = [], inColors = !!plan.color && !!(frames[0].rgb || frames[0].cb);
     // In colors, each step and its opposite are compared color by color: a step carries a bit in each. A camera
     // does not see the three colors equally (and a light is not equally bright in them), so how far apart a pixel's
     // two readings are is measured against how far that pixel swings in that color between all on and all off.
@@ -311,8 +354,14 @@ export function readFilm(frames, width, height, plan, options = {}) {
       const colorOf = (list, c) => {                                // a step's frames, steadied and averaged, in one color
         const sum = new Float32Array(L);
         for (const j of list) {
-          const [dx, dy] = shift(j), a = frames[j].rgb;
-          for (let n = 0; n < L; n++) { const q = live[n], x = Math.min(width - 1, Math.max(0, q % width + dx)), y = Math.min(height - 1, Math.max(0, (q / width | 0) + dy)); sum[n] += a[3 * (y * width + x) + c]; }
+          const [dx, dy] = shift(j), f = frames[j], a = f.rgb, cw = (width + 1) >> 1;
+          for (let n = 0; n < L; n++) {
+            const q = live[n], x = Math.min(width - 1, Math.max(0, q % width + dx)), y = Math.min(height - 1, Math.max(0, (q / width | 0) + dy)), i = y * width + x;
+            if (a) { sum[n] += a[3 * i + c]; continue; }
+            // (packed colors: see packFrame)
+            const bright = f.lum[i], k = (y >> 1) * cw + (x >> 1), red = bright + 2 * (f.cr[k] - 128), blue = bright + 2 * (f.cb[k] - 128);
+            sum[n] += c === 0 ? red : c === 2 ? blue : (256 * bright - 77 * red - 29 * blue) / 150;
+          }
         }
         for (let n = 0; n < L; n++) { sum[n] /= list.length; }
         return sum;
@@ -398,7 +447,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
     if (list.length < 2) { return list.slice(); }
     const where = list.map(at), gap = (i, j) => Math.hypot(where[i][0] - where[j][0], where[i][1] - where[j][1]);
     const nearest = where.map((_, i) => { let d = Infinity; for (let j = 0; j < where.length; j++) { if (j !== i) { d = Math.min(d, gap(i, j)); } } return d; });
-    const link = Math.min(widest, Math.max(6, 2.5 * percentile(nearest, 0.5)));
+    const link = Math.min(widest, Math.max(6 * hop, 2.5 * percentile(nearest, 0.5)));
     const group = list.map((_, i) => i), root = (i) => { while (group[i] !== i) { group[i] = group[group[i]]; i = group[i]; } return i; };
     for (let i = 0; i < list.length; i++) { for (let j = i + 1; j < list.length; j++) { if (gap(i, j) <= link) { group[root(i)] = root(j); } } }
     const merged = new Map();
@@ -411,7 +460,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const main = clusters.map((list) => list[0] || null);
   const strides = [];
   for (let k = 1; k < P; k++) { if (main[k] && main[k - 1]) { const a = at(main[k]), b = at(main[k - 1]); strides.push(Math.hypot(a[0] - b[0], a[1] - b[1])); } }
-  const stride = Math.max(4, percentile(strides, 0.5) || 0);
+  const stride = Math.max(4 * hop, percentile(strides, 0.5) || 0);
   // A part sits near its neighbors along the wire. One whose heaviest patch is far from both of them (a reflection,
   // or something else in the room that happened to flicker like it) takes a patch that is near them instead, if it
   // has one, and otherwise is left out, to be placed between its neighbors.

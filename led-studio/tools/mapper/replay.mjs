@@ -1,6 +1,6 @@
-// Reads again a film that a phone sent from the mobile view's mapping screen ("Send this film to the server, to
-// be looked into"; the server keeps them in map-films/ beside the scene's other files), and says what mapper.js
-// makes of it now. For finding out why a real film read badly, and for checking that a change to mapper.js mends it.
+// Reads again one of the three films a phone sent on 9 December 2026, when the mapping screen could still send a
+// whole film to be looked into (they are in map-films/ beside the owner's scene). No film is sent or kept any more:
+// the phone reads each and lets it go. This is for those three only: what mapper.js makes of them now.
 //
 //   node replay.mjs <film>            what was found, beside what the phone found at the time
 //   node replay.mjs <film> picture    also writes <film>.png: the lights all on, a mark on every part found

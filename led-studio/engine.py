@@ -2306,7 +2306,8 @@ MAP_PASSES = os.path.join(DATA, "map-passes")
 
 def map_pass(body):
     """Keeps what the phone read from one pass: where in its picture it found each part, how sure, and a small
-    still of the lights all on. A few tens of kilobytes, in place of the film, which stays on the phone. With these
+    still of the lights all on. A few tens of kilobytes. (The film itself is never sent here, nor kept anywhere:
+    the phone reads it and lets it go.) With these
     the map can be worked out again on this computer (tools/mapper/passes.mjs). The sixty newest are kept."""
     raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
     if not isinstance(body.get("found"), list) or len(raw) > 2 * 1024 * 1024:
@@ -2321,30 +2322,6 @@ def map_pass(body):
             os.remove(os.path.join(MAP_PASSES, old))
         except OSError:
             pass
-    return {"saved": name, "bytes": len(raw)}
-
-
-MAP_FILMS = os.path.join(DATA, "map-films")
-MAX_FILM = 200 * 1024 * 1024
-
-
-def map_film(raw):
-    """Keeps a film the mapping screen sent, at its owner's asking, for finding out why it read badly
-    (tools/mapper/replay.mjs reads it again). A line of JSON, then the frames' brightness; gzipped or not. The
-    twelve newest are kept. They never leave this computer."""
-    zipped = raw[:2] == bytes([0x1f, 0x8b])
-    if not zipped and raw[:1] != b"{":
-        raise StudioError("That is not a film.")
-    os.makedirs(MAP_FILMS, exist_ok=True)
-    name = "film-%s%s" % (time.strftime("%Y%m%d-%H%M%S"), ".lsfilm.gz" if zipped else ".lsfilm")
-    with open(os.path.join(MAP_FILMS, name), "wb") as f:
-        f.write(raw)
-    for old in sorted(n for n in os.listdir(MAP_FILMS) if n.startswith("film-"))[:-12]:
-        try:
-            os.remove(os.path.join(MAP_FILMS, old))
-        except OSError:
-            pass
-    note("A mapping film was kept for looking into: %s (%.1f MB)" % (name, len(raw) / 1048576))
     return {"saved": name, "bytes": len(raw)}
 
 
@@ -3698,15 +3675,6 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "Bad preview"})
                 return
             self._send(200, {"saved": uid})
-            return
-        if self.path == "/api/map/film":
-            raw = self._upload(MAX_FILM)
-            try:
-                if not raw:
-                    raise StudioError("That film is too long to keep.")
-                self._send(200, map_film(raw))
-            except StudioError as e:
-                self._send(400, {"error": str(e)})
             return
         if self.path in ("/api/map/flash", "/api/map/save", "/api/map/pass"):     # mapping the lights with the phone's camera
             try:
