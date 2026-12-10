@@ -94,6 +94,9 @@ export function multiply(a, b) {
   return o;
 }
 
+// How large a light is drawn, against the size the pictures were first made at (a quarter larger: easier to see).
+const LIGHT_SIZE = 1.25;
+
 export class TreeViewer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -241,9 +244,9 @@ export class TreeViewer {
     if (behind) { gl.enable(gl.DEPTH_TEST); gl.depthMask(false); }
     gl.useProgram(this.points);
     gl.uniformMatrix4fv(gl.getUniformLocation(this.points, 'uMVP'), false, this.mvp);
-    gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), this.plain ? this.plain * (this.opts.size / 0.3) * h : 0.085 * this.opts.size * (this.few || 1) * h);
+    gl.uniform1f(gl.getUniformLocation(this.points, 'uSize'), LIGHT_SIZE * (this.plain ? this.plain * (this.opts.size / 0.3) * h : 0.085 * this.opts.size * (this.few || 1) * h));
     gl.uniform1f(gl.getUniformLocation(this.points, 'uPlain'), this.plain ? 1 : 0);
-    gl.uniform2f(gl.getUniformLocation(this.points, 'uClamp'), this.plain ? 3 : 2, this.plain ? 96 : 256);
+    gl.uniform2f(gl.getUniformLocation(this.points, 'uClamp'), LIGHT_SIZE * (this.plain ? 3 : 2), LIGHT_SIZE * (this.plain ? 96 : 256));
     gl.uniform1f(gl.getUniformLocation(this.points, 'uExposure'), this.opts.exposure);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uHalo'), this.opts.halo);
     gl.uniform1f(gl.getUniformLocation(this.points, 'uOff'), this.opts.showOff ? 1 : 0);

@@ -627,7 +627,7 @@
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, w, h);
     ctx.globalCompositeOperation = 'lighter';
-    const r = Math.max(0.6, w / 190), base = frame * p.count * 3, xy = p.xy;       // small dots, as in LED Studio
+    const r = Math.max(0.75, w / 152), base = frame * p.count * 3, xy = p.xy;      // small dots, as in LED Studio (a quarter larger than they first were)
     // Where the lights go: as LED Studio places them (shape.js), a unit across worth a unit up, fitted to this
     // picture whatever its shape. (A picture stored before that keeps the places it was made with until LED
     // Studio moves it, which it does by itself the next time it is opened.)

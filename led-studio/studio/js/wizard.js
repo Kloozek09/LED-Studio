@@ -717,7 +717,7 @@ export function createWizard(host) {
       const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
       if (r + g + b < 30) { continue; }
       ctx.fillStyle = `rgb(${r},${g},${b})`;
-      ctx.fillRect(x0 + k * t.xy[2 * i] - 1, y0 - k * t.xy[2 * i + 1] - 1, 2, 2);
+      ctx.fillRect(x0 + k * t.xy[2 * i] - 1.25, y0 - k * t.xy[2 * i + 1] - 1.25, 2.5, 2.5);
     }
   }
 

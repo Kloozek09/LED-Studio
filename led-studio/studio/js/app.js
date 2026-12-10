@@ -489,7 +489,7 @@ function paintThumb(canvas, t, f) {
     const r = t.bytes[base + 3 * i], g = t.bytes[base + 3 * i + 1], b = t.bytes[base + 3 * i + 2];
     if (r + g + b < 30) { continue; }
     ctx.fillStyle = `rgb(${r},${g},${b})`;
-    const dot = t.whole ? 1.1 : 1.5;                     // small, as lights are in the 3D pictures
+    const dot = t.whole ? 1.375 : 1.875;                 // small, as lights are in the 3D pictures (a quarter larger than they first were)
     ctx.fillRect(x0 + k * t.xy[2 * i] - dot / 2, y0 - k * t.xy[2 * i + 1] - dot / 2, dot, dot);
   }
 }

@@ -739,7 +739,7 @@ function preview(m, layout, words, failed) {
     for (const [px, py, depth, i] of points) {
       c.globalAlpha = 0.55 + 0.45 * Math.min(1, Math.max(0, (depth + 1) / 2));
       c.fillStyle = `hsl(${205 + 125 * i / Math.max(1, n - 1)} 95% 64%)`;
-      c.beginPath(); c.arc(px, py, n > 600 ? 1.6 : 2.6, 0, 6.2832); c.fill();
+      c.beginPath(); c.arc(px, py, n > 600 ? 2 : 3.25, 0, 6.2832); c.fill();
     }
     c.globalAlpha = 1;
   };
