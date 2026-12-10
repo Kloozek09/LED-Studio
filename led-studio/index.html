@@ -435,7 +435,7 @@
   <div class="tabs" role="tablist">
     <button type="button" role="tab" id="tab-all" aria-selected="true">All</button>
     <button type="button" role="tab" id="tab-fav" aria-selected="false">Favorites<span class="count" id="fav-count"></span></button>
-    <button type="button" role="tab" id="tab-list" aria-selected="false">Playlist<span class="count" id="list-count"></span></button>
+    <button type="button" role="tab" id="tab-list" aria-selected="false">Playlist</button>
   </div>
 
   <div id="cats" role="group" aria-label="Categories" hidden></div>
@@ -948,7 +948,6 @@
     const hand = plHand(s), there = new Set(s.effects.map((e) => e.id));
     const picks = hand ? hand.ids.filter((id) => there.has(id)) : [];       // those that are on these lights
     const playingIt = !!hand && s.playlist.on && s.playlist.list === hand.id;
-    $('list-count').textContent = plAll(s).length || '';
     $('playlist-panel').hidden = tab !== 'list';
     const pick = $('pl-pick'), plNow = plAll(s).map((p) => p.id + ':' + p.name).join('|');
     if (plNow !== plKey) { plKey = plNow; pick.textContent = ''; for (const p of plAll(s)) { pick.add(new Option(p.name, p.id)); } }
