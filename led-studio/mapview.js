@@ -40,6 +40,7 @@ const STYLE = `
   #map-sheet header { display: flex; align-items: center; gap: 10px; }
   #map-sheet header h2 { flex: 1; }
   #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; }
+  #map-sheet p.map-kept { font-weight: 700; }
   #map-sheet .map-stage { position: relative; background: #05070d; border-radius: 18px; overflow: hidden; margin: 12px 0; }
   #map-sheet .map-stage[hidden], #map-sheet .map-over[hidden], #map-sheet .map-bar[hidden] { display: none; }
   #map-sheet .sheet { max-height: 100dvh; height: 100dvh; max-width: 760px; border-radius: 0; padding-top: max(10px, env(safe-area-inset-top)); }
@@ -184,6 +185,7 @@ function start(m) {
   ];
   const bright = ['Mapping brightness', () => brightness(m), 'ghost'];
   if (canFilm) {
+    intro.push(el('p', { className: 'map-kept', textContent: 'No footage is shared or saved. Once a map is complete the program processes the data and the footage is deleted.' }));
     show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright]);
     m.root.firstChild.classList.add('map-start');                    // (its buttons in the middle of the screen, in reach of a thumb)
     return;
