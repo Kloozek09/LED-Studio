@@ -292,7 +292,11 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .setup-legend { margin-bottom: 12px; font-size: 13px; }
 /* An address to type into a phone: one click takes hold of all of it. */
 .setup-address { margin: 4px 0 12px; padding: 13px 16px; border-radius: 12px; background: var(--fill); color: var(--text); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
-.setup-address.plain { margin-bottom: 0; font-size: 16px; }
+.setup-address.plain { font-size: 16px; }
+.setup-address { margin-bottom: 8px; }
+.setup-qr { padding: 8px 14px; border-radius: 11px; }
+.setup-card .qr-box { margin-top: 10px; }
+.setup-card p.setup-said { margin-top: 14px; }
 .setup-card p.setup-after { margin-top: 24px; font-weight: 500; color: var(--text); text-wrap: balance; }      /* (between the text's weight and the heading's) */
 
 /* ---------- the Mobile view settings page ---------- */

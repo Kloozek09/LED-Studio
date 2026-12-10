@@ -3,6 +3,7 @@
 // is used and can be opened again from "Setup Wizard". It only reads from the lights; nothing on them changes.
 import { TreeViewer } from './viewer.js';
 import { sceneShape } from './shape.js';
+import { qrSvg } from './qr.js';
 
 const SET_COLORS = [[255, 70, 60], [70, 220, 110], [70, 140, 255], [255, 200, 40], [255, 90, 190], [60, 220, 220], [190, 130, 255], [255, 150, 60]];
 
@@ -1076,12 +1077,30 @@ async function mapWith(w) {
   if (!at || !at.secure) { return false; }
   // (opened on this computer itself, the page's own address is no use to a phone: the server says what is)
   const here = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\])$/.test(location.hostname);
-  const host = here ? at.address || "<this computer's address>" : location.hostname;
+  const known = !here || !!at.address, host = known ? (here ? at.address : location.hostname) : "<this computer's address>";
+  // An address in its box and, where the address is known, a button that shows it as a QR code for a phone's camera.
+  const address = (text, plain) => {
+    const parts = [el('div', { className: 'setup-address' + (plain ? ' plain' : ''), textContent: text })];
+    if (known) {
+      const code = el('div', { className: 'qr-box', hidden: true });
+      const button = el('button', { type: 'button', className: 'setup-qr', textContent: 'Show QR Code to address' });
+      button.setAttribute('aria-expanded', 'false');
+      button.addEventListener('click', () => {
+        const picture = code.hidden ? qrSvg(text, 232) : '';
+        code.innerHTML = picture;
+        code.hidden = !picture;
+        button.textContent = picture ? 'Hide QR Code' : 'Show QR Code to address';
+        button.setAttribute('aria-expanded', String(!!picture));
+      });
+      parts.push(button, code);
+    }
+    return parts;
+  };
   show(w, 4, 'Map with LED Studio', [
-    el('div', { className: 'setup-address', textContent: `https://${host}:${at.secure}/` }),
-    el('p', { textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' }),
+    ...address(`https://${host}:${at.secure}/`, false),
+    el('p', { className: 'setup-said', textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' }),
     el('p', { className: 'setup-after', textContent: 'Once devices or scenes are mapped you can continue using the standard address.' }),
-    el('div', { className: 'setup-address plain', textContent: `http://${host}:${at.remote}/` })
+    ...address(`http://${host}:${at.remote}/`, true)
   ], [['Open LED Studio', () => location.reload(), 'primary']]);
   w.saved = true;         // the page behind is out of date now: the only way on is to reload
   return true;
