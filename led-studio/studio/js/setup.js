@@ -44,7 +44,7 @@ export function openSetup(status, firstRun) {
   w.root.setAttribute('aria-modal', 'true');
   w.root.setAttribute('aria-label', 'Set up your lights');
   document.body.append(w.root);
-  w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.saved) { close(w); } });
+  w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.saved && !w.saving) { close(w); } });
   welcome(w);
   fetchScenes(w).then(() => { if (w.alive && w.at === 'welcome') { welcome(w); } });
 }
@@ -1113,6 +1113,7 @@ async function mapWith(w) {
 async function save(w, plain) {
   const r = w.read;
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
+  w.saving = true;        // (not to be closed in the middle: the page behind would be left showing what was there before)
   show(w, 4, 'Saving…', [], []);
   try {
     const layout = r.layout;
@@ -1140,9 +1141,11 @@ async function save(w, plain) {
     try { sessionStorage.setItem('led-republish', '1'); } catch (err) { /* no storage */ }      // new mapping: redraw every design for it
     if (saved && saved.scene) { document.cookie = 'led_studio_scene=' + encodeURIComponent(saved.scene) + '; path=/; max-age=31536000; samesite=lax'; w.savedName = saved.name; }
   } catch (err) {
+    w.saving = false;
     if (w.alive) { check(w, 'Could not save: ' + err.message); }      // (back on the step it was pressed on)
     return;
   }
+  w.saving = false; w.saved = true;       // the page behind is out of date now: the only way on is to reload
   if (!w.alive) { return; }
   if (!plain && isStrings(r) && await mapWith(w)) { return; }
   const remote = location.origin + '/';

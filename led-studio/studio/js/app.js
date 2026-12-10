@@ -132,7 +132,8 @@ const shows = createShows({
 // that page, until a set of lights is chosen again or another scene is loaded somewhere else.
 function showPillName() {
   const here = scenes.list.find((s) => s.id === scenes.current);
-  if (here && here.setup === false) { return; }         // no lights in it yet: the pill says so, not the scene's name
+  // (no lights in this scene yet: the pill says so, not the scene's name. The Scene Builder's own scene is still named.)
+  if (here && here.setup === false && ui.page !== 'builder' && !onRoom() && !pillScene()) { return; }
   const name = ui.page === 'builder' ? builder.sceneName() || 'Whole scene' : onRoom() ? state.roomName : pillScene() || (here ? here.name : '');
   if (name) { $('#lights-count').textContent = name; }
 }
@@ -848,11 +849,11 @@ async function renameDevice(scene, device, name) {
 // that what it had taken before, to draw for a map that has since been changed here, is still its own to draw.)
 function pageMark() {
   let mark = '';
-  try { mark = sessionStorage.getItem('led-page-mark') || ''; } catch (err) { /* no storage: a new one each time */ }
-  if (!/^studio-[a-z0-9]{4,12}$/.test(mark)) {
-    mark = 'studio-' + Math.random().toString(36).slice(2, 10);
-    try { sessionStorage.setItem('led-page-mark', mark); } catch (err) { /* as above */ }
-  }
+  // (taken out as it is read, and put back only as the page goes: a tab copied from this one while it is open
+  // finds none, and so is another page to the server, as it should be)
+  try { mark = sessionStorage.getItem('led-page-mark') || ''; sessionStorage.removeItem('led-page-mark'); } catch (err) { /* no storage: a new one each time */ }
+  if (!/^studio-[a-z0-9]{4,12}$/.test(mark)) { mark = 'studio-' + Math.random().toString(36).slice(2, 10); }
+  window.addEventListener('pagehide', () => { try { sessionStorage.setItem('led-page-mark', mark); } catch (err) { /* as above */ } });
   return mark;
 }
 const publishing = { busy: false, again: false, force: false, timer: 0, by: pageMark() };
@@ -1181,6 +1182,7 @@ const pageAt = (port, path) => `${location.protocol}//${location.hostname}:${por
 
 function showPorts(p) {
   Object.assign(ports, p);
+  if (document.activeElement !== $('#hosts')) { $('#hosts').value = (p.hosts || []).join(', '); }
   const same = ports.remote === ports.studio;
   $('#port-remote').value = ports.remote;
   $('#port-studio').value = ports.studio;
@@ -1270,6 +1272,15 @@ function bindAdvanced() {
   remote.addEventListener('input', () => { if (same.checked) { studio.value = remote.value; } });
   same.addEventListener('change', () => { studio.disabled = same.checked; if (same.checked) { studio.value = remote.value; } else { studio.focus(); } });
   $('#port-save').addEventListener('click', () => savePorts(Number(remote.value), Number(same.checked ? remote.value : studio.value)));
+  $('#hosts-save').addEventListener('click', async () => {
+    const note = $('#hosts-note');
+    try {
+      const res = await fetch('api/advanced', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ hosts: $('#hosts').value }) });
+      if (!res.ok) { throw new Error(await res.text()); }
+      showPorts(await res.json());
+      note.className = 'note good'; note.textContent = 'Saved.';
+    } catch (err) { note.className = 'note bad'; note.textContent = err.message || 'That did not save.'; }
+  });
   $('#port-reset').addEventListener('click', () => savePorts(ports.default, ports.default));
 }
 
@@ -2462,7 +2473,7 @@ const wizard = createWizard({
   $, el, NAME_RE, cats, confirmDelete, withPin, previewOf, paintThumb,
   rearranged,                                               // a kept scene was loaded: the arrangement in use has changed
   treeSay(text) { setTreeStatus(text, 'warn'); },
-  layout: () => state.layout, coords: () => state.coords, capacity: () => state.capacity, fps: () => state.fps,
+  layout: () => state.layout, coords: () => state.coords, capacity: () => state.capacity, fps: () => state.fps, profile: () => state.profile,
   mine: () => state.mine, viewOpts: () => viewer.opts, flat: () => !!state.flat, showing: () => ui.page === 'wizard',
   setCats(name, list) {
     if (list.length) { cats.effects[name] = list.slice(); } else { delete cats.effects[name]; }

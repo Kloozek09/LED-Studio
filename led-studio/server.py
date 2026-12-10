@@ -1349,7 +1349,7 @@ def host_allowed(header):
         return False
     if "." not in name or name.endswith(HOME_ENDINGS):
         return True
-    more = MORE_HOSTS | {str(h).strip().lower().strip(".") for h in (settings().get("hosts") or []) if isinstance(h, str)}
+    more = MORE_HOSTS | {h.strip().lower().strip(".") for h in more_hosts()}
     return any(name == h or name.endswith("." + h) for h in more if h)
 
 
@@ -1494,9 +1494,36 @@ def home_address():
         return None
 
 
+def more_hosts():
+    """The other names the owner has said this server may be opened by, on the Advanced page."""
+    return [h for h in (settings().get("hosts") or []) if isinstance(h, str)]
+
+
+def set_hosts(given):
+    """Keeps the names from the Advanced page: a list, or one line with commas or spaces between. Returns what is
+    wrong with them, or None."""
+    names = given if isinstance(given, list) else re.split(r"[\s,;]+", given) if isinstance(given, str) else None
+    if names is None:
+        return "Bad request."
+    clean = []
+    for n in names:
+        n = str(n).strip().lower().strip(".")
+        n = re.sub(r"^[a-z]+://", "", n).split("/")[0].rsplit(":", 1)[0] if n else n      # (a whole address pasted in: its name)
+        if not n:
+            continue
+        if not re.fullmatch(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*", n) or len(n) > 253:
+            return "\"%s\" is not a name a computer is opened by (for example leds.example.com)." % one_line(n, 60)
+        if n not in clean:
+            clean.append(n)
+    if len(clean) > 12:
+        return "Twelve names at most."
+    keep_settings(hosts=clean)
+    return None
+
+
 def port_settings():
     return {"remote": PORTS["remote"], "studio": PORTS["studio"], "fixed": FIXED_PORT is not None, "default": DEFAULT_PORT,
-            "secure": SECURE["port"], "address": home_address(),
+            "secure": SECURE["port"], "address": home_address(), "hosts": more_hosts(),
             "folder": HERE, "data": MAIN_DATA, "python": sys.version.split()[0]}
 
 
@@ -1626,8 +1653,9 @@ class Front(BaseHTTPRequestHandler):
             asked = one_line(self.headers.get("Host") or "", 80)
             self._send(403, ("LED Studio is opened by this computer's address or its name on your home network. "
                              "It was asked for as %s, which it does not know. If that is a name of your own for this "
-                             "computer, start the server with  --hosts %s  (or set LED_STUDIO_HOSTS) and it will answer to it."
-                             % (asked, asked.rsplit(":", 1)[0])).encode("utf-8"), "text/plain; charset=utf-8")
+                             "computer: open LED Studio by the computer's address, and on its Advanced page add %s under "
+                             "\"Other names this server is opened by\". (Or start the server with  --hosts %s .)"
+                             % (asked, asked.rsplit(":", 1)[0], asked.rsplit(":", 1)[0])).encode("utf-8"), "text/plain; charset=utf-8")
             return
         studio = path == "/studio" or path.startswith("/studio/")
         if studio and self.server.server_address[1] != PORTS["studio"]:
@@ -1747,7 +1775,11 @@ class Front(BaseHTTPRequestHandler):
             if body is None:
                 self._send(403 if not self._own_page() else 400, b"Bad request.", "text/plain; charset=utf-8")
                 return
-            problem, reply = change_ports(body)
+            if "hosts" in body:                         # the other names it is opened by (nothing to do with the ports)
+                problem, reply = set_hosts(body["hosts"]), None
+                reply = None if problem else port_settings()
+            else:
+                problem, reply = change_ports(body)
             if problem:
                 self._send(502, problem.encode("utf-8"), "text/plain; charset=utf-8")
             else:

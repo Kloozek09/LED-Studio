@@ -478,6 +478,14 @@
             <p class="note" id="port-note" aria-live="polite"></p>
             <p class="note" id="port-fixed" hidden>The port was chosen when the server was started (<code>--port</code>), so it cannot be changed here.</p>
             <p class="note">A new port is tried before the old one is given up: if this computer cannot reach it, nothing changes. Phones need the new address afterwards. If you ever cannot get back in, run <code>python3 server.py --reset-ports</code> in the server's folder and restart the server.</p>
+            <!-- Names of the owner's own that the server may be opened by (their own domain, a VPN's name): it answers to
+                 this computer's address and its home-network names without being told. -->
+            <label for="hosts" class="set-label">Other names this server is opened by</label>
+            <div class="set-row">
+              <input id="hosts" type="text" placeholder="leds.example.com" autocomplete="off" spellcheck="false">
+              <button type="button" id="hosts-save">Save</button>
+            </div>
+            <p class="note" id="hosts-note" aria-live="polite"></p>
           </div>
 
           <div class="set-card">

@@ -222,7 +222,7 @@ export function createWizard(host) {
       }
     };
     w.onerror = (e) => { clearTimeout(giveUp); if (id === wz.runId) { setStatus(e.message || 'The effect could not be drawn.', 'error'); } };
-    w.postMessage({ script: scriptOf(wz.comp), coords, maxFrameRate: host.fps(), movieCapacity: room ? room.capacity : host.capacity(), profile: 'rgb', overrides: null, parts: room ? partsFor(room) : null });
+    w.postMessage({ script: scriptOf(wz.comp), coords, maxFrameRate: host.fps(), movieCapacity: room ? room.capacity : host.capacity(), profile: host.profile(), overrides: null, parts: room ? partsFor(room) : null });
   }
 
   function showFrame(f) {
@@ -741,19 +741,25 @@ export function createWizard(host) {
       requestAnimationFrame(play);
     };
     // They are drawn three at a time, in the order they are listed, and stop being drawn when the list is closed.
-    const fill = async () => {
-      const waiting = tiles.filter((k) => !k.t);
+    // (only for the groups that are open: a group folded away has its pictures drawn when it is opened)
+    let drawing = 0;
+    const fill = () => {
       const next = async () => {
-        while (open && waiting.length) {
-          const k = waiting.shift();
+        drawing++;
+        for (;;) {
+          const k = open ? tiles.find((t) => !t.t && !t.busy && !t.failed && !shut.includes(t.group)) : null;
+          if (!k) { break; }
+          k.busy = true;
           try {
             const a = await drawOne({ name: '', shape: wz.comp.shape, seconds: 6, base: '#000000', layers: [Compose.newLayer(k.id)] });
             k.t = host.previewOf(a);
             kindPics.set(where + ':' + k.id, k.t);
-          } catch (err) { /* its tile simply stays dark */ }
+          } catch (err) { k.failed = true; }              // its tile simply stays dark
+          k.busy = false;
         }
+        drawing--;
       };
-      await Promise.all([next(), next(), next()]);
+      while (drawing < 3) { next(); }
     };
     const onKey = (e) => { if (e.key === 'Escape') { close(); } };
     const groups = [];
@@ -774,13 +780,14 @@ export function createWizard(host) {
         fold(closed);
         shut = shut.filter((name) => name !== g).concat(closed ? [g] : []);
         try { localStorage.setItem('led-wizard-groups-shut', JSON.stringify(shut)); } catch (err) { /* it is only not remembered */ }
+        if (!closed) { fill(); }
       });
       fold(shut.includes(g));
       for (const ty of kinds) {
         const pic = el('canvas', { width: 120, height: 112 });
         pic.setAttribute('aria-hidden', 'true');
         const b = el('button', { type: 'button', className: 'wz-kind' }, pic, el('span', { className: 'wz-kind-text' }, el('strong', { textContent: ty.name }), el('span', { textContent: ty.about })));
-        if (ty.id !== 'effect') { tiles.push({ canvas: pic, id: ty.id, t: kindPics.get(where + ':' + ty.id) || null }); } else { pic.classList.add('none'); }
+        if (ty.id !== 'effect') { tiles.push({ canvas: pic, id: ty.id, group: g, t: kindPics.get(where + ':' + ty.id) || null }); } else { pic.classList.add('none'); }
         b.addEventListener('click', async () => {
           const L = Compose.newLayer(ty.id);
           if (ty.id === 'effect') {

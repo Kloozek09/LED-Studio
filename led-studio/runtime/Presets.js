@@ -57,6 +57,8 @@
         params.push({ key: s.paramName, label: s.title, kind: 'slider', min: s.minValue, max: s.maxValue, def: s.defaultValue, step: whole ? 1 : 0.1 });
       }
     });
+    // (as with "One of my effects": off as it comes, so the effect is drawn as its script drew it)
+    params.push({ key: 'clear', label: 'Its dark parts are see-through', kind: 'toggle', def: false });
     Compose.add({ id: def.id, name: def.name, about: def.about, group: 'Effects from the original presets', colors: colors, params: params,
       own: { settings: def.settings, wells: wells },
       prep: function (c, x) { return start(def, wells, body, c, x); },
@@ -65,7 +67,15 @@
         if (f < st.at) { st.again(); }                    // (asked for an earlier frame: from the start again)
         while (st.at < f) { st.run.next(); st.at++; }
       },
-      led: function (c, x, t, i, o) { var b = x.st.buf; o[0] = b[3 * i]; o[1] = b[3 * i + 1]; o[2] = b[3 * i + 2]; o[3] = 1; }
+      led: function (c, x, t, i, o) {
+        var b = x.st.buf;
+        o[0] = b[3 * i]; o[1] = b[3 * i + 1]; o[2] = b[3 * i + 2]; o[3] = 1;
+        if (x.p.clear) {                                  // as bright as it is, so much it covers: a dark light lets what is under it show
+          var m = Math.max(o[0], o[1], o[2]);
+          if (m > 0.004) { o[0] /= m; o[1] /= m; o[2] /= m; }
+          o[3] = m > 1 ? 1 : m;
+        }
+      }
     });
   }
 

@@ -28,6 +28,7 @@ SCENE, set by server.py before this file runs:
 """
 import base64
 import catalog
+import email.utils
 import hashlib
 import io
 import ipaddress
@@ -130,6 +131,31 @@ def effect_runner(path):
     with open(path, "rb") as f:
         parts.append(f.read())
     return b"\n;\n".join(parts)
+
+
+def send_runner(handler, path, content_type):
+    """Sends the effect runner. It is half a megabyte and asked for afresh for every effect that is drawn, so the
+    browser is let keep it: it still asks each time (no-cache), with the mark of the copy it has, and is told in a
+    line when that copy is still the one (304). A changed file here changes the mark, so a kept copy is never stale."""
+    data = effect_runner(path)
+    digest = hashlib.sha1(data).hexdigest()
+    # Two marks, both made from what the file holds. Browsers take no ETag from a server that answers as this one
+    # does (HTTP/1.0), only a date: so the date sent is not when a file was changed (two versions can share that)
+    # but one worked out from the contents, somewhere in the years 2000 to 2022. The browser hands it back as it
+    # was given, and it is the same date only for the same contents.
+    mark, dated = '"%s"' % digest[:20], email.utils.formatdate(946684800 + int(digest[:10], 16) % 700000000, usegmt=True)
+    same = handler.headers.get("If-None-Match") == mark or handler.headers.get("If-Modified-Since") == dated
+    handler.send_response(304 if same else 200)
+    handler.send_header("ETag", mark)
+    handler.send_header("Last-Modified", dated)
+    handler.send_header("Cache-Control", "no-cache")
+    handler.send_header("Content-Security-Policy", WORKER_POLICY)
+    if not same:
+        handler.send_header("Content-Type", content_type)
+        handler.send_header("Content-Length", str(len(data)))
+    handler.end_headers()
+    if not same:
+        handler.wfile.write(data)
 
 
 def preview_version(uid):
@@ -2694,7 +2720,12 @@ def map_refresh():
         if layout is None or not map_fits(read, layout):
             raise StudioError("The lights are not as they were when they were set up. Run the Setup Wizard to set them up as they are now.")
         using = map_from(layout)
-        fresh = map_with(layout, {"coords": read["coords"], "read": time.strftime("%Y-%m-%d %H:%M")}, "controller")
+        taken = {"coords": read["coords"], "read": time.strftime("%Y-%m-%d %H:%M")}
+        # (the height the controller's map is drawn at is the owner's own choice, on the Height slider: it stays)
+        before = layout if using == "controller" else map_kept("controller", layout)
+        if before and isinstance(before.get("tall"), (int, float)) and not isinstance(before.get("tall"), bool):
+            taken["tall"] = before["tall"]
+        fresh = map_with(layout, taken, "controller")
         if using == "controller":
             studio_save_layout(json.dumps(fresh, separators=(",", ":")).encode("utf-8"))
         else:
@@ -3802,7 +3833,7 @@ class Handler(BaseHTTPRequestHandler):
             self._text(404, "Not found")
             return
         if os.path.basename(full) == "effect-worker.js":
-            self._send(200, effect_runner(full), MIME[".js"], policy=WORKER_POLICY)
+            send_runner(self, full, MIME[".js"])
             return
         with open(full, "rb") as f:
             self._send(200, f.read(), MIME.get(os.path.splitext(full)[1].lower(), "application/octet-stream"))
@@ -4006,7 +4037,7 @@ class Handler(BaseHTTPRequestHandler):
             name, kind = STATIC[self.path.split("?")[0]]
             try:
                 if name == "effect-worker.js":
-                    self._send(200, effect_runner(os.path.join(HERE, name)), kind, policy=WORKER_POLICY)
+                    send_runner(self, os.path.join(HERE, name), kind)
                     return
                 with open(LAYOUT if name == "layout.json" else os.path.join(HERE, name), "rb") as f:
                     self._send(200, f.read(), kind)

@@ -74,7 +74,7 @@ In LED Studio, open **Advanced** and press **Download report**. That one file sa
 
 <p><img src="docs/problem-report.png" alt="The Problem report card on LED Studio's Advanced page" width="45%"></p>
 
-LED Studio answers when it is opened by this computer's address, or by its name on your home network. To open it by a name of your own as well (your own domain, a VPN's name for the computer, a proxy in front of it), start the server with `--hosts that.name`, or set `LED_STUDIO_HOSTS`.
+LED Studio answers when it is opened by this computer's address, or by its name on your home network. To open it by a name of your own as well (your own domain, a VPN's name for the computer, a proxy in front of it), add the name on LED Studio's **Advanced** page, under "Other names this server is opened by". (Starting the server with `--hosts that.name`, or setting `LED_STUDIO_HOSTS`, does the same.)
 
 ## License
 

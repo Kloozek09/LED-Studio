@@ -195,7 +195,9 @@ function start(m) {
   // Not a secure page: the browser will not hand over the camera here. Say so, and offer the way to where it will:
   // "Ok" goes to the secure address, which opens straight on this screen (#map); "Go back" leaves things as they are.
   const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}#map` : '';
-  if (!there) {
+  if (m.secure && m.secure.secure) {                              // (already on the secure address: it is the browser that has no camera to give)
+    show(m, [el('p', { className: 'map-bad', textContent: 'This browser does not give pages the camera. Open this address in the phone\'s own browser.' })], [['Go back', () => close(m)]]);
+  } else if (!there) {
     show(m, [el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' })], [['Go back', () => close(m)]]);
   } else {
     show(m, [el('p', { className: 'map-said', textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' })],

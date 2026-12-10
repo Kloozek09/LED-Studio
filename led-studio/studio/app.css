@@ -306,6 +306,8 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 .set-card h2 { display: flex; align-items: center; gap: 9px; font-size: 15px; }
 .set-card > p { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.5; }
 .set-card .set-row { display: flex; gap: 8px; margin-top: 14px; }
+.set-card .set-label { display: block; margin-top: 18px; font-size: 13px; font-weight: 600; }
+.set-card .set-label + .set-row { margin-top: 8px; }
 .set-card .set-row input { flex: 1; min-width: 0; height: 36px; }
 .set-card .set-row button, .set-card .set-row a { flex: none; height: 36px; padding: 0 15px; border-radius: 11px; }
 .set-card .set-row a { display: grid; place-items: center; background: var(--panel-2); font-weight: 500; text-decoration: none; }
