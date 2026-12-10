@@ -371,6 +371,180 @@ var Compose = (function () {
         o[0] *= Math.min(1, heat * 1.7); o[1] *= heat; o[2] *= heat;
       } },
 
+    // Water at the foot of the lights, with balls dropping into it. The water is a row of columns round the lights
+    // (or across them), each with a height and a speed and pulled on by its neighbors: a ball that lands pushes
+    // the water down where it hits, and the push runs out both ways as waves. What a ball does when it lands is
+    // one of five things, chosen for each ball when it is made: a plain plop, a crown of spray, a jet that shoots
+    // up a moment after, a skip along the surface before it goes in, or sinking with a trail of bubbles.
+    // All of it is worked out from the same numbers every time, and run through two loops before the first frame,
+    // so that the loop's end meets its start.
+    { id: 'splash', name: 'Water drops', about: 'Balls dropping into water at the bottom: splashes, spray and waves.', group: 'Nature',
+      colors: [C('a', 'Water', '#0a5cff'), C('b', 'Balls', '#ffffff'), C('c', 'Foam and spray', '#bfe9ff')],
+      params: [S('level', 'Water level', 1, 10, 4), S('drops', 'Balls dropping', 1, 10, 4), S('splash', 'Splash', 1, 10, 5)],
+      prep: function (c, x) {
+        var M = 64, secs = Math.max(1, c.seconds), round = c.shape === 'cone' || c.shape === 'ring', G = 1.5;
+        var level = 0.06 + x.p.level * 0.05;                  // how high the water stands: 0.11 to 0.56 of the height
+        var power = 0.35 + x.p.splash * 0.13;                 // how hard everything hits: 0.48 to 1.65
+        var pick = lcg(7001 + x.k * 53), count = Math.max(1, Math.round(secs * (0.15 + x.p.drops * 0.17))), balls = [], k;
+        for (k = 0; k < count; k++) {
+          var roll = pick(), heavy = Math.min(0.2, (power - 0.5) * 0.12);       // a harder splash: more crowns and jets
+          balls.push({ T: (k + 0.15 + pick() * 0.7) / count * secs, u0: pick(), size: 0.75 + pick() * 0.6, seed: 900 + k * 17 + x.k,
+            kind: roll < 0.22 - heavy ? 0 : roll < 0.52 ? 1 : roll < 0.70 + heavy * 0.5 ? 2 : roll < 0.85 + heavy * 0.25 ? 3 : 4,
+            drift: (pick() < 0.5 ? -1 : 1) * (0.16 + pick() * 0.14), on: 0, y: 0, vy: 0, u: 0, vu: 0, hit: 0, age: 0, puff: 0, r: null });
+        }
+        var st = { M: M, round: round, level: level, h: new Float32Array(M), v: new Float32Array(M), foam: new Float32Array(M),
+          bits: [], later: [], balls: balls, time: 0, last: -1, shown: new Float32Array(0), count: 0 };
+        function col(u) { var q = Math.floor(u * M); return round ? ((q % M) + M) % M : q < 0 ? 0 : q >= M ? M - 1 : q; }
+        function surface(u) { return level + st.h[col(u)]; }
+        // A push on the water at u: down (amount > 0) or up, over a width (both as shares of the way round).
+        function push(u, amount, width) {
+          var reach = Math.ceil(width * M * 2.5), at = Math.floor(u * M);
+          for (var d = -reach; d <= reach; d++) {
+            var q = at + d;
+            if (round) { q = ((q % M) + M) % M; } else if (q < 0 || q >= M) { continue; }
+            var far = d / (width * M);
+            st.v[q] -= amount * Math.exp(-far * far);
+          }
+        }
+        function froth(u, amount) { var q = col(u); st.foam[q] = Math.min(1.6, st.foam[q] + amount); }
+        // Spray: drops of water thrown up from u. spread: how far sideways they go; lift: how fast up.
+        function spray(r, u, y, n, spread, lift, size) {
+          for (var s = 0; s < n; s++) {
+            var side = (s % 2 ? 1 : -1) * (0.25 + r() * 0.75);
+            st.bits.push({ u: u + side * 0.012, y: y + 0.01, vu: side * spread, vy: lift * (0.6 + r() * 0.55), rad: size * (0.8 + r() * 0.5), air: 1, age: 0 });
+          }
+        }
+        function land(b, y) {
+          var r = b.r, amount = 0.62 * b.size * power, width = 0.026 + 0.012 * b.size, lift = 1.2 * Math.sqrt(power);
+          st.bits.push({ u: b.u, y: y, vu: 0, vy: 0, rad: 0.03, air: 2, age: 0, big: 0.05 + 0.05 * b.size * Math.min(1.3, power) });      // the flash where it lands
+          if (b.kind === 3 && !b.hit) {                     // a skip: it touches, throws a little spray, and is off again
+            b.hit = 1; b.y = y + 0.005; b.vy = 0.5 + 0.2 * power; b.vu = b.drift;
+            push(b.u, amount * 0.5, width); froth(b.u, 0.35); spray(r, b.u, y, 3, 0.08, 0.45 * lift, 0.028);
+            return;
+          }
+          b.on = 0;
+          if (b.kind === 1) {                               // a crown: spray thrown out to both sides
+            push(b.u, amount * 1.3, width); froth(b.u, 0.9 * b.size);
+            spray(r, b.u, y, 8 + Math.floor(4 * power), 0.06 + 0.16 * lift, 0.75 * lift, 0.03);
+          } else if (b.kind === 2) {                        // a jet: a deep push, and a column shooting up as it closes
+            push(b.u, amount * 1.8, width * 1.4); froth(b.u, 0.7 * b.size); spray(r, b.u, y, 4, 0.2 * lift, 0.4 * lift, 0.028);
+            st.later.push({ at: st.time + 0.22, u: b.u, size: b.size, r: r });
+          } else if (b.kind === 4) {                        // it sinks, slowing, and lets bubbles go
+            push(b.u, amount * 0.9, width); froth(b.u, 0.5); spray(r, b.u, y, 3, 0.07, 0.4 * lift, 0.026);
+            b.on = 2; b.vy = -0.2; b.age = 0; b.puff = 0.12;
+          } else {                                          // a plop (and the end of a skip)
+            push(b.u, amount * (b.hit ? 0.7 : 1), width); froth(b.u, 0.5 * b.size); spray(r, b.u, y, 4, 0.07, 0.45 * lift, 0.026);
+          }
+        }
+        st.step = function (dt) {
+          var before = st.time % secs, now, b, p, q, s;
+          st.time += dt; now = st.time % secs;
+          for (q = 0; q < balls.length; q++) {
+            b = balls[q];
+            // let go of from above the top when its moment in the loop comes round
+            if (now >= before ? (b.T > before && b.T <= now) : (b.T > before || b.T <= now)) {
+              b.on = 1; b.y = 1.12; b.vy = -0.15; b.u = b.u0; b.vu = 0; b.hit = 0; b.r = lcg(b.seed);
+            }
+            if (b.on === 1) {
+              b.vy -= G * dt; b.y += b.vy * dt; b.u += b.vu * dt;
+              if (!round) { b.u = clamp(b.u); }
+              s = surface(b.u);
+              if (b.y <= s && b.vy < 0) { land(b, s); }
+            } else if (b.on === 2) {                        // under the water
+              b.age += dt; b.vy *= Math.exp(-1.4 * dt); b.y += b.vy * dt; b.puff -= dt;
+              if (b.puff <= 0 && b.age < 1.3) { b.puff = 0.2; st.bits.push({ u: b.u + (b.r() - 0.5) * 0.02, y: b.y, vu: (b.r() - 0.5) * 0.03, vy: 0.2 + b.r() * 0.08, rad: 0.016 + b.r() * 0.008, air: 0, age: 0 }); }
+              if (b.age > 1.7 || b.y < 0.01) { b.on = 0; }
+            }
+          }
+          for (q = st.later.length - 1; q >= 0; q--) {     // the jets that are due
+            p = st.later[q];
+            if (st.time >= p.at) {
+              st.later.splice(q, 1);
+              push(p.u, -0.22 * p.size * power, 0.02); froth(p.u, 0.8);
+              for (s = 0; s < 5; s++) { st.bits.push({ u: p.u + (p.r() - 0.5) * 0.01, y: surface(p.u) + 0.01 + s * 0.012, vu: (p.r() - 0.5) * 0.04, vy: (0.8 + s * 0.12) * Math.sqrt(power), rad: 0.034 - s * 0.003, air: 1, age: 0 }); }
+            }
+          }
+          for (q = st.bits.length - 1; q >= 0; q--) {      // spray falls back in; bubbles rise and burst
+            p = st.bits[q]; p.age += dt; p.u += p.vu * dt;
+            if (!round) { p.u = clamp(p.u); }
+            if (p.air === 2) { if (p.age > 0.32) { st.bits.splice(q, 1); } continue; }      // a flash: it only fades
+            if (p.air) {
+              p.vy -= G * dt; p.y += p.vy * dt;
+              if (p.vy < 0 && p.y <= surface(p.u)) { push(p.u, 2.2 * p.rad * power, 0.016); froth(p.u, 0.18); st.bits.splice(q, 1); }
+            } else {
+              p.y += p.vy * dt;
+              if (p.y >= surface(p.u)) { push(p.u, -1.6 * p.rad, 0.014); froth(p.u, 0.25); st.bits.splice(q, 1); }
+            }
+          }
+          // the water itself: each column pulled level, and towards its neighbors
+          var half = dt / 2, wave = 0.33 * 0.33 * M * M, ease = Math.exp(-(1.1 - 0.05 * x.p.splash) * half), h = st.h, v = st.v;
+          for (s = 0; s < 2; s++) {
+            for (q = 0; q < M; q++) {
+              var left = q ? h[q - 1] : round ? h[M - 1] : h[0], right = q < M - 1 ? h[q + 1] : round ? h[0] : h[M - 1];
+              v[q] = (v[q] + (wave * (left + right - 2 * h[q]) - 5 * h[q]) * half) * ease;
+            }
+            for (q = 0; q < M; q++) { h[q] += v[q] * half; if (h[q] < -level * 0.8) { h[q] = -level * 0.8; } else if (h[q] > 0.35) { h[q] = 0.35; } }
+          }
+          var fade = Math.exp(-1.8 * dt);
+          for (q = 0; q < M; q++) { st.foam[q] = Math.min(1.6, st.foam[q] * fade + Math.abs(v[q]) * 1.2 * dt); }
+        };
+        st.run = function (seconds) { while (seconds > 1e-9) { var d = Math.min(seconds, 1 / 24); st.step(d); seconds -= d; } };
+        st.run(secs * 2);
+        return st;
+      },
+      frame: function (c, x, t) {
+        var st = x.st, secs = Math.max(1, c.seconds), q, b, p, n = 0;
+        if (st.last >= 0) { st.run(frac(t - st.last + 1) * secs); }
+        st.last = t;
+        // what is to be drawn besides the water: where, how big, how strong, and which color (0 ball, 1 foam)
+        var want = (st.balls.length * 3 + st.bits.length) * 5;
+        if (st.shown.length < want) { st.shown = new Float32Array(want + 50); }
+        var S = st.shown;
+        for (q = 0; q < st.balls.length; q++) {
+          b = st.balls[q];
+          if (!b.on) { continue; }
+          var rad = 0.05 * b.size, dim = b.on === 2 ? Math.max(0, 1 - b.age / 1.7) * 0.7 : 1;
+          S[n++] = b.u; S[n++] = b.y; S[n++] = rad; S[n++] = dim; S[n++] = 0;
+          if (b.on === 1 && b.vy < 0) {                     // a short streak behind it as it falls
+            S[n++] = b.u; S[n++] = b.y - b.vy * 0.05; S[n++] = rad * 0.8; S[n++] = 0.45; S[n++] = 0;
+            S[n++] = b.u; S[n++] = b.y - b.vy * 0.1; S[n++] = rad * 0.6; S[n++] = 0.2; S[n++] = 0;
+          }
+        }
+        for (q = 0; q < st.bits.length; q++) {
+          p = st.bits[q];
+          if (p.air === 2) { var grown = p.age / 0.32; S[n++] = p.u; S[n++] = p.y + 0.01; S[n++] = p.rad + (p.big - p.rad) * grown; S[n++] = 1 - grown; S[n++] = 1; continue; }
+          S[n++] = p.u; S[n++] = p.y; S[n++] = p.rad; S[n++] = p.air ? 0.95 : Math.min(0.75, p.age * 4); S[n++] = 1;
+        }
+        st.count = n;
+      },
+      led: function (c, x, t, i, o) {
+        var st = x.st, M = st.M, u = c.U[i], y = c.V[i], pos = u * M - 0.5, k0 = Math.floor(pos), f = pos - k0, k1 = k0 + 1;
+        if (st.round) { k0 = ((k0 % M) + M) % M; k1 = ((k1 % M) + M) % M; } else { k0 = k0 < 0 ? 0 : k0 >= M ? M - 1 : k0; k1 = k1 < 0 ? 0 : k1 >= M ? M - 1 : k1; }
+        var top = st.level + st.h[k0] + (st.h[k1] - st.h[k0]) * f, foam = st.foam[k0] + (st.foam[k1] - st.foam[k0]) * f;
+        var r = 0, g = 0, b = 0, cover = 0, wet = y <= top, w = x.c.a, fo = x.c.c, S = st.shown, q;
+        if (wet) {
+          var deep = top - y, body = 1 - 0.74 * clamp(deep / Math.max(0.06, st.level));      // darker further down
+          var skin = Math.exp(-deep * deep / 0.0022) * Math.min(1, 0.38 + foam * 1.2);            // the bright line of the surface, brighter where it froths
+          r = w[0] * body; g = w[1] * body; b = w[2] * body;
+          r += (fo[0] - r) * skin; g += (fo[1] - g) * skin; b += (fo[2] - b) * skin;
+          cover = 1;
+        }
+        // balls, spray and bubbles. (wide: a step round the lights, measured in heights: less near the top of a cone)
+        var wide = st.round ? TAU * Math.max(0.18, c.R[i]) * (c.wide || 0.36) : 0.9;
+        for (q = 0; q < st.count; q += 5) {
+          var dy = y - S[q + 1], rad = S[q + 2];
+          if (dy > rad * 2.2 || dy < -rad * 2.2) { continue; }
+          var du = u - S[q];
+          if (st.round) { du = wrap(du); }
+          var dx = du * wide, e = Math.exp(-(dx * dx + dy * dy) / (rad * rad)) * S[q + 3];
+          if (e < 0.03) { continue; }
+          var ink = S[q + 4] ? fo : x.c.b;
+          if (wet) { r += (ink[0] - r) * e; g += (ink[1] - g) * e; b += (ink[2] - b) * e; }
+          else if (e > cover) { r = ink[0]; g = ink[1]; b = ink[2]; cover = e; }
+        }
+        o[0] = r; o[1] = g; o[2] = b; o[3] = cover > 1 ? 1 : cover;
+      } },
+
     { id: 'ripples', name: 'Ripples', about: 'Rings spreading out from drops landing at random.', group: 'Nature',
       colors: [C('a', 'Rings', '#7af0ff')],
       params: [S('count', 'Drops', 2, 16, 7), S('reach', 'How far they travel', 1, 10, 5)],
