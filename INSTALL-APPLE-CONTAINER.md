@@ -28,6 +28,7 @@ It was tried with `container` 1.7.1 on macOS 27.2, driving one 400-light Twinkly
      -e TZ=Europe/London \
      -e LED_STUDIO_FIND_IN=192.168.1.0/24 \
      -p 0.0.0.0:8080:8080 \
+     -p 0.0.0.0:8443:8443 \
      -v led-studio-data:/data \
      led-studio:local
    ```

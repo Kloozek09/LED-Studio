@@ -22,7 +22,8 @@ ENV LED_STUDIO_DATA=/data \
     LED_STUDIO_LAYOUT=/data/layout.json \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
-EXPOSE 8080
+# 8080: both pages. 8443: the mobile view over https, which a phone's camera needs (mapping the lights).
+EXPOSE 8080 8443
 USER 10001:10001
 STOPSIGNAL SIGINT
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["python", "/start.py", "--healthy"]

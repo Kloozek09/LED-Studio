@@ -10,6 +10,7 @@ services:
     network_mode: host
     # ports:
     #   - "8080:8080"
+    #   - "8443:8443"             # the mobile view over https: a phone's camera needs it (mapping the lights)
     environment:
       - TZ=Europe/London          # your time zone, so that timers fire at the right time of day
     volumes:

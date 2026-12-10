@@ -21,7 +21,8 @@ ENV LED_STUDIO_DATA=/data \
     LED_STUDIO_LAYOUT=/data/layout.json \
     PYTHONUNBUFFERED=1
 VOLUME /data
-EXPOSE 8080
+# 8080: both pages. 8443: the mobile view over https, which a phone's camera needs (mapping the lights).
+EXPOSE 8080 8443
 
 # Python stops cleanly on this signal even as the container's first program.
 STOPSIGNAL SIGINT

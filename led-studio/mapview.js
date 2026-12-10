@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '9 Dec 23:45';
+const BUILD = '10 Dec 00:10';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -98,7 +98,9 @@ export async function openMapper() {
   document.body.style.overflow = 'hidden';
   show(m, [el('p', { className: 'hint', textContent: 'Asking the server about the lights…' })]);
   try {
-    [m.about, m.secure] = await Promise.all([fetch('api/map').then((r) => r.json()), fetch('api/secure').then((r) => r.json()).catch(() => ({ port: 0 }))]);
+    const asked = await fetch('api/map');
+    if (asked.status === 401) { location.reload(); return; }       // the PIN is wanted again: the reload shows the keypad
+    [m.about, m.secure] = await Promise.all([asked.json(), fetch('api/secure').then((r) => r.json()).catch(() => ({ port: 0 }))]);
   } catch (err) {
     show(m, [el('p', { className: 'map-bad', textContent: 'The server did not answer. Close this and try again.' })]);
     return;
@@ -132,9 +134,18 @@ function show(m, parts, buttons = []) {
   m.root.firstChild.classList.remove('map-start');
   camNote(m, '');
   if (at >= 0 && m.video && m.video.paused) { m.video.play().catch(() => {}); }
+  // One tap, one action. A button takes a single tap (the screen it leads to has its own buttons), and none in
+  // the first moment it is on the screen: the second tap of a quick double would otherwise land on whichever
+  // button the first tap put where the old one was.
+  const shownAt = performance.now(), made = [];
   for (const [label, handler, kind, disabled] of buttons.filter(Boolean)) {
     const b = el('button', { type: 'button', textContent: label, className: kind || 'ghost', disabled: !!disabled });
-    b.addEventListener('click', handler);
+    b.addEventListener('click', () => {
+      if (performance.now() - shownAt < 350 || made.some((other) => other.dataset.taken)) { return; }
+      b.dataset.taken = '1';
+      handler();
+    });
+    made.push(b);
     m.body.append(b);
   }
 }
@@ -147,6 +158,7 @@ function camNote(m, text, bar) {
 }
 const post = async (path, body) => {
   const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (res.status === 401) { location.reload(); }                   // the PIN is wanted again
   const said = await res.json().catch(() => ({}));
   if (!res.ok) { throw new Error(said.error || 'The server did not answer.'); }
   return said;
@@ -322,9 +334,17 @@ function ready(m, problem) {
     n < most ? [n ? 'Next pass' : 'Begin', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
     n >= 2 && check.counts[2] >= 6 ? ['Generate 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
     n ? ['Generate flat map', () => finish(m, false), 'ghost'] : null,
-    n ? ['Restart', () => { m.takes = []; ready(m); }, 'ghost'] : null
+    n ? ['Restart', () => restart(m), 'ghost'] : null
   ]);
   if (m.pretend) { camNote(m, `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights`); }
+}
+
+// Starting again: the passes are thrown away, and the lights stop showing how far those had got.
+function restart(m) {
+  m.takes = [];
+  m.shown = '';
+  fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+  ready(m);
 }
 
 async function film(m) {
@@ -439,12 +459,16 @@ export function canRecord() {
 // Records the camera for as long as `during` takes (it flashes the lights). Returns the recording, held in memory.
 export async function recordClip(stream, during) {
   const kind = KINDS.find((k) => MediaRecorder.isTypeSupported(k));
-  const recorder = new MediaRecorder(stream, { mimeType: kind, videoBitsPerSecond: 20e6 });
+  // (what goes wrong with the recorder itself is marked as its own, `recorder`: whoever asked can then film the
+  // other way. What goes wrong in `during`, such as the server refusing to flash, is passed on as it is.)
+  const own = (text) => Object.assign(new Error(text), { recorder: true });
+  let recorder;
+  try { recorder = new MediaRecorder(stream, { mimeType: kind, videoBitsPerSecond: 20e6 }); } catch (err) { throw own('The camera could not be recorded.'); }
   const pieces = [];
   recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) { pieces.push(e.data); } });
-  const begun = new Promise((ok, no) => { recorder.addEventListener('start', ok, { once: true }); recorder.addEventListener('error', () => no(new Error('The camera could not be recorded.')), { once: true }); });
+  const begun = new Promise((ok, no) => { recorder.addEventListener('start', ok, { once: true }); recorder.addEventListener('error', () => no(own('The camera could not be recorded.')), { once: true }); });
   const ended = new Promise((ok) => recorder.addEventListener('stop', ok, { once: true }));
-  recorder.start();
+  try { recorder.start(); } catch (err) { throw own('The camera could not be recorded.'); }
   await begun;
   const began = performance.now() / 1000;
   try {
@@ -454,7 +478,7 @@ export async function recordClip(stream, during) {
     await ended;
   }
   const clip = new Blob(pieces, { type: recorder.mimeType || kind });
-  if (clip.size < 2000) { throw new Error('The camera gave nothing to record. Film again.'); }
+  if (clip.size < 2000) { throw own('The camera gave nothing to record.'); }
   clip.began = began;                                             // (when it began, by the page's clock)
   return clip;
 }
@@ -520,7 +544,17 @@ export async function clipFrames(clip, options) {
 async function realFilm(m) {
   if (m.noRecord || !canRecord()) { return liveFilm(m); }
   if (m.video.paused) { await m.video.play().catch(() => {}); }
-  let clip = await recordClip(m.stream, () => flashAndWait(m));
+  let clip, flashed = false;
+  try {
+    clip = await recordClip(m.stream, () => { flashed = true; return flashAndWait(m); });
+  } catch (err) {
+    if (!err || !err.recorder) { throw err; }
+    // The recorder itself would not work on this phone: from now on passes are filmed frame by frame. This one
+    // too, at once, if the lights have not flashed yet; if they have, it has to be filmed again.
+    m.noRecord = true;
+    if (!flashed) { return liveFilm(m); }
+    throw new Error(err.message + ' The next pass will be filmed another way: film again.');
+  }
   if (!m.alive) { return { frames: [], width: 0, height: 0 }; }
   filmed(m);
   try {
@@ -766,6 +800,6 @@ function preview(m, layout, words, failed) {
       close(m);
     }, 'primary'],
     ['Next pass', () => ready(m), 'ghost'],
-    ['Restart', () => { m.takes = []; ready(m); }, 'ghost']
+    ['Restart', () => restart(m), 'ghost']
   ]);
 }

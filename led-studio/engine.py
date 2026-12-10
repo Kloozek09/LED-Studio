@@ -142,7 +142,7 @@ def preview_version(uid):
     if not uid or not DESIGN_ID.match(uid):
         return None
     try:
-        return int(os.path.getmtime(os.path.join(PREVIEWS, uid.upper() + ".json")))
+        return int(os.path.getmtime(os.path.join(PREVIEWS, uid.upper() + ".json")) * 1000)       # (to the millisecond)
     except OSError:
         return None
 
@@ -1115,6 +1115,7 @@ class Streamer:
         """Starts streaming a design, or fades to it if something is already streaming."""
         if not CONTROLLERS:
             return ["The lights have not been set up yet. Open LED Studio on a computer to set them up."]
+        map_give_way()                                  # (the mapping screen had the lights: this has them now)
         self.playlist = list(playlist) if playlist else None
         if seconds:
             self.seconds = seconds
@@ -1145,6 +1146,7 @@ class Streamer:
     def stop(self, keep=False, wait=8):
         """Ends the feed and hands the lights back. keep: the server itself is stopping, so what was playing is
         still what to carry on with when it starts again."""
+        map_give_way()                                  # (the mapping screen had the lights: they are handed back first)
         thread = self.thread
         if thread and thread.is_alive():
             self.stop_flag.set()
@@ -1340,6 +1342,40 @@ def map_mark():
     return hashlib.sha1(raw).hexdigest()[:16]
 
 
+def adopt_marks():
+    """Once, as the server starts: a design marked the old way (with the fingerprint of the map's file as it was
+    written) for the map as it is now is given today's mark, so that it is not taken for one drawn for another map."""
+    try:
+        with open(LAYOUT, "rb") as f:
+            old = hashlib.sha1(f.read()).hexdigest()[:16]
+        new = map_mark()
+        if not new or old == new or not os.path.isdir(LIBRARY):
+            return
+        for name in os.listdir(LIBRARY):
+            if not name.endswith(".json"):
+                continue
+            path = os.path.join(LIBRARY, name)
+            try:
+                with open(path, encoding="utf-8") as f:
+                    meta = json.load(f)
+                if isinstance(meta, dict) and meta.get("map") == old:
+                    meta["map"] = new
+                    with open(path + ".tmp", "w", encoding="utf-8") as f:
+                        json.dump(meta, f)
+                    swap_in(path + ".tmp", path)
+            except (OSError, ValueError):
+                continue
+    except OSError:
+        pass
+
+
+def stale_designs(designs):
+    """How many of these designs were drawn for another map than the lights have now (LED Studio redraws them the
+    next time it is open: until then they play, but not as they were meant to look)."""
+    here = map_mark()
+    return sum(1 for m in designs if m.get("map") and m.get("map") != here) if here else 0
+
+
 def scene_mark():
     """A fingerprint of the whole scene: every scene's map and where the Scene Builder has each of them."""
     return SCENE.get("scene_mark", lambda: "")()                # noqa: F821
@@ -1442,7 +1478,8 @@ def get_state():
                for d in TREE]
     if STREAMER.error:
         errors.append(STREAMER.error)
-    library_ids = {m["id"] for m in library_designs()}
+    designs = library_designs()
+    library_ids = {m["id"] for m in designs}
     playlist = saved_playlist()
     playlist["on"] = bool(STREAMER.playlist) and STREAMER.alive() and current in library_ids
     memory = recall()
@@ -1459,6 +1496,7 @@ def get_state():
             "setup": bool(CONTROLLERS),                   # False until LED Studio's wizard has been through
             "previewing": previewing,                     # LED Studio is trying a design out on the tree
             "stored": on_lights,                          # effects the Twinkly app put on the lights, and which are hidden here
+            "stale": stale_designs(designs),              # designs drawn for an older map of these lights
             "brightness": brightness, "speed": round(STREAMER.speed * 100),
             "can_speed": current in library_ids,          # speed only applies to designs this program streams
             "favorites": [f for f in recall().get("favorites", []) if isinstance(f, str)]}
@@ -2130,10 +2168,16 @@ def layout_tall(body):
     return {"saved": True, "tall": layout.get("tall")}
 
 
+SHAPE_LOCK = threading.Lock()         # one moving of the pictures at a time
+SHAPE_MARK = os.path.join(PREVIEWS, "shape.mark")
+
+
 def preview_shape(body):
     """Moves the lights in every design's small picture to where LED Studio now draws them ({"count", "xy"}: the
     lights of a picture and their places). The colors in a picture stay as they are, so nothing is drawn again.
-    Only pictures of that many lights are changed (the others were made for a different map and will be redrawn)."""
+    Only pictures of that many lights are changed (the others were made for a different map and will be redrawn).
+    LED Studio asks every time it opens: when these are the places last given and no picture has been stored
+    since, nothing is read at all (a small file, shape.mark, says what was last given and when)."""
     try:
         count, xy = int(body["count"]), body["xy"]
         ok = (1 <= count <= 5000 and isinstance(xy, list) and len(xy) == 2 * count
@@ -2142,11 +2186,20 @@ def preview_shape(body):
         ok = False
     if not ok:
         raise StudioError("Bad request.")
+    mark = hashlib.sha1(json.dumps([count, xy], separators=(",", ":")).encode("utf-8")).hexdigest()
     changed = 0
-    with ACTION:
-        for file in sorted(os.listdir(PREVIEWS)) if os.path.isdir(PREVIEWS) else []:
-            if not file.endswith(".json"):
-                continue
+    with SHAPE_LOCK:
+        files = [f for f in sorted(os.listdir(PREVIEWS)) if f.endswith(".json")] if os.path.isdir(PREVIEWS) else []
+        try:
+            with open(SHAPE_MARK, encoding="utf-8") as f:
+                same = f.read().strip() == mark
+            since = os.path.getmtime(SHAPE_MARK)
+            if same and all(os.path.getmtime(os.path.join(PREVIEWS, f)) <= since for f in files):
+                return {"changed": 0}
+        except OSError:
+            pass
+        began = time.time()
+        for file in files:
             path = os.path.join(PREVIEWS, file)
             try:
                 with open(path, encoding="utf-8") as f:
@@ -2160,6 +2213,13 @@ def preview_shape(body):
                 changed += 1
             except (OSError, ValueError):
                 continue
+        try:
+            with open(SHAPE_MARK, "w", encoding="utf-8") as f:
+                f.write(mark)
+            # (dated from when this began, so that a picture stored while it was at work is looked at the next time)
+            os.utime(SHAPE_MARK, (began, began))
+        except OSError:
+            pass
     return {"changed": changed}
 
 
@@ -2213,6 +2273,23 @@ def studio_save_layout(raw):
 # places them all, each light where it is beside the others.
 
 MAPPING = {"thread": None, "stop": threading.Event(), "lock": threading.Lock()}
+def map_give_way():
+    """Ends whatever the mapping screen has on the lights (the code being flashed, or how far the mapping has got),
+    because something else is about to use them: a design was chosen, the lights were switched, a timer came round,
+    LED Studio is trying a design out, the server is stopping. The lights are handed back before this returns. What
+    was playing before the mapping is not brought back by it: whatever is taking over says what plays now.
+    Returns what that was (for the server stopping, which wants it remembered), or None."""
+    thread = MAPPING.get("thread")
+    if not thread or not thread.is_alive() or thread is threading.current_thread():
+        return None
+    MAPPING["handover"] = True                          # (the mapping is not to bring back what was playing)
+    MAPPING["stopped"] = time.monotonic()               # (and a showing still on its way is not to start)
+    MAPPING["stop"].set()
+    thread.join(8)
+    note("The mapping screen's use of the lights was ended: something else is using them now")
+    return MAPPING.get("was")
+
+
 def map_runs(c):
     """Which of a controller's LEDs each of its parts is: [(first, past the last)]."""
     frame = getattr(c, "frame", 0) or c.leds
@@ -2455,7 +2532,9 @@ def map_pass(body):
         raise StudioError("Bad request.")
     session = "".join(ch for ch in str(body.get("session", "")) if ch.isalnum())[:24] or "session"
     os.makedirs(MAP_PASSES, exist_ok=True)
-    name = "pass-%s-%s-%02d.json" % (time.strftime("%Y%m%d-%H%M%S"), session, int(body.get("take", 0)) % 100)
+    take = body.get("take")
+    take = take % 100 if isinstance(take, int) and not isinstance(take, bool) else 0
+    name = "pass-%s-%s-%02d.json" % (time.strftime("%Y%m%d-%H%M%S"), session, take)
     with open(os.path.join(MAP_PASSES, name), "wb") as f:
         f.write(raw)
     for old in sorted(n for n in os.listdir(MAP_PASSES) if n.startswith("pass-"))[:-60]:
@@ -2773,7 +2852,8 @@ def setup_hue_read(ip, area_id):
             "report": [{"name": area["name"], "leds": n, "strands": 1, "source": "hue", "mapped3d": True}],
             "layout": {"devices": [{"name": area["name"], "ip": address, "product": "Hue entertainment area", "leds": n, "offset": 0,
                                     "profile": "RGB", "frameRate": 25, "movieCapacity": 0}],
-                       "ledCount": n, "strings": [[0, n]], "coords": coords}}
+                       "ledCount": n, "strings": [[0, n]], "coords": coords,
+                       "tall": 2.0}}                       # (up is kept from 0 to 1 where across runs from -1 to 1: drawn twice as tall, the room's own shape)
 
 
 # ----- setting up a Govee light -----
@@ -4043,6 +4123,7 @@ def start():
     """Called by server.py once this scene's engine is loaded."""
     tidy_renamed()
     tidy_deleted()
+    adopt_marks()
 
     def carry_on():
         going = bool(recall().get("playing"))           # a design was left playing: it carries on in a moment
@@ -4062,6 +4143,11 @@ def shutdown():
     SCENE["alive"] = False                          # noqa: F821
     got = ACTION.acquire(timeout=3)
     try:
+        # (lights the mapping screen had are handed back too, and what was playing before it is what carries on
+        # when the server starts again)
+        was = map_give_way()
+        if was:
+            STREAMER._left_playing(True)
         if STREAMER.alive():
             STREAMER.stop(keep=True, wait=12)
     finally:
@@ -4073,6 +4159,7 @@ def stop():
     """Called by server.py when the scene is removed: stop streaming and let the lights go back to themselves."""
     SCENE["alive"] = False                          # noqa: F821
     with ACTION:
+        map_give_way()
         if STREAMER.alive():
             STREAMER.stop()
             on_all(lambda c: c.set_mode("movie"))

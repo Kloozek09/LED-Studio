@@ -10,6 +10,8 @@ led-studio/scenes.json
 led-studio/remote-state.json
 led-studio/server-settings.json
 led-studio/categories.json
+led-studio/playlists.json
+led-studio/scene-builder.json
 led-studio/server.pid
 led-studio/server.log
 led-studio/server.log.old

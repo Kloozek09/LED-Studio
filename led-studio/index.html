@@ -804,9 +804,10 @@
     plSave(hand, { effects: hand.effects });
   }
   // What a new playlist is to hold when it is to start as the favorites: a mark no category can be called (a
-  // category's name has no line break in it), and the favorites' names, those that are on these lights.
+  // category's name has no line break in it), and the favorites' names: those that are on these lights and that a
+  // playlist can play (an effect stored on the lights themselves cannot be part of one).
   const FROM_FAVORITES = String.fromCharCode(10) + 'favorites';
-  const favoriteNames = (s) => (s.favorites || []).map((id) => s.effects.find((e) => e.id === id)).filter(Boolean).map((e) => e.name);
+  const favoriteNames = (s) => (s.favorites || []).map((id) => s.effects.find((e) => e.id === id)).filter((e) => e && e.library).map((e) => e.name);
   function drawPlaylistForm(s) {
     const hand = plHand(s), form = $('pl-form');
     form.hidden = !plForm;
@@ -1016,6 +1017,7 @@
     }
     if (s.setup === false) { note.className = ''; note.textContent = 'The lights have not been set up yet. Open LED Studio on a computer and follow the setup there.'; }
     else if (s.problems.length) { note.className = 'bad'; note.textContent = s.problems.join('\n'); }
+    else if (s.stale) { note.className = ''; note.textContent = (s.stale === 1 ? '1 design was' : s.stale + ' designs were') + ' made for the old map. Open LED Studio on a computer to redraw ' + (s.stale === 1 ? 'it.' : 'them.'); }
     else if (!s.effects.length) { note.className = ''; note.textContent = 'No designs yet.'; }
     else if (!shown.length && cat) { note.className = ''; note.textContent = 'Nothing in ' + cat + (tab === 'fav' ? ' among your favorites.' : ' yet.'); }
     else if (!shown.length && tab === 'list') { note.className = ''; note.textContent = 'No designs to choose from yet.'; }
