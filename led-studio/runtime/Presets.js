@@ -59,7 +59,7 @@
     });
     // (as with "One of my effects": off as it comes, so the effect is drawn as its script drew it)
     params.push({ key: 'clear', label: 'Its dark parts are see-through', kind: 'toggle', def: false });
-    Compose.add({ id: def.id, name: def.name, about: def.about, group: 'Effects from the original presets', colors: colors, params: params,
+    Compose.add({ id: def.id, name: def.name, about: def.about, group: 'Effects from the original LED Studio presets', colors: colors, params: params,
       own: { settings: def.settings, wells: wells },
       prep: function (c, x) { return start(def, wells, body, c, x); },
       frame: function (c, x, t) {

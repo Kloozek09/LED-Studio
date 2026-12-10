@@ -762,15 +762,16 @@ export function createWizard(host) {
       while (drawing < 3) { next(); }
     };
     const onKey = (e) => { if (e.key === 'Escape') { close(); } };
-    const groups = [];
-    for (const ty of Compose.TYPES) { if (!groups.includes(ty.group)) { groups.push(ty.group); } }
+    // (Another effect used as a layer is not offered: an effect that already has such a layer keeps it and is drawn as before.)
+    const offered = Compose.TYPES.filter((ty) => ty.id !== 'effect'), groups = [];
+    for (const ty of offered) { if (!groups.includes(ty.group)) { groups.push(ty.group); } }
     // Each group folds away under its name, and stays as it was left (on this computer) the next time the list is opened.
     let shut = [];
     try { shut = JSON.parse(localStorage.getItem('led-wizard-groups-shut') || '[]'); } catch (err) { shut = []; }
     if (!Array.isArray(shut)) { shut = []; }
     for (const g of groups) {
       const grid = el('div', { className: 'wz-kinds' });
-      const kinds = Compose.TYPES.filter((x) => x.group === g);
+      const kinds = offered.filter((x) => x.group === g);
       const head = el('button', { type: 'button', className: 'wz-group' });
       head.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>';
       head.append(el('span', { textContent: g }), el('span', { className: 'wz-group-n', textContent: String(kinds.length) }));
