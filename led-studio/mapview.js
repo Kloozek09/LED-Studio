@@ -33,7 +33,11 @@ const STYLE = `
   #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; }
   #map-sheet .map-stage { position: relative; background: #05070d; border-radius: 18px; overflow: hidden; margin: 12px 0; }
   #map-sheet .map-stage[hidden], #map-sheet .map-over[hidden], #map-sheet .map-bar[hidden] { display: none; }
-  #map-sheet .map-stage video, #map-sheet .map-stage canvas { display: block; width: 100%; height: auto; max-height: 58dvh; object-fit: contain; touch-action: none; }
+  #map-sheet .sheet { max-height: 100dvh; height: 100dvh; max-width: 760px; border-radius: 0; padding-top: max(10px, env(safe-area-inset-top)); }
+  #map-sheet .map-stage video, #map-sheet .map-stage canvas { display: block; width: 100%; height: auto; max-height: 66dvh; object-fit: contain; touch-action: none; }
+  #map-sheet .sheet.map-filming .map-stage video, #map-sheet .sheet.map-filming .map-stage canvas { max-height: 84dvh; }
+  #map-sheet .map-count { position: absolute; inset: 0; display: grid; place-items: center; color: #fff; font-size: min(46vw, 260px); font-weight: 800; line-height: 1; text-shadow: 0 4px 28px rgba(0, 0, 0, .75); pointer-events: none; }
+  #map-sheet .map-count[hidden] { display: none; }
   #map-sheet .map-over { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 14px; background: rgba(5, 7, 13, .72); color: #fff; font-size: 14.5px; font-weight: 600; }
   #map-sheet .map-bar { height: 4px; background: rgba(255, 255, 255, .25); border-radius: 2px; margin-top: 8px; overflow: hidden; }
   #map-sheet .map-bar i { display: block; height: 100%; width: 0; background: #34d399; }
@@ -58,7 +62,8 @@ export async function openMapper() {
   m.top = el('div'); m.body = el('div');
   m.noteText = el('span'); m.bar = el('i'); m.barBox = el('div', { className: 'map-bar' }, m.bar);
   m.note = el('div', { className: 'map-over', hidden: true }, m.noteText, m.barBox);
-  m.cam = el('div', { className: 'map-stage', hidden: true }, m.note);
+  m.count = el('div', { className: 'map-count', hidden: true });     // the 3, 2, 1 before a pass, large over the picture
+  m.cam = el('div', { className: 'map-stage', hidden: true }, m.count, m.note);
   m.title = el('h2', { textContent: 'Map the lights' });
   const closer = el('button', { type: 'button', className: 'closer' });
   closer.setAttribute('aria-label', 'Close');
@@ -97,6 +102,8 @@ function show(m, parts, buttons = []) {
   m.top.append(...(at < 0 ? parts : parts.slice(0, at)).filter(Boolean));
   m.body.append(...(at < 0 ? [] : parts.slice(at + 1)).filter(Boolean));
   m.cam.hidden = at < 0;
+  m.count.hidden = true;
+  m.root.firstChild.classList.toggle('map-filming', false);
   camNote(m, '');
   if (at >= 0 && m.video && m.video.paused) { m.video.play().catch(() => {}); }
   for (const [label, handler, kind, disabled] of buttons.filter(Boolean)) {
@@ -272,20 +279,37 @@ function ready(m, problem) {
 }
 
 async function film(m) {
-  show(m, [el('p', { textContent: 'Keep the phone still.' }), CAM]);
-  camNote(m, 'Getting the lights ready…', true);
+  show(m, [CAM]);
+  m.root.firstChild.classList.toggle('map-filming', true);
+  // Three seconds to get the lights in the picture and the phone still, counted down large over the picture.
+  for (const n of [3, 2, 1]) {
+    m.count.hidden = false; m.count.textContent = String(n);
+    camNote(m, 'Hold the phone still. Filming starts in…');
+    await wait(1);
+    if (!m.alive) { return; }
+  }
+  m.count.hidden = true;
+  camNote(m, 'Filming. Keep still…', true);
   let shot;
   try {
     shot = m.pretend ? await pretendFilm(m) : await realFilm(m);
   } catch (err) {
-    if (m.alive) { ready(m, err.message); }
+    if (m.alive) { reportFailure(m, err.message, null, null); ready(m, err.message); }
     return;
   }
   if (!m.alive) { return; }
-  camNote(m, 'Reading the film…');
+  // (the film is over: said and felt at once, so that the phone can be lowered; nothing after this is filmed)
+  if (navigator.vibrate) { try { navigator.vibrate(120); } catch (err) { /* not allowed: the words say it */ } }
+  // (the camera's picture is put away as well: what is on the screen from here on is not being filmed)
+  show(m, [el('p', { textContent: 'Done filming: you can lower the phone.' }), el('p', { className: 'hint', textContent: 'Reading the film…' })]);
   await wait(0.05);                                               // (lets the words show before the sums start)
   const view = readFilm(shot.frames, shot.width, shot.height, m.plan);
   view.stamp = ++m.stamps;
+  if (!view.ok) {
+    // (what a film that could not be read looked like, in numbers: how bright each frame was, and when)
+    const curve = shot.frames.map((f) => { let sum = 0, n = 0; for (let q = 0; q < f.lum.length; q += 211) { sum += f.lum[q]; n++; } return [+(f.t - shot.frames[0].t).toFixed(3), +(sum / n).toFixed(1)]; });
+    reportFailure(m, view.problem, view, { width: shot.width, height: shot.height, curve });
+  }
   // One picture is kept of the film, its brightest frame (the lights all on), to show what was found on. Then the
   // film is let go, at once: nothing holds it after this, on the phone or anywhere.
   let best = shot.frames[0], most = -1;
@@ -321,7 +345,6 @@ async function realFilm(m) {
   const each = video.requestVideoFrameCallback ? () => { grab(); if (on) { video.requestVideoFrameCallback(each); } } : null;
   const timer = each ? (video.requestVideoFrameCallback(each), 0) : setInterval(grab, 40);
   try {
-    await wait(0.6);                                              // the film has to begin before the code does
     const mask = (which) => {                                      // which parts, a bit each, as the server takes them
       const bits = new Uint8Array(Math.ceil(m.plan.parts / 8));
       for (let k = 0; k < m.plan.parts; k++) { if (which(k)) { bits[k >> 3] |= 1 << (k & 7); } }
@@ -331,8 +354,10 @@ async function realFilm(m) {
       ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
       : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
     const said = await post('api/map/flash', { steps, level: m.level });
-    m.noteText.textContent = 'Filming. Keep still…';
-    const total = said.seconds + 1.2, began = performance.now();
+    // The film runs for as long as the lights flash the code and stops as they go out: a hand that is lowered
+    // once the lights are off is not in it. (It began just before the lights were asked, which leaves it a
+    // moment of dark before the code; the dark step at the code's end is not needed in it: plan.filmed.)
+    const total = said.seconds - (m.plan.seconds - m.plan.filmed) + 0.3, began = performance.now();
     while (m.alive && (performance.now() - began) / 1000 < total) {
       m.bar.style.width = Math.min(100, (performance.now() - began) / 10 / total) + '%';
       await wait(0.1);
@@ -360,6 +385,16 @@ async function pretendFilm(m) {
 
 // ---------- what a pass came to, sent to the server ----------
 
+// A pass that could not be read says so to the server too, in numbers and no pictures: what the reader went by
+// (its trace) and how bright each frame was. Enough to tell a film that missed the code from one that shook too
+// much from one in which the lights never flashed, which the words on the screen alone do not.
+function reportFailure(m, problem, view, more) {
+  const body = { version: 1, failed: true, session: m.session, take: m.takes.length + 1, parts: m.plan.parts, found: [], problem,
+    trace: view ? view.trace : null, sync: view ? view.sync : null, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
+    seconds: m.plan.seconds, pretend: !!m.pretend, browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null, ...(more || {}) };
+  fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+}
+
 // The film is read here on the phone, goes nowhere, and is gone by now. What it came to is sent: where in the
 // picture each part was found and how surely, with one small still of the lights all on. A few tens of kilobytes, kept by the server
 // beside the scene's other files, so that the map can be worked out again there (tools/mapper/passes.mjs) and a
@@ -367,7 +402,7 @@ async function pretendFilm(m) {
 function keepPass(m, view, still) {
   const found = view.parts.filter(Boolean).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.weight.toFixed(1), p.pixels]);
   const body = { version: 1, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
-    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames }, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
+    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames }, trace: view.trace, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), pretend: !!m.pretend, browser: navigator.userAgent, still };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 }

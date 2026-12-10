@@ -270,7 +270,9 @@ export function film(sc, cam, plan, r, options = {}) {
     eye = 1 - o.breathe * (share - 0.5) * 1.6 * sway;
     if (r() < o.drop && frames.length > 3) { continue; }
     if (telly && t > telly.until) { telly.level = r.between(30, 230); telly.until = t + r.between(0.15, 0.7); }
-    const lum = new Uint8Array(N), rgb = plan.color ? new Uint8Array(3 * N) : null, fx = Math.floor(sx), fy = Math.floor(sy), ax = sx - fx, ay = sy - fy;
+    // (drift: besides wandering, the hand sinks or swings steadily one way, so many pixels a second, as a tiring arm does)
+    const hx = sx + (o.drift || 0) * t * 0.5, hy = sy + (o.drift || 0) * t * 0.866;
+    const lum = new Uint8Array(N), rgb = plan.color ? new Uint8Array(3 * N) : null, fx = Math.floor(hx), fy = Math.floor(hy), ax = hx - fx, ay = hy - fy;
     for (let y = 0; y < H; y++) {
       for (let x = 0; x < W; x++) {
         const x0 = Math.min(W - 1, Math.max(0, x + fx)), y0 = Math.min(H - 1, Math.max(0, y + fy)), x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
@@ -294,7 +296,7 @@ export function film(sc, cam, plan, r, options = {}) {
         lum[y * W + x] = v < 0 ? 0 : v > 255 ? 255 : v;
       }
     }
-    frames.push(rgb ? { t, lum, rgb, hand: [sx, sy], step: b } : { t, lum, hand: [sx, sy], step: b });
+    frames.push(rgb ? { t, lum, rgb, hand: [hx, hy], step: b } : { t, lum, hand: [hx, hy], step: b });
   }
   // the truth, as the steadied film has it: mapper.js steadies every frame onto the first all-on picture, which the
   // hand had already moved by then; that is not an error of the map, so it is left out of the reckoning

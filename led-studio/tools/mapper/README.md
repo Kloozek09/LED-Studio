@@ -188,6 +188,30 @@ Three things came of it:
 The camera's lens came out at 0.49 of the picture's longer side (about 90 degrees across it), much wider than the
 0.78 the solver starts from: held at 0.78 the same passes fit three times worse. Phones differ; the solver finds it.
 
+## The third real run (9 December 2026, evening): passes that failed with the lights in plain view
+
+Four passes with the mixed-up colors read 445, 357, 331 and 518 of 600 lights (518 is the most yet from one
+pass). Three more flashed and kept nothing, the screen saying so in red. What it said is not known: a pass that
+failed sent nothing. Since then:
+
+- **The hand is followed.** Of nine kept passes, four had been steadied by 21 to 26 px, which was as far as the
+  reader would look (8 hops). It now looks for each frame round where the frame before it was found (`follow`),
+  as far in all as a sixth of the picture. On pretend films with the hand drifting 13% of the picture, lights
+  land within a pixel (13 to 100 px out before). On the owner's first drifting film, 374 lights read where 200 did,
+  and lights agreed by two of those three films went from 184 to 241.
+- **The bar for "the code is in this film" was too high.** That drifting film, read rightly, scores 0.65 for how
+  well it follows the code; the bar was 0.7, set on pretend films. A film with a piece of the code missing scores
+  0.1 or less. The bar is 0.45.
+- **The film holds the flashing and nothing else.** It used to run on for 1.2 s after the code, on top of the
+  code's own dark half second at the end, while the person, seeing the lights go out, lowered the phone. Those
+  frames placed no lights, but they did count towards which pixels flash and how well the film follows the code.
+  The film now stops 0.3 s after the last white flash (`plan.filmed`; the dark step after it is `spare`, and the
+  reader does without it), the phone buzzes, and the camera's picture leaves the screen.
+- **A pass begins with 3, 2, 1** over the camera's picture, which is larger (the sheet fills the screen).
+- **A pass that fails says why to the server**, in numbers and no pictures: the reader's `trace` (frames, how many
+  pixels flash, how well the film follows the code before and after steadying, how many pixels are the lights'
+  own) and how bright each frame was. `passes.mjs` prints it.
+
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing

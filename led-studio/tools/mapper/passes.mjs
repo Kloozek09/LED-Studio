@@ -13,7 +13,15 @@ import { solve3d, checkViews, stackViews, toLayout } from '../../studio/js/mappe
 
 const args = process.argv.slice(2), files = args.filter((a) => !a.includes('=')).sort(), opts = Object.fromEntries(args.filter((a) => a.includes('=')).map((a) => a.split('=')));
 if (!files.length) { console.log('node passes.mjs [out=<folder>] [flat=1] <pass.json> ...'); process.exit(1); }
-const passes = files.map((f) => JSON.parse(readFileSync(f, 'utf8')));
+const every = files.map((f) => JSON.parse(readFileSync(f, 'utf8')));
+// (a pass that could not be read sent why, in numbers: said here, and left out of the map)
+every.filter((v) => v.failed).forEach((v) => {
+  console.log(`FAILED pass (take ${v.take}, ${v.code || '?'}): ${v.problem}`);
+  if (v.trace) { console.log('   the reader went by: ' + JSON.stringify(v.trace)); }
+  if (v.curve) { const lo = Math.min(...v.curve.map((c) => c[1])), hi = Math.max(...v.curve.map((c) => c[1])); console.log(`   ${v.curve.length} frames over ${v.curve[v.curve.length - 1][0]} s of ${v.width}x${v.height}; brightness ${lo} to ${hi}: ` + v.curve.map((c) => ' .:-=+*#%@'[Math.min(9, Math.floor(10 * (c[1] - lo) / (hi - lo + 1e-9)))]).join('')); }
+});
+const passes = every.filter((v) => !v.failed);
+if (!passes.length) { process.exit(0); }
 const views = passes.map((v) => {
   const parts = new Array(v.parts).fill(null);
   for (const [id, x, y, weight, pixels] of v.found) { parts[id] = { id, x, y, weight, pixels }; }

@@ -38,6 +38,8 @@ function mixed(k, bits) {
   return x;                                                       // (each of the four turns every number into another, none into the same: still one each)
 }
 
+// Returns { parts, steps, seconds: how long the lights take over it, filmed: how much of that the film has to
+// hold (all but the spare step at the end), ... }.
 // options.step: seconds each step of the code is shown (0.45).
 // options.mixed: false for the numbers in the order of the wire (gray()) in place of mixed up (mixed()).
 // options.color: the code in colors. A light's red, green and blue are three lamps a camera tells apart, so one
@@ -84,9 +86,12 @@ export function flashPlan(parts, options = {}) {
     for (let b = 0; b < bits; b++) { add('bit', seconds, b, false); add('bit', seconds, b, true); }
   }
   add('on', 0.4); add('off', 0.5);
+  // (The dark step at the end is there for the lights to end on, not for the film: a person lowers the camera when
+  // the lights go out, so the film is stopped as they do and need not hold this step at all: `spare`.)
+  steps[steps.length - 1].spare = true;
   let at = 0;
   for (const s of steps) { s.at = at; at += s.seconds; if (options.color && !s.rgb) { s.rgb = s.lit.map((v) => (v ? 7 : 0)); } }
-  return { parts, bits, steps, seconds: at, color: !!options.color, mixed: options.mixed !== false, codes, back };
+  return { parts, bits, steps, seconds: at, filmed: at - steps[steps.length - 1].seconds, color: !!options.color, mixed: options.mixed !== false, codes, back };
 }
 
 // ---------- a frame of film, as the reader takes it ----------
@@ -127,7 +132,9 @@ function percentile(values, p) {
 // width, height, start, shake } with x, y in pixels of the frames.
 export function readFilm(frames, width, height, plan, options = {}) {
   const N = width * height, F = frames.length, P = plan.parts;
-  const fail = (problem, sync) => ({ ok: false, problem, parts: new Array(P).fill(null), seen: 0, width, height, sync });
+  // trace: what the reader went by, step by step, for finding out afterwards why a film could not be read
+  const trace = { frames: F, seconds: F ? +(frames[F - 1].t - frames[0].t).toFixed(2) : 0 };
+  const fail = (problem, sync) => ({ ok: false, problem, parts: new Array(P).fill(null), seen: 0, width, height, sync, trace });
   if (F < 8) { return fail('The film is too short.'); }
   // -- which pixels swing, and how far: a pixel of the light swings far more than the film's grain does --
   const spread = new Float32Array(N);
@@ -141,6 +148,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const grain = percentile(sample, 0.2), floor = Math.max(3 * grain, 0.1 * percentile(sample, 0.999), options.floor || 1.5);
   let live = [];
   for (let p = 0; p < N; p++) { if (spread[p] > floor) { live.push(p); } }
+  trace.flashing = live.length;
   if (live.length < 3) { return fail('Nothing in the film flashes: the light is not in view, or it did not flash.'); }
   // -- line the film up with the steps: how bright the flashing pixels are together, against how much is lit --
   const shareAt = (s) => {
@@ -222,8 +230,11 @@ export function readFilm(frames, width, height, plan, options = {}) {
   const onSteps = plan.steps.map((s, i) => i).filter((i) => plan.steps[i].kind === 'on');
   const offSteps = plan.steps.map((s, i) => i).filter((i) => plan.steps[i].kind === 'off');
   const lost = 'The flashing code was not found in the film. Film the whole of it, from before it starts until after it ends.';
+  // (a step with no frame to show it means the film does not hold the whole code; the spare step may be missing)
+  const holes = (settled) => settled.some((l, i) => !l.length && !plan.steps[i].spare);
   let line = lineUp(live);
-  if (!line || line.best < 0.3 || line.settled.some((l) => !l.length)) { return fail(lost, line ? line.best : 0); }
+  trace.first = line ? +line.best.toFixed(3) : null; trace.began = line ? +(line.start - first).toFixed(2) : null;
+  if (!line || line.best < 0.3 || holes(line.settled)) { return fail(lost, line ? line.best : 0); }
   // -- a hand-held camera wanders: slide each frame back onto the first all-on picture --
   // Whatever is lit in a step is lit in the all-on picture too. So a frame is slid to where none of its light falls
   // where the all-on picture is dark. (Often several slides do that equally well: along a straight run of lights the
@@ -237,6 +248,11 @@ export function readFilm(frames, width, height, plan, options = {}) {
   // before in terms of the picture, and then put right to the pixel.)
   const hop = Math.max(1, Math.round(Math.max(width, height) / 640));
   const reach = options.shake === undefined ? 8 : options.shake;
+  // A hand does not only tremble about one spot: over a film it sinks or swings on, and ends many times further
+  // from where it began than it ever moves between one frame and the next. So each frame is looked for round
+  // where the frame before it was found (options.follow, false to look round the start as at first), as far in
+  // all as `far`: a sixth of the picture.
+  const follow = options.follow !== false, far = options.far === undefined ? Math.round(Math.max(width, height) / 6) : options.far;
   const watch = live.length > 7000 ? live.filter((_, i) => i % Math.ceil(live.length / 7000) === 0) : live;
   // (how bright the light's brightest pixels are in the all-on picture: a frame with little lit is exposed brighter
   // by the camera, and is brought to this level before it is compared)
@@ -266,19 +282,20 @@ export function readFilm(frames, width, height, plan, options = {}) {
       }
       return over;
     };
+    const cx = follow ? Math.round(from[0]) : 0, cy = follow ? Math.round(from[1]) : 0;
     for (let dy = -reach; dy <= reach; dy++) {
       for (let dx = -reach; dx <= reach; dx++) {
-        const over = spilt(dx * hop, dy * hop);
+        const sx = cx + dx * hop, sy = cy + dy * hop, over = Math.abs(sx) > far || Math.abs(sy) > far ? Infinity : spilt(sx, sy);
         spill[(dy + reach) * side + dx + reach] = over;
         if (over < least) { least = over; }
       }
     }
-    let bx = 0, by = 0, small = Infinity, x0 = reach, x1 = -reach, y0 = reach, y1 = -reach;
+    let bx = cx, by = cy, small = Infinity, x0 = reach, x1 = -reach, y0 = reach, y1 = -reach;
     for (let dy = -reach; dy <= reach; dy++) {
       for (let dx = -reach; dx <= reach; dx++) {
-        if (spill[(dy + reach) * side + dx + reach] > least + 0.002 * total) { continue; }
-        const off = (dx * hop - from[0]) ** 2 + (dy * hop - from[1]) ** 2;
-        if (off < small) { small = off; bx = dx * hop; by = dy * hop; }
+        if (!(spill[(dy + reach) * side + dx + reach] <= least + 0.002 * total)) { continue; }
+        const off = (cx + dx * hop - from[0]) ** 2 + (cy + dy * hop - from[1]) ** 2;
+        if (off < small) { small = off; bx = cx + dx * hop; by = cy + dy * hop; }
         x0 = Math.min(x0, dx); x1 = Math.max(x1, dx); y0 = Math.min(y0, dy); y1 = Math.max(y1, dy);
       }
     }
@@ -331,20 +348,22 @@ export function readFilm(frames, width, height, plan, options = {}) {
         sum[n] += a[y * width + x];
       }
     }
-    for (let n = 0; n < sum.length; n++) { sum[n] /= list.length; }
+    for (let n = 0; n < sum.length; n++) { sum[n] /= list.length || 1; }
     return sum;
   };
   steady(line.settled);
   // -- the light's own pixels: on in every all-on step and off in every all-off one (in the steadied film), which a
   //    television, a passing car or another set of lights is not --
   {
-    const on = onSteps.map((i) => pictureOf(live, line.settled[i])), off = offSteps.map((i) => pictureOf(live, line.settled[i])), own = [];
+    const shown = (i) => line.settled[i].length > 0;
+    const on = onSteps.filter(shown).map((i) => pictureOf(live, line.settled[i])), off = offSteps.filter(shown).map((i) => pictureOf(live, line.settled[i])), own = [];
     for (let n = 0; n < live.length; n++) {
       let lowOn = 1e9, highOn = -1e9, lowOff = 1e9, highOff = -1e9;
       for (const a of on) { lowOn = Math.min(lowOn, a[n]); highOn = Math.max(highOn, a[n]); }
       for (const a of off) { lowOff = Math.min(lowOff, a[n]); highOff = Math.max(highOff, a[n]); }
       if (highOn - lowOff > 3 * grain && lowOn - highOff > 0.45 * (highOn - lowOff)) { own.push(live[n]); }
     }
+    trace.own = own.length;
     if (own.length < 3) { return fail(lost); }
     live = own;
   }
@@ -353,7 +372,11 @@ export function readFilm(frames, width, height, plan, options = {}) {
     const byShare = lineUp(live, true), byGlow = lineUp(live, false);
     line = byShare && (!byGlow || byShare.best >= byGlow.best) ? byShare : byGlow;
   }
-  if (!line || line.best < (options.sync || 0.7) || line.settled.some((l) => !l.length)) { return fail(lost, line ? line.best : 0); }
+  trace.second = line ? +line.best.toFixed(3) : null;
+  // (How well the film follows the code is a poor measure of how well it can be read: a real film, hand-held in a
+  // lit room, that read 374 lights of 600 scored 0.65, while a film with a piece of the code missing scores 0.1
+  // or below. So the bar is between those, not at the 0.7 it was first set at on pretend films.)
+  if (!line || line.best < (options.sync === undefined ? 0.45 : options.sync) || holes(line.settled)) { return fail(lost, line ? line.best : 0); }
   const { start, settled } = line;
   steady(settled);
   let shake = 0;
@@ -513,10 +536,11 @@ export function readFilm(frames, width, height, plan, options = {}) {
   let seen = 0;
   stages.patched = out.filter(Boolean).length;
   for (let k = 0; k < P; k++) { if (out[k] && out[k].weight < (options.faint === undefined ? 0.02 : options.faint) * usual) { out[k] = null; } if (out[k]) { seen++; } }
+  trace.shake = shake; trace.numbers = stages.numbers; trace.patched = stages.patched; trace.seen = seen;
   if (!seen) { return fail('The flashing was seen, but no part of the light could be told from the rest. Move closer, or steady the camera.'); }
   // (options.tell: also how each frame was slid and which frames stood for each step, for tools/mapper/look.mjs)
   return { ok: true, problem: '', parts: out, seen, width, height, start, shake, noise, sync: line.best, strays: strays.length,
-    slides: options.tell ? [...shiftOf] : undefined, settled: options.tell ? settled : undefined, stages: options.tell ? stages : undefined };
+    trace, slides: options.tell ? [...shiftOf] : undefined, settled: options.tell ? settled : undefined, stages: options.tell ? stages : undefined };
 }
 
 // ---------- 3. from pictures to LED Studio's map ----------
