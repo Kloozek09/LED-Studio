@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: said small on its first screen and sent with every pass, so that nobody has to guess.
-const BUILD = '9 Dec 22:10';
+const BUILD = '9 Dec 22:25';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -173,11 +173,8 @@ function start(m) {
   const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
   const what = a.devices.length === 1 ? a.devices[0].name : `${a.devices.length} lights`;
   const intro = [
-    el('p', { textContent: `This finds where the lights of this scene are (${what}: ${a.parts} ${m.word}) by filming them flash for about ${seconds} seconds.` }),
-    el('p', { className: 'hint', textContent: 'Lights on a wall, a window or along the eaves: film from in front, for a flat map. If one pass does not catch them all, do another from wherever shows the rest: each pass only adds lights not found yet. A tree, a bush or anything you can walk round: film from four to six places round it, for a map in 3D.' }),
-    el('p', { className: 'hint', textContent: 'Whatever is playing stops while the lights flash, and carries on afterwards. Best after dark, or with the room lights down.' }),
+    el('p', { textContent: `${what}: ${a.parts} ${m.word}. About ${seconds} seconds a pass.` }),
     choices,
-    el('p', { className: 'hint', textContent: 'If the dots do not land on the lights, try the other way of flashing, or another brightness: cameras differ in what they read best.' }),
     el('p', { className: 'hint', textContent: `Mapper of ${BUILD}.` })
   ];
   const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
@@ -188,16 +185,15 @@ function start(m) {
   // Not a secure page: the browser will not hand over the camera here. Say where it will.
   const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}` : '';
   show(m, [...intro,
-    el('p', { textContent: 'A phone lets a page use its camera only over a secure connection, which this address is not.' }),
-    there ? el('p', { className: 'hint', textContent: 'Open the secure address below. The first time, the phone warns that the connection is not private: that is because the certificate is this server\'s own, which no phone can know. Choose "Advanced" (or "Show details"), then carry on to the site. It is still your own server on your own network.' })
-      : el('p', { className: 'map-bad', textContent: 'This server has no secure port open (LED Studio > Advanced > Problem report says why), so the camera cannot be used.' }),
+    there ? el('p', { textContent: 'The camera needs the secure address. On the "not private" warning choose Advanced, then continue.' })
+      : el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' }),
     there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null,
-    a.test ? el('p', { className: 'map-warn', textContent: 'TEST MODE: these are pretend lights, which no camera can film. The pretend camera films them as a real one would.' }) : null
+    a.test ? el('p', { className: 'map-warn', textContent: 'TEST MODE: pretend lights.' }) : null
   ], [pretend]);
 }
 
 async function camera(m) {
-  show(m, [el('p', { className: 'hint', textContent: 'Starting the camera. If the phone asks, allow it.' })]);
+  show(m, [el('p', { className: 'hint', textContent: 'Starting the camera…' })]);
   try {
     m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
   } catch (err) {
@@ -281,16 +277,13 @@ function ready(m, problem) {
   const most = m.pretend ? m.pretend.cams.length : 12;
   if (n) { showOnLights(m, check); }
   show(m, [
-    n === 0 ? el('p', { textContent: 'Fit as much of the lights in the picture as you can, then hold the phone still, or prop it against something.' })
-      : el('p', { textContent: left ? `${check.counts[2]} of ${total} ${m.word} are good to go.` : `All ${total} ${m.word} are good to go.` }),
+    n === 0 ? el('p', { textContent: 'Fit the lights in the picture and hold the phone still.' })
+      : el('p', { textContent: left ? `${check.counts[2]} of ${total} ${m.word} good to go.` : `All ${total} ${m.word} good to go.` }),
     n ? wireBar(check) : null,
     n ? wireKey(check) : null,
-    n === 0 ? null : el('p', { className: 'hint', textContent: left
-      ? 'The bar is the string from its first light to its last, and the lights themselves are showing the same colors now. A light turns green when two passes from different places agree where it is. Film the red and yellow ones again from another place, a step or two to your right, with some green ones in the picture too.'
-      : 'Make the map.' }),
     CAM,
     problem ? el('p', { className: 'map-bad', textContent: problem }) : null,
-    el('p', { className: 'hint', textContent: `The lights will flash for about ${Math.ceil(m.plan.seconds + 2)} seconds. Keep the phone still until they stop.` })
+    el('p', { className: 'hint', textContent: `About ${Math.ceil(m.plan.seconds + 2)} seconds. Hold still until the flashing stops.` })
   ], [
     n < most ? [n ? 'Do another pass' : 'Film from here', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
     n >= 2 && check.counts[2] >= 6 ? ['Make the 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
@@ -631,21 +624,17 @@ function result(m, shot, view) {
   }
   const share = view.ok ? view.seen / total : 0;
   show(m, [
-    el('p', { textContent: !view.ok ? 'This film could not be read.'
-      : n === 0 ? `Found ${view.seen} of ${total} ${m.word} in this pass.`
-        : `This pass saw ${view.seen} ${m.word}, ${fresh} of them not found before. With it, ${check.counts[2]} of ${total} are good to go.` }),
+    el('p', { textContent: !view.ok ? 'This pass could not be read.'
+      : n === 0 ? `Found ${view.seen} of ${total} ${m.word}.`
+        : `Found ${view.seen} ${m.word}, ${fresh} new. ${check.counts[2]} of ${total} good to go.` }),
     el('div', { className: 'map-stage' }, canvas),
     view.ok ? wireBar(check) : null,
     view.ok ? wireKey(check) : null,
     !view.ok ? el('p', { className: 'map-bad', textContent: view.problem })
-      : n > 0 && check.pairs.filter((p) => p.b === n).every((p) => p.shared < 6) ? el('p', { className: 'map-warn', textContent: 'This pass shares hardly any lights with the earlier ones, so it cannot be fitted to them. Film from nearer where an earlier pass was filmed, so that some of the same lights are in both.' })
-        : n > 0 && check.pairs.filter((p) => p.b === n).every((p) => !p.sound && p.shared >= 16) ? el('p', { className: 'map-warn', textContent: 'This pass does not agree with the earlier ones about the lights they share: the phone may have moved while filming. Better to film it again.' })
-        : view.shake >= 6 * Math.max(1, Math.round(Math.max(shot.width, shot.height) / 640)) ? el('p', { className: 'map-warn', textContent: 'The phone moved a good deal during this film. Propping it against something gives a better map.' })
-          : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half were found. If the rest are out of the picture or hidden from here, keep this and do another pass from where they show. If they were in plain view, move closer and film again.' }) : null,
-    view.ok ? el('p', { className: 'hint', textContent: (n === 0
-      ? 'Yellow dots are lights this pass found: found once, they need a second pass from another place to be sure of. '
-      : 'Green dots are lights two passes agree on. Yellow ones have been found but not yet agreed. ')
-      + 'Red rings are where lights nobody has found yet ought to be. If the dots sit on the lights, keep the pass, then film where the red and yellow are from a step or two to one side.' }) : null
+      : n > 0 && check.pairs.filter((p) => p.b === n).every((p) => p.shared < 6) ? el('p', { className: 'map-warn', textContent: 'This pass shares too few lights with the others to be fitted to them.' })
+        : n > 0 && check.pairs.filter((p) => p.b === n).every((p) => !p.sound && p.shared >= 16) ? el('p', { className: 'map-warn', textContent: 'This pass disagrees with the others: the phone may have moved. Film it again.' })
+        : view.shake >= 6 * Math.max(1, Math.round(Math.max(shot.width, shot.height) / 640)) ? el('p', { className: 'map-warn', textContent: 'The phone moved a lot during this pass.' })
+          : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half found.' }) : null
   ], [
     view.ok ? ['Keep this pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
     ['Film again from here', () => film(m), view.ok ? 'ghost' : 'primary'],
@@ -678,7 +667,7 @@ export function ledPlaces(devices, parts) {
 }
 
 async function finish(m, round) {
-  show(m, [el('p', { className: 'hint', textContent: round ? 'Working out the map from the films. This takes a few seconds…' : 'Working out the map…' })]);
+  show(m, [el('p', { className: 'hint', textContent: 'Working out the map…' })]);
   await wait(0.05);
   let layout, words;
   if (round) {
@@ -691,35 +680,29 @@ async function finish(m, round) {
     layout = ledPlaces(m.about.devices, answer.points);
     const rest = answer.parts - answer.found - answer.once;
     const left = answer.left || [], used = m.takes.length - left.length;
-    words = `A map in 3D from ${used} pass${used === 1 ? '' : 'es'}: ${answer.found} of ${answer.parts} ${m.word} placed from two or more places`
-      + (answer.once ? `, ${answer.once} from one` : '') + (rest ? `, and the other ${rest} set between their neighbors along the wire.` : '.')
-      + (left.length ? ` Pass ${left.map((v) => v + 1).join(' and ')} could not be fitted to the others and ${left.length === 1 ? 'was' : 'were'} left out: ${left.length === 1 ? 'it shares' : 'they share'} too few of the placed lights.` : '');
+    words = [`${answer.found + answer.once} of ${answer.parts} ${m.word} mapped`, rest ? `${rest} ${m.word} estimated placement` : '',
+      left.length ? `Pass ${left.map((v) => v + 1).join(', ')} left out: did not fit the others` : ''];
     // (a lens found from four passes or more that fit well is worth remembering for the next map)
     if (answer.built && used >= 4 && answer.miss < 4 * Math.max(1, Math.max(m.takes[0].width, m.takes[0].height) / 640)) { try { localStorage.setItem('led-map-lens', answer.lens.toFixed(3)); } catch (err) { /* private browsing */ } }
   } else {
     const so = stacked(m), n = m.takes.length, left = m.plan.parts - so.seen;
     layout = ledPlaces(m.about.devices, Array.from({ length: m.plan.parts }, (_, k) => (so.parts[k] ? [so.parts[k].x, -so.parts[k].y, 0] : null)));
-    words = `A flat map from ${n === 1 ? 'one pass' : n + ' passes'}: ${so.seen} of ${m.plan.parts} ${m.word} were found`
-      + (left ? `, and the other ${left} placed between their neighbors along the wire.` : '.')
-      + (so.loose.length ? ` ${so.loose.length === 1 ? 'One pass' : so.loose.length + ' passes'} could not be lined up with the rest and ${so.loose.length === 1 ? 'was' : 'were'} left out.` : '');
+    words = [`${so.seen} of ${m.plan.parts} ${m.word} mapped`, left ? `${left} ${m.word} estimated placement` : '',
+      so.loose.length ? `Pass ${so.loose.map((v) => v + 1).join(', ')} left out: did not line up with the others` : ''];
   }
   if (m.alive) { preview(m, layout, words); }
 }
 
-// The map faces the place the first pass was filmed from, and has left and right as that pass's picture had them.
-// Two things can make that wrong for the person looking at it: they usually look at their lights from the other
-// side (then it wants turning round), or their camera hands over its picture flipped (then it wants mirroring).
-// Both are offered on the map before it is used; mirroring is remembered for the next map (on this phone, and by
-// the server for any other), since a camera that flips once flips always.
+// The map faces the place the first pass was filmed from. Left and right are swapped (mirrored) unless that is
+// turned off on the map's own screen: the owner's maps come out the wrong way round without it.
 function faced(layout, m) {
-  const coords = layout.coords.slice(), sx = (m.mirror ? -1 : 1) * (m.turned ? -1 : 1), sz = m.turned ? -1 : 1;
-  for (let i = 0; i < coords.length; i += 3) { coords[i] *= sx; coords[i + 2] *= sz; }
+  const coords = layout.coords.slice();
+  if (m.mirror) { for (let i = 0; i < coords.length; i += 3) { coords[i] = -coords[i]; } }
   return { coords, tall: layout.tall };
 }
 
-function preview(m, made, words) {
-  // (mirrored or not as the last map made on this phone was; failing that, as the last map the server kept was)
-  if (m.mirror === undefined) { let last = null; try { last = localStorage.getItem('led-map-mirror-2'); } catch (err) { /* private browsing */ } m.mirror = last === null ? !!m.about.mirror : last === '1'; }
+function preview(m, made, words, failed) {
+  if (m.mirror === undefined) { m.mirror = true; }
   const layout = faced(made, m);
   const canvas = el('canvas', { width: 600, height: 420 }), c = canvas.getContext('2d'), n = layout.coords.length / 3;
   let turn = 0.5, drag = null;
@@ -744,24 +727,20 @@ function preview(m, made, words) {
   canvas.addEventListener('pointerup', () => { drag = null; });
   draw();
   show(m, [
-    el('p', { textContent: words }),
+    ...words.filter(Boolean).map((line) => el('p', { textContent: line })),
     el('div', { className: 'map-stage' }, canvas),
-    el('p', { className: 'hint', textContent: 'This is the map, seen from where the first pass was filmed: blue is the first light on the wire, pink the last. Drag to turn it. If left and right are the wrong way about, mirror it; if you usually look at the lights from the other side, turn it round. Using it replaces the scene\'s map; the old one is kept, and LED Studio\'s mapping tools can bring it back.' })
+    failed ? el('p', { className: 'map-bad', textContent: failed }) : null
   ], [
-    ['Use this map', async () => {
+    ['Use this map', async () => {                                 // (kept, and that is the end of it: the screen closes)
       try {
         await post('api/map/save', { coords: layout.coords, tall: layout.tall, mirror: !!m.mirror });
       } catch (err) {
-        preview(m, made, words + ' ' + err.message);
+        preview(m, made, words, err.message);
         return;
       }
-      stopCamera(m);
-      show(m, [el('p', { textContent: 'The map was saved. Designs play on it from now on.' }),
-        el('p', { className: 'hint', textContent: 'Designs made for the old map still play; their shapes follow the new one. To go back, use LED Studio\'s mapping tools on a computer.' })],
-      [['Done', () => close(m), 'primary']]);
+      close(m);
     }, 'primary'],
-    [m.mirror ? 'Mirror is ON (left and right swapped). Tap to turn it off' : 'Mirror is OFF. Tap to swap left and right', () => { m.mirror = !m.mirror; try { localStorage.setItem('led-map-mirror-2', m.mirror ? '1' : '0'); } catch (err) { /* private browsing: for this map only */ } preview(m, made, words); }, 'ghost'],
-    [m.turned ? 'Turned round to face the other way. Tap to turn it back' : 'Turn it round to face the other way', () => { m.turned = !m.turned; preview(m, made, words); }, 'ghost'],
+    [m.mirror ? 'Mirror: Default On' : 'Mirror: Off', () => { m.mirror = !m.mirror; preview(m, made, words); }, 'ghost'],
     ['Do another pass', () => ready(m), 'ghost'],
     ['Start again', () => { m.takes = []; ready(m); }, 'ghost']
   ]);

@@ -42,3 +42,6 @@ led-studio/map-settings.json
 
 # Videos of what the pretend camera films (led-studio/tools/mapper/footage.mjs): made, not kept in the repository
 fake-camera-footage/
+
+# Pictures of the mapping screens, made to show the owner
+mapper-screens/
