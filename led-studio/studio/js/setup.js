@@ -62,7 +62,7 @@ function closeMark(w) {
 function notice(w) {
   w.at = 'notice';
   show(w, 0, 'Before you start', [
-    el('p', { textContent: 'LED Studio sends the effects in real time. Your lights must maintain a relatively good connection to your WiFi for smooth playback. LED Studio only utilizes a local network connection, internet speeds will not affect playback. If you experience issues with playback please check the connection strength from your lights controller to the Wi-Fi access point.' })
+    el('p', { textContent: 'LED Studio sends the effects in real time. Your lights must maintain a relatively good connection to your WiFi for smooth playback. LED Studio only utilizes a local network connection, internet speeds will not affect playback. If you experience issues with playback please check the connection strength from your lights controller to the WiFi access point.' })
   ], [['Continue', () => welcome(w), 'primary']]);
   closeMark(w);
 }
