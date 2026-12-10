@@ -188,16 +188,15 @@ function start(m) {
     m.root.firstChild.classList.add('map-start');                    // (its buttons in the middle of the screen, in reach of a thumb)
     return;
   }
-  // Not a secure page: the browser will not hand over the camera here. Say where it will.
-  const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}` : '';
-  show(m, [...intro,
-    // (the way through the warning, in the words the phone's own browser uses for it)
-    there ? el('p', { textContent: /iPhone|iPad|iPod/.test(navigator.userAgent)
-      ? 'The camera needs the secure address. On the "not private" warning choose Show Details, then visit this website.'
-      : 'The camera needs the secure address. On the "not private" warning choose Advanced, then continue.' })
-      : el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' }),
-    there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null
-  ], [bright]);
+  // Not a secure page: the browser will not hand over the camera here. Say so, and offer the way to where it will:
+  // "Ok" goes to the secure address, which opens straight on this screen (#map); "Go back" leaves things as they are.
+  const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}#map` : '';
+  if (!there) {
+    show(m, [el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' })], [['Go back', () => close(m)]]);
+  } else {
+    show(m, [el('p', { textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' })],
+      [['Ok', () => { location.href = there; }, 'primary'], ['Go back', () => close(m)]]);
+  }
   m.root.firstChild.classList.add('map-start');
 }
 

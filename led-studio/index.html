@@ -1539,6 +1539,10 @@
     }
   });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('more-sheet').hidden) { closeMore(); } });
+  if (location.hash === '#map') {                           // sent here from the standard address to map the lights: straight to it
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => $('map-open').click(), 400);
+  }
 
   // ---- what the tree is made of, and finding the ends of its strings ----
   // Tapping the name at the top lists the scenes. Each one is folded up until it is tapped; opened, it shows the
