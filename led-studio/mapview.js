@@ -86,7 +86,7 @@ export async function openMapper() {
   m.note = el('div', { className: 'map-over', hidden: true }, m.noteText, m.barBox);
   m.count = el('div', { className: 'map-count', hidden: true });     // the 3, 2, 1 before a pass, large over the picture
   m.cam = el('div', { className: 'map-stage', hidden: true }, m.count, m.note);
-  m.title = el('h2', { textContent: 'Map the lights' });
+  m.title = el('h2', { textContent: 'Map lights' });
   const closer = el('button', { type: 'button', className: 'closer' });
   closer.setAttribute('aria-label', 'Close');
   closer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';

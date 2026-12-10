@@ -278,6 +278,9 @@
   .row + .row, .line + .row, #sched-list:not([hidden]) + .row { border-top: 1px solid var(--line); }
   .row:active { opacity: .6; }
   .row.add { color: var(--accent-text); font-weight: 600; }
+  .row.center { position: relative; }                                   /* (its words in the middle of the row, its mark at the edge) */
+  .row.center > span { text-align: center; }
+  .row.center > svg { position: absolute; right: 0; top: 50%; margin-top: -9px; }
   .row.add > svg { color: inherit; }
   #sched-list > .line:first-child { border-top: 0; }
   #sched-list:not([hidden]), #sched-add { border-top: 1px solid var(--line); }       /* (under the sleep timer's row, which heads the schedule) */
@@ -526,7 +529,7 @@
     </div>
 
     <section class="panel actions">
-      <button type="button" class="row" id="map-open"><span>Map the lights</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+      <button type="button" class="row center" id="map-open"><span>Map lights</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </section>
     <p class="hint" id="map-note"></p>
   </div>
