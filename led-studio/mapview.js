@@ -670,7 +670,7 @@ function result(m, shot, view) {
         : view.shake >= 6 * Math.max(1, Math.round(Math.max(shot.width, shot.height) / 640)) ? el('p', { className: 'map-warn', textContent: 'The phone moved a lot during this pass.' })
           : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half found.' }) : null
   ], [
-    view.ok ? ['Keep this pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
+    view.ok ? ['Keep Pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
     ['Retry', () => film(m), view.ok ? 'ghost' : 'primary'],
     n ? ['Back without keeping it', () => ready(m), 'ghost'] : null
   ]);
