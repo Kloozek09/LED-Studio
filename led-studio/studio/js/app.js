@@ -530,14 +530,7 @@ async function saveMobile(change, note, done) {
 }
 
 function bindMobile() {
-  for (const [button, box] of [['#mobile-copy', '#mobile-url'], ['#mobile-secure-copy', '#mobile-secure-url']]) {
-    $(button).addEventListener('click', async () => {
-      const field = $(box);
-      try { await navigator.clipboard.writeText(field.value); } catch (err) { field.select(); document.execCommand('copy'); }
-      $(button).textContent = 'Copied';
-      setTimeout(() => { $(button).textContent = 'Copy'; }, 1500);
-    });
-  }
+  for (const box of ['#mobile-url', '#mobile-secure-url']) { $(box).addEventListener('focus', () => $(box).select()); }      // (a click takes hold of the whole address)
   $('#pin-new').addEventListener('input', () => { $('#pin-new').value = $('#pin-new').value.replace(/\D/g, '').slice(0, 4); });
   $('#pin-set').addEventListener('click', async () => {
     const pin = $('#pin-new').value, note = $('#pin-note');
@@ -1184,7 +1177,7 @@ function showPorts(p) {
   $('#about-studio').textContent = pageAt(ports.studio, '/studio/');
   $('#about-folder').textContent = p.data && p.data !== p.folder ? `${p.folder} (its data: ${p.data})` : p.folder || '';
   // everything in LED Studio that points at the Remote
-  for (const a of document.querySelectorAll('a.remote-link[href], #mobile-open')) { a.href = pageAt(ports.remote, '/'); }
+  for (const a of document.querySelectorAll('a.remote-link[href]')) { a.href = pageAt(ports.remote, '/'); }
   $('#mobile-url').value = pageAt(ports.remote, '/');
 }
 
