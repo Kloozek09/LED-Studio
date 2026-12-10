@@ -368,6 +368,11 @@ async function film(m) {
     return;
   }
   if (!m.alive) { return; }
+  if (!shot.frames.length) {                                       // (nothing to read, and no picture to show what was found on)
+    reportFailure(m, 'no frames', null, { how: shot.how || '' });
+    ready(m, 'The camera gave no pictures of the flashing. Film again.');
+    return;
+  }
   filmed(m);
   m.reading.textContent = 'Reading the film…';
   await wait(0.05);                                               // (lets the words show before the sums start)

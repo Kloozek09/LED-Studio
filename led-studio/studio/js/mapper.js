@@ -1399,6 +1399,7 @@ export function solve3d(views, options = {}) {
     for (const [id, X] of [...state.points]) { if (out(X) > wide) { state.points.delete(id); } }
   }
   const ids = [...state.points.keys()];
+  if (!ids.length) { return { ok: false, problem: 'The films do not fit together. Film from places further apart, keeping the whole light in the picture.' }; }
   const middle = [0, 1, 2].map((i) => ids.reduce((s, id) => s + state.points.get(id)[i], 0) / ids.length);
   const size = 2 * percentile(ids.map((id) => Math.hypot(...state.points.get(id).map((v, i) => v - middle[i]))), 0.9);
   const first = state.cams.find((c) => !c.none);                    // (the front is where the first film that was placed was filmed from)

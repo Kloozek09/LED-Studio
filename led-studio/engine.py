@@ -2138,8 +2138,9 @@ def store_preview(uid, raw):
     except (ValueError, TypeError, KeyError):
         ok = False
     if ok:
-        with open(os.path.join(PREVIEWS, uid + ".json"), "wb") as f:
-            f.write(raw)
+        with SHAPE_LOCK:                                # (not while the pictures are being moved: preview_shape)
+            with open(os.path.join(PREVIEWS, uid + ".json"), "wb") as f:
+                f.write(raw)
     return ok
 
 
@@ -2362,6 +2363,12 @@ def map_start(steps, level, kind, asked=None, lead=None):
         else:
             was = None                                  # what was playing, to carry on with afterwards
             if STREAMER.feeding() and STREAMER.current not in (ENDS_ID, PREVIEW_ID):
+                was = (STREAMER.current, list(STREAMER.playlist) if STREAMER.playlist else None, STREAMER.seconds)
+            STREAMER.stop()
+        if STREAMER.feeding():
+            # (the showing this takes over from had, in its last moment, brought back what was playing: that is
+            # stopped again, and is what to carry on with afterwards)
+            if STREAMER.current not in (ENDS_ID, PREVIEW_ID):
                 was = (STREAMER.current, list(STREAMER.playlist) if STREAMER.playlist else None, STREAMER.seconds)
             STREAMER.stop()
         MAPPING["handover"] = False
