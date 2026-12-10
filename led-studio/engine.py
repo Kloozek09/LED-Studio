@@ -54,10 +54,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import govee
 import hue
 import wiring
-try:                                                # TEST MODE, temporary: to be removed when the owner says so
-    import testmode
-except ImportError:
-    testmode = None
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -116,8 +112,6 @@ STATIC = {
     # the shape a scene's lights are drawn in (the Studio's own copy, so that the phone draws them the same)
     "/shape.js": (os.path.join("studio", "js", "shape.js"), "text/javascript; charset=utf-8"),
 }
-if testmode is not None and testmode.ACTIVE:            # TEST MODE (temporary: see testmode.py): a pretend camera for pretend lights
-    STATIC["/pretend-camera.js"] = (os.path.join("tools", "mapper", "sim.mjs"), "text/javascript; charset=utf-8")
 MAX_DESIGN = 40 * 1024 * 1024
 # Sent with the effect runner (effect-worker.js), where effect scripts are run. The browser then lets that
 # worker load nothing and connect to nothing: no requests to this server, the lights or the internet.
@@ -819,8 +813,6 @@ def make_controller(entry):
     device.spacing = tidy_spacing(entry.get("spacing")) or 0        # the distance between its lights, where it was told
     device.uid = str(entry.get("uid") or "")[:80]                   # what the device calls itself, wherever on the network it is
     return device
-
-
 
 
 def controllers_in(config):
@@ -2348,8 +2340,7 @@ def map_about():
         devices.append({"name": c.name, "kind": c.kind, "leds": c.leds, "parts": parts, "first": first})
         first += parts
     thread = MAPPING["thread"]
-    return {"parts": first, "leds": sum(c.leds for c in CONTROLLERS), "devices": devices, "busy": bool(thread and thread.is_alive()),
-            "test": bool(testmode is not None and testmode.ACTIVE)}      # TEST MODE (temporary: see testmode.py)
+    return {"parts": first, "leds": sum(c.leds for c in CONTROLLERS), "devices": devices, "busy": bool(thread and thread.is_alive())}
 
 
 def map_flash(body):
@@ -2580,10 +2571,12 @@ MAP_PASSES = os.path.join(DATA, "map-passes")
 
 
 def map_pass(body):
-    """Keeps what the phone read from one pass: where in its picture it found each part, how sure, and a small
-    still of the lights all on. A few tens of kilobytes. (The film itself is never sent here, nor kept anywhere:
-    the phone reads it and lets it go.) With these
-    the map can be worked out again on this computer (tools/mapper/passes.mjs). The sixty newest are kept."""
+    """Keeps what the phone read from one pass: where in its picture it found each part, and how sure. Numbers
+    only, a few tens of kilobytes: no picture of any kind is kept (a page from before this was so may still send
+    one: it is dropped). The film itself is never sent here, nor kept anywhere: the phone reads it and lets it go.
+    With these the map can be worked out again on this computer (tools/mapper/passes.mjs). The sixty newest are
+    kept."""
+    body.pop("still", None)
     raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
     if not isinstance(body.get("found"), list) or len(raw) > 2 * 1024 * 1024:
         raise StudioError("Bad request.")
@@ -2600,24 +2593,6 @@ def map_pass(body):
         except OSError:
             pass
     return {"saved": name, "bytes": len(raw)}
-
-
-def map_pretend():
-    """TEST MODE (temporary: see testmode.py): where the pretend lights "really" are, for the mobile view's pretend
-    camera to film. A light with a shape of its own has that shape, wired in its secret order; any other runs round
-    a frame. Lights stand side by side. {"leds": [[x, up, z]], "solid": is the far side hidden}."""
-    leds, solid = [], False
-    for n, c in enumerate(CONTROLLERS):
-        form = catalog.layout("govee", c.sku) if c.kind == "govee" else None
-        if form and catalog.pixels("govee", c.sku) == c.leds:
-            coords, tall = govee_shape_places(c.sku, None, testmode.wired(c.ip))
-            solid = solid or form["shape"] == "dome"
-        else:
-            coords, tall = govee_places("frame" if c.leds >= 8 else "line", c.leds), 1.0
-        # (the pretend camera first stands in front of the lights, where depth is counted towards it; in a map it is
-        # counted away from the viewer: so depth is turned round on the way out, and the map made comes back as the map)
-        leds += [[round(coords[3 * i] + 2.6 * n, 4), round(coords[3 * i + 1] * tall, 4), round(-coords[3 * i + 2], 4)] for i in range(c.leds)]
-    return {"leds": leds, "solid": solid}
 
 
 # ---------- setting up: finding the lights on the network and reading what they are ----------
@@ -3792,26 +3767,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
                 ips = [ip for ip in body.get("ips", []) if isinstance(ip, str)][:32] if isinstance(body.get("ips", []), list) else []
-                if testmode is not None and testmode.ACTIVE and (sub.startswith("api/setup/hue/") or sub in ("api/setup/find", "api/setup/read")):
-                    # TEST MODE (temporary: see testmode.py): real Twinkly and Hue lights are left alone
-                    raise StudioError("Test mode: only pretend Govee lights can be set up. Restart the server without --test for real lights.")
                 if sub == "api/setup/govee/find":
-                    found = setup_govee_find(ips)
-                    if testmode is not None and testmode.ACTIVE:        # TEST MODE (temporary: see testmode.py)
-                        found["test"] = testmode.state()
-                    self._send(200, found)
-                elif sub == "api/setup/govee/pretend" and testmode is not None and testmode.ACTIVE:
-                    try:                                                # TEST MODE (temporary: see testmode.py)
-                        shown = None
-                        if body.get("view"):                            # what a pretend light is showing now
-                            shown = testmode.showing(str(body.get("view")))
-                        elif body.get("clear"):
-                            testmode.clear()
-                        else:
-                            testmode.add(body.get("sku"), bool(body.get("odd")))
-                    except ValueError as e:
-                        raise StudioError(str(e))
-                    self._send(200, shown if shown is not None else testmode.state())
+                    self._send(200, setup_govee_find(ips))
                 elif sub == "api/setup/govee/step":
                     self._send(200, setup_govee_step(body))
                 elif sub == "api/setup/govee/order":
@@ -3888,8 +3845,6 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, get_state())
         elif self.path == "/api/map":
             self._send(200, map_about())
-        elif self.path == "/api/map/pretend" and testmode is not None and testmode.ACTIVE:     # TEST MODE (temporary: see testmode.py)
-            self._send(200, map_pretend())
         elif self.path == "/api/backup":
             data = make_backup()
             self.send_response(200)

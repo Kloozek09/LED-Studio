@@ -58,17 +58,6 @@ def option(name, default):
 MAIN_CONFIG = option("config", os.path.join(HERE, "config.json"))
 MAIN_LAYOUT = option("layout", os.path.join(HERE, "layout.json"))
 MAIN_DATA = option("data", HERE)
-# TEST MODE, temporary: to be removed when the owner says so (see testmode.py). --test (or LED_STUDIO_TEST=1): pretend
-# Govee lights instead of real ones, and the server's files kept apart in test-mode-data/ unless the options say where.
-TEST_MODE = "--test" in sys.argv[1:] or os.environ.get("LED_STUDIO_TEST") == "1"
-if TEST_MODE:
-    _apart = os.path.join(HERE, "test-mode-data")
-    MAIN_CONFIG = option("config", os.path.join(_apart, "config.json"))
-    MAIN_LAYOUT = option("layout", os.path.join(_apart, "layout.json"))
-    MAIN_DATA = option("data", _apart)
-    os.makedirs(MAIN_DATA, exist_ok=True)
-    import testmode
-    testmode.start(MAIN_DATA)
 REGISTRY = os.path.join(MAIN_DATA, "scenes.json")             # the scenes: their ids and names, in order
 NO_WINDOW = sys.stdout is None or sys.stderr is None
 if NO_WINDOW:
@@ -598,8 +587,6 @@ def open_log():
     log("System: %s; Python %s (%s); %s" % (platform.platform(), sys.version.split()[0], sys.executable, "started without a window" if NO_WINDOW else "started with somewhere to print"))
     log("Program folder: %s; data folder: %s; detailed logging %s" % (HERE, os.path.abspath(MAIN_DATA), "on" if LOG["detail"] else "off"))
     log("Started as: %s; time zone %s; process %d" % (" ".join(logbook.safe_path(a, 120) for a in sys.argv[1:]) or "(no options)", "/".join(time.tzname), os.getpid()))
-    if TEST_MODE:                                   # (temporary: see testmode.py)
-        log("TEST MODE: pretend Govee lights only, nothing is sent to a real one; files kept in %s" % logbook.safe_path(MAIN_DATA, 120))
     # An error in a thread of its own that nothing caught: into the log in full, with the thread it was in.
     def uncaught(kind, value, trace, thread=None):
         log("An error nothing dealt with%s:\n%s" % (" in thread %s" % thread.name if thread is not None else "", "".join(traceback.format_exception(kind, value, trace)).rstrip()),

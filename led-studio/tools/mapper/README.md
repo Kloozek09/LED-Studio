@@ -101,8 +101,8 @@ What the server does for it (`engine.py`, "mapping the lights with a camera"): s
 playing stops and comes back afterwards), and keeps the finished map (`POST api/map/save`; the map it replaces is
 backed up like any other).
 
-In test mode the screen offers a pretend camera: `sim.mjs` itself, handed out as `/pretend-camera.js`, filming the
-pretend lights from six places round them. That is how the whole path was tried without a real light or camera.
+(While it was being made, a server started in a test mode had pretend lights and the screen a pretend camera,
+`sim.mjs` itself, to try the whole path without a real light. Both were taken out on 10 December 2026.)
 
 ## Several passes, one flat map
 
@@ -161,7 +161,7 @@ white, and full, medium or low brightness, to find out.
 ## What the phone sends
 
 The film never leaves the phone. Each kept pass sends what it came to (`api/map/pass`: where in the picture each
-light was found, how surely, and one small still; about 5 to 60 KB), kept in `map-passes/` beside the scene's
+light was found and how surely, in numbers; about 5 to 60 KB), kept in `map-passes/` beside the scene's
 files. `node passes.mjs [out=<folder>] <pass.json> ...` works the map out again from them.
 
 ## The second real run (9 December 2026, later)
@@ -398,10 +398,11 @@ map's screen now says so, and to move round the lights between passes.
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing
-stops, and let go at once: one still picture and the places of the lights are all that is left of it. No film is
-sent to the server, and the server has nothing that would take one. (For a few hours on 9 December 2026 the
-result screen could send a whole film to be looked into; three films from then are still in `map-films/` on the
-owner's computer, and `replay.mjs` reads those. Nothing makes such films any more.)
+stops, and let go at once: the places of the lights are all that is left of it. No film is sent to the server,
+and the server has nothing that would take one; nor is any picture. (For a few hours on 9 December 2026 the
+result screen could send a whole film to be looked into, and until 10 December each kept pass sent one small
+still picture with its numbers. Neither is made any more: the three films kept from then, the tool that read
+them and the stills in the passes already kept were all removed on 10 December.)
 
 So what goes wrong with a real film has to be worked out from what the phone sends of each kept pass
 (`map-passes/`, read by `passes.mjs`), from the bench, and from those three.

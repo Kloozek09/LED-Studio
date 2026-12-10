@@ -298,7 +298,7 @@ def app_data(packets):
 
 def app_read(data):
     """What "ptReal" data asks of a light's sections: [((r, g, b), [section numbers])], in the order given. For
-    checking the packets above and for the pretend lights of test mode; a packet that is neither form is skipped."""
+    checking the packets above; a packet that is neither form is skipped."""
     out, value = [], None
     for text in (data or {}).get("command") or []:
         try:

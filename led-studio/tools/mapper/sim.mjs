@@ -7,8 +7,7 @@
 // through a change, a light that answers late, reflections, a lamp or a television in the background, the far side
 // of a tree hidden by the tree. What mapper.js makes of the film is then measured against the truth.
 //
-// It imports nothing, so that in TEST MODE (temporary: see testmode.py) the server can hand this one file to the
-// mobile view as its pretend camera (/pretend-camera.js).
+// It imports nothing, so that it can be handed about as one file.
 
 export function dice(seed) {                                      // the same numbers every time for the same seed
   let a = seed >>> 0;

@@ -1,11 +1,11 @@
 // Works the map out again from what a phone read of its passes (the server keeps each kept pass's data in
-// map-passes/ beside the scene's other files: where in the picture each part was found, and a small still).
+// map-passes/ beside the scene's other files: where in the picture each part was found).
 // For looking into a map that came out wrong, and for trying a change to the solver on real passes, without any film.
 //
 //   node passes.mjs <pass.json> <pass.json> ...              how far the passes agree, and the 3D map they make
 //   node passes.mjs out=<folder> <pass.json> ...             also writes there: map.png (the map from the front, the
 //                                                            side and above), map.json ({ coords, tall }, as
-//                                                            api/map/save takes it) and each pass's still
+//                                                            api/map/save takes it)
 //   (flat=1: the flat map of the passes stacked, in place of the 3D one; lens=0.49: the camera's lens, if known)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
@@ -69,6 +69,5 @@ if (opts.out) {
   }
   png(`${opts.out}/map.png`, rgb, 3 * S, S);
   writeFileSync(`${opts.out}/map.json`, JSON.stringify(layout));
-  passes.forEach((v, i) => { if (v.still && v.still.startsWith('data:image/jpeg;base64,')) { writeFileSync(`${opts.out}/pass-${i + 1}.jpg`, Buffer.from(v.still.slice(23), 'base64')); } });
-  console.log(`wrote map.png, map.json and the stills to ${opts.out}`);
+  console.log(`wrote map.png and map.json to ${opts.out}`);
 }

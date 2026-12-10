@@ -15,22 +15,19 @@
 // second down to five when the phone is warm: that is the fallback now, for a browser that cannot record.)
 //
 // The film itself is never kept. The recording is held in the phone's memory until it has been read, which is the
-// moment the flashing stops, and then let go: what is kept of a pass is where each light was found, and one still
-// picture. Nothing of it is sent anywhere but that (keepPass).
+// moment the flashing stops, and then let go: what is kept of a pass is where each light was found, in numbers.
+// No picture of it is kept or sent anywhere (keepPass); the one shown after a pass is gone with the next screen.
 //
 // A browser lets a page use the camera only over a secure connection, so this needs the server's secure port
 // (server.py, secure.py); from the ordinary address it says where to go instead.
 //
-// TEST MODE (temporary: see testmode.py): a server started with --test has pretend lights, which no camera can
-// film. There this offers a pretend camera (tools/mapper/sim.mjs, handed out as /pretend-camera.js) that films
-// them as a real one would, from six places round them.
 // (Fetched afresh with this file every time the mapping screen is opened, by the mark the page puts on this file's
 // address: a phone's mobile view stays open for days, and would otherwise go on mapping with whatever it loaded
 // when it was first opened, whatever has been put right since.)
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '10 Dec, algorithm 2c';
+const BUILD = '10 Dec, algorithm 2d';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -77,7 +74,7 @@ export async function openMapper() {
   const old = document.getElementById('map-style');
   if (old) { old.remove(); }
   document.head.append(el('style', { id: 'map-style', textContent: STYLE }));
-  const m = open = { about: null, secure: null, takes: [], stream: null, video: null, pretend: null, alive: true, long: 480,
+  const m = open = { about: null, secure: null, takes: [], stream: null, video: null, alive: true, long: 480,
     memo: new Map(), stamps: 0, session: Math.random().toString(36).slice(2, 10) };
   // The camera's picture has a place of its own in the sheet, shown or hidden but never taken out of the page: a
   // phone stops a video that leaves the page, and it stays stopped (frozen on its last picture) when put back.
@@ -185,10 +182,9 @@ function start(m) {
   const intro = [
     el('p', { textContent: `${what}: ${a.parts} ${m.word}. About ${seconds} seconds a pass.` })
   ];
-  const pretend = a.test ? ['Use the pretend camera', () => pretendCamera(m), canFilm ? 'ghost' : 'primary'] : null;
   const bright = ['Mapping brightness', () => brightness(m), 'ghost'];
   if (canFilm) {
-    show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright, pretend]);
+    show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright]);
     m.root.firstChild.classList.add('map-start');                    // (its buttons in the middle of the screen, in reach of a thumb)
     return;
   }
@@ -197,9 +193,8 @@ function start(m) {
   show(m, [...intro,
     there ? el('p', { textContent: 'The camera needs the secure address. On the "not private" warning choose Advanced, then continue.' })
       : el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' }),
-    there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null,
-    a.test ? el('p', { className: 'map-warn', textContent: 'TEST MODE: pretend lights.' }) : null
-  ], [bright, pretend]);
+    there ? el('a', { className: 'primary', href: there, textContent: 'Open the secure address' }) : null
+  ], [bright]);
   m.root.firstChild.classList.add('map-start');
 }
 
@@ -230,7 +225,7 @@ async function camera(m) {
 // white at that brightness as it moves, so that it can be set by what the camera makes of it.
 async function brightness(m) {
   const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-  if (canFilm && !m.pretend && !(await startCamera(m))) { return; }
+  if (canFilm && !(await startCamera(m))) { return; }
   const all = bitsOf(m.plan.parts, () => true), slider = el('input', { type: 'range', min: '5', max: '100', step: '5', value: String(Math.round(100 * m.level)) });
   const says = el('span', { textContent: `${Math.round(100 * m.level)}%` });
   // (the page draws a slider's bar as far as its own --fill says: kept in step with the handle)
@@ -250,7 +245,7 @@ async function brightness(m) {
     clearTimeout(waiting);
     if (m.takes.length) { ready(m); return; }                      // (the lights go back to showing how far the mapping has got)
     fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
-    if (m.video || m.pretend) { ready(m); } else { start(m); }
+    if (m.video) { ready(m); } else { start(m); }
   }, 'primary']]);
   light();
 }
@@ -259,31 +254,6 @@ function stopCamera(m) {
   if (m.stream) { for (const t of m.stream.getTracks()) { t.stop(); } }
   if (m.video) { m.video.remove(); }
   m.stream = null; m.video = null;
-}
-
-// ---------- TEST MODE (temporary: see testmode.py): the pretend camera ----------
-
-async function pretendCamera(m) {
-  show(m, [el('p', { className: 'hint', textContent: 'Fetching the pretend camera…' })]);
-  try {
-    const [sim, truth] = await Promise.all([import('./pretend-camera.js' + FRESH), fetch('api/map/pretend').then((r) => r.json())]);
-    const part = new Int32Array(m.about.leds);
-    let led = 0;
-    for (const d of m.about.devices) {
-      for (let k = 0; k < d.parts; k++) { for (let j = Math.floor(k * d.leds / d.parts); j < Math.floor((k + 1) * d.leds / d.parts); j++) { part[led + j] = d.first + k; } }
-      led += d.leds;
-    }
-    const mid = [0, 1, 2].map((i) => truth.leds.reduce((s, p) => s + p[i], 0) / truth.leds.length);
-    const out = truth.solid ? truth.leds.map((p) => { const d = p.map((v, i) => v - mid[i]), n = Math.hypot(...d) || 1; return d.map((v) => v / n); }) : null;
-    const scene = { name: 'pretend lights', leds: truth.leds, parts: m.about.parts, part, out, hides: truth.solid ? 1 : 0, flat: false };
-    const luck = sim.dice(20261209);
-    m.pretend = { sim, scene, luck, cams: sim.walkRound(scene, 6, luck, { turn: 60, eye: 1.3 }), canvas: el('canvas', { width: 480, height: 270 }) };
-    m.cam.prepend(m.pretend.canvas);
-  } catch (err) {
-    show(m, [el('p', { className: 'map-bad', textContent: 'The pretend camera could not be fetched.' })], [['Back', () => start(m)]]);
-    return;
-  }
-  if (m.alive) { ready(m); }
 }
 
 // ---------- filming ----------
@@ -312,15 +282,7 @@ const foundBy = (m, more) => Array.from({ length: m.plan.parts }, (_, k) => (mor
 
 function ready(m, problem) {
   const n = m.takes.length, total = m.plan.parts, check = sureness(m), left = check.counts[0] + check.counts[1];
-  if (m.pretend) {
-    // what the pretend camera sees from the place it stands in for this pass: every LED, as a dot
-    const cam = m.pretend.cams[Math.min(n, m.pretend.cams.length - 1)], canvas = m.pretend.canvas, c = canvas.getContext('2d');
-    canvas.width = cam.width; canvas.height = cam.height;
-    c.fillStyle = '#05070d'; c.fillRect(0, 0, cam.width, cam.height);
-    c.fillStyle = '#dbeafe';
-    for (const p of m.pretend.scene.leds) { const [x, y, z] = m.pretend.sim.seen(cam, p); if (z > 0) { c.fillRect(x - 1, y - 1, 2, 2); } }
-  }
-  const most = m.pretend ? m.pretend.cams.length : 12;
+  const most = 12;
   if (n) { showOnLights(m, check); }
   show(m, [
     n === 0 ? el('p', { textContent: 'Fit the lights in the picture and hold the phone still.' })
@@ -336,7 +298,6 @@ function ready(m, problem) {
     n ? ['Generate flat map', () => finish(m, false), 'ghost'] : null,
     n ? ['Restart', () => restart(m), 'ghost'] : null
   ]);
-  if (m.pretend) { camNote(m, `TEST MODE: the pretend camera, at place ${Math.min(n, 5) + 1} of 6 round the lights`); }
 }
 
 // Starting again: the passes are thrown away, and the lights stop showing how far those had got.
@@ -362,7 +323,7 @@ async function film(m) {
   let shot;
   m.over = false;
   try {
-    shot = m.pretend ? await pretendFilm(m) : await realFilm(m);
+    shot = await realFilm(m);
   } catch (err) {
     if (m.alive) { reportFailure(m, err.message, null, null); ready(m, err.message); }
     return;
@@ -618,16 +579,6 @@ async function liveFilm(m) {
   return { frames: frames.filter((f) => f.t >= wanted), width: W, height: H, how: 'frame by frame', expect: m.codeAt };
 }
 
-// TEST MODE (temporary: see testmode.py): the pretend camera's film, made in a moment. The pretend lights are not
-// flashed for it; the film shows what they would have done.
-async function pretendFilm(m) {
-  m.noteText.textContent = 'TEST MODE: the pretend camera is filming the pretend lights…';
-  await wait(0.05);
-  const p = m.pretend, cam = p.cams[Math.min(m.takes.length, p.cams.length - 1)];
-  const shot = p.sim.film(p.scene, cam, m.plan, p.luck, { ...p.sim.PHONE, level: m.level });
-  return { frames: shot.frames, width: shot.width, height: shot.height };
-}
-
 // ---------- what a pass came to, sent to the server ----------
 
 // A pass that could not be read says so to the server too, in numbers and no pictures: what the reader went by
@@ -636,19 +587,19 @@ async function pretendFilm(m) {
 function reportFailure(m, problem, view, more) {
   const body = { version: 1, build: BUILD, failed: true, session: m.session, take: m.takes.length + 1, parts: m.plan.parts, found: [], problem,
     trace: view ? view.trace : null, sync: view ? view.sync : null, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
-    seconds: m.plan.seconds, pretend: !!m.pretend, browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null, ...(more || {}) };
+    seconds: m.plan.seconds, browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null, ...(more || {}) };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 }
 
 // The film is read here on the phone, goes nowhere, and is gone by now. What it came to is sent: where in the
-// picture each part was found and how surely, with one small still of the lights all on. A few tens of kilobytes, kept by the server
-// beside the scene's other files, so that the map can be worked out again there (tools/mapper/passes.mjs) and a
-// map that came out wrong can be looked into. (There is no film to look into: none is ever kept.)
-function keepPass(m, view, still) {
+// picture each part was found and how surely. Numbers only, a few tens of kilobytes, kept by the server beside the
+// scene's other files, so that the map can be worked out again there (tools/mapper/passes.mjs) and a map that
+// came out wrong can be looked into. (There is no film to look into, and no picture: none is ever kept.)
+function keepPass(m, view) {
   const found = view.parts.filter(Boolean).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.weight.toFixed(1), p.pixels]);
   const body = { version: 1, build: BUILD, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
     read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames, how: view.how }, trace: view.trace, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
-    devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), pretend: !!m.pretend, browser: navigator.userAgent, still };
+    devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), browser: navigator.userAgent };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 }
 
@@ -662,12 +613,6 @@ function result(m, shot, view) {
   const image = c.createImageData(shot.width, shot.height);
   for (let i = 0, p = 0; i < best.lum.length; i++, p += 4) { const v = Math.min(255, best.lum[i] * 0.6); image.data[p] = image.data[p + 1] = image.data[p + 2] = v; image.data[p + 3] = 255; }
   c.putImageData(image, 0, 0);
-  let still = '';                                                  // (kept with the pass's data, small: see keepPass)
-  if (view.ok) {
-    const small = Math.min(1, 640 / Math.max(shot.width, shot.height)), copy = el('canvas', { width: Math.round(shot.width * small), height: Math.round(shot.height * small) });
-    copy.getContext('2d').drawImage(canvas, 0, 0, copy.width, copy.height);
-    still = copy.toDataURL('image/jpeg', 0.55);
-  }
   const total = m.plan.parts, n = m.takes.length, before = foundBy(m), check = view.ok ? sureness(m, view) : sureness(m);
   let fresh = 0;
   if (view.ok) {
@@ -709,7 +654,7 @@ function result(m, shot, view) {
         : view.shake >= 6 * Math.max(1, Math.round(Math.max(shot.width, shot.height) / 640)) ? el('p', { className: 'map-warn', textContent: 'The phone moved a lot during this pass.' })
           : n === 0 && share < 0.5 ? el('p', { className: 'map-warn', textContent: 'Under half found.' }) : null
   ], [
-    view.ok ? ['Keep pass', () => { m.takes.push(view); keepPass(m, view, still); ready(m); }, 'primary'] : null,
+    view.ok ? ['Keep pass', () => { m.takes.push(view); keepPass(m, view); ready(m); }, 'primary'] : null,
     ['Retry', () => film(m), view.ok ? 'ghost' : 'primary'],
     n ? ['Discard', () => ready(m), 'ghost'] : null
   ]);

@@ -35,12 +35,9 @@ windows/setup/payload.zip
 windows/setup/icon-preview.png
 led-studio/studio/my-effects/.deleted
 
-# TEST MODE's own files (temporary: to be removed with test mode when the owner says so; see led-studio/testmode.py)
-led-studio/test-mode-data/
+# The secure port's own certificate and key, and what phones read of their mapping passes (numbers only)
 led-studio/secure/
-led-studio/map-films/
 led-studio/map-passes/
-led-studio/map-settings.json
 
 # Videos of what the pretend camera films (led-studio/tools/mapper/footage.mjs): made, not kept in the repository
 fake-camera-footage/

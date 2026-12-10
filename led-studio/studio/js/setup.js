@@ -224,7 +224,6 @@ async function goveeFind(w) {
   try {
     const found = await ask('govee/find', { ips: w.govee.extra });
     w.govee.devices = found.devices;
-    w.govee.test = found.test || null;                  // TEST MODE (temporary: see testmode.py)
   } catch (err) {
     if (!w.alive || w.at !== 'govee-find') { return; }
     show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => goveeFind(w), 'primary']]);
@@ -267,7 +266,6 @@ function goveeDevices(w, problem) {
   address.addEventListener('keydown', (e) => { if (e.key === 'Enter') { addNow(); } });
   const none = !g.devices.length;
   const row = show(w, 2, none ? 'No Govee lights answered' : 'Choose a Govee light', [
-    g.test ? goveeTestPanel(w) : null,
     none ? el('p', { textContent: 'A Govee light only answers once "LAN Control" is switched on for it. In the Govee Home app, open the light, tap the settings gear, and switch on LAN Control. Then search again. Not every model has that switch, and on some it only shows once the light\'s firmware is up to date (the Govee Home app offers updates in the same settings).' })
       : el('p', { textContent: g.devices.length === 1 ? 'This light answered. Select it to carry on.' : 'These lights answered. Choose one; the others can be added afterwards, to the same scene or to their own.' }),
     none ? null : list,
@@ -285,36 +283,6 @@ function goveeDevices(w, problem) {
   if (none) { next.hidden = true; }
   g.device = null;
   if (g.devices.length === 1) { pick(g.devices[0], list.firstElementChild); }
-}
-
-// TEST MODE, temporary: to be removed when the owner says so (see testmode.py). A server started with --test finds
-// only pretend Govee lights; this adds one of any model in the model info database, or clears them.
-function goveeTestPanel(w) {
-  const t = w.govee.test;
-  const pick = el('select', { id: 'govee-pretend' });
-  pick.setAttribute('aria-label', 'Model of the pretend light');
-  const group = (label, list) => {
-    const box = el('optgroup', { label });
-    for (const m of list) { box.append(el('option', { value: m.sku, textContent: `${m.sku}${m.name ? ' · ' + m.name : ''}${m.shape ? ' (' + m.shape + ')' : ''}` })); }
-    return box;
-  };
-  pick.append(group('Known light by light', t.models.filter((m) => m.known)), group('Others (set up as before)', t.models.filter((m) => !m.known)));
-  if (w.govee.pretendLast) { pick.value = w.govee.pretendLast; }
-  const said = el('p', { className: 'setup-bad' });
-  const act = async (body) => {
-    try { await ask('govee/pretend', body); } catch (err) { said.textContent = err.message; return; }
-    goveeFind(w);
-  };
-  const add = el('button', { type: 'button', textContent: 'Add pretend light' });
-  const odd = el('input', { type: 'checkbox', id: 'govee-pretend-odd' });
-  add.addEventListener('click', () => { w.govee.pretendLast = pick.value; act({ sku: pick.value, odd: odd.checked }); });
-  const clear = el('button', { type: 'button', textContent: 'Clear pretend lights' });
-  clear.addEventListener('click', () => act({ clear: true }));
-  return el('div', { className: 'setup-more' },
-    el('p', { className: 'setup-warn', textContent: 'TEST MODE: only pretend Govee lights are found here, and nothing is sent to a real light. Add a pretend light of any model, then choose it below and carry on as with a real one.' }),
-    el('div', { className: 'setup-line' }, pick, add, t.lights.length ? clear : null),
-    el('label', { className: 'setup-hint', htmlFor: 'govee-pretend-odd' }, odd, ' Wire it in no usual order (to try mapping a shaped light by hand)'),
-    said);
 }
 
 function goveeShape(w, problem) {
@@ -555,8 +523,6 @@ async function goveeOrder(w) {
   const canvas = el('canvas', { className: 'setup-map' });
   canvas.setAttribute('role', 'img');
   canvas.setAttribute('aria-label', 'Map of the light. Click where the light is white.');
-  // TEST MODE (temporary: see testmode.py): the pretend light's own picture, in place of someone looking at a real one
-  const pretend = g.test ? el('canvas', { className: 'setup-map setup-map-pretend' }) : null;
   const big = el('p', { className: 'setup-count' }), said = el('p', { className: 'setup-hint' }), view = el('p', { className: 'setup-hint' });
   const report = el('textarea', { className: 'setup-report', readOnly: true, rows: 6, hidden: true });
   report.setAttribute('aria-label', 'Wiring report');
@@ -567,13 +533,6 @@ async function goveeOrder(w) {
     const marks = new Map(), done = new Set();
     if (st.hand) { st.hand.runs.forEach((run) => run.forEach((s) => done.add(s))); } else { st.clicks.forEach(([, s], i) => marks.set(s, i + 1)); }
     st.pick = drawMap(canvas, st.map, { lit: st.lit, marks, done });
-  };
-  const peek = async () => {
-    if (!pretend || !st.map) { return; }
-    try {
-      const p = await ask('govee/pretend', { view: d.ip });
-      if (alive()) { drawMap(pretend, st.map, { lit: new Set(p.lit) }); }
-    } catch (err) { /* the picture stays as it was */ }
   };
   // Lights color k white on the real light (the rest dim blue). False if that did not work.
   const light = async (k) => {
@@ -586,7 +545,6 @@ async function goveeOrder(w) {
       if (alive()) { tell(err.message, true); }
       return false;
     }
-    peek();
     return true;
   };
   const writeReport = () => {
@@ -720,7 +678,7 @@ async function goveeOrder(w) {
     paint();
     solve().finally(() => { st.busy = false; });
   });
-  const onResize = () => { if (alive()) { paint(); peek(); } else { window.removeEventListener('resize', onResize); } };
+  const onResize = () => { if (alive()) { paint(); } else { window.removeEventListener('resize', onResize); } };
   window.addEventListener('resize', onResize);
 
   const tool = (label, handler) => { const b = el('button', { type: 'button', textContent: label }); b.addEventListener('click', handler); return b; };
@@ -757,8 +715,6 @@ async function goveeOrder(w) {
 
   const row = show(w, 2, 'Find the order on the light', [
     el('p', { textContent: 'Govee does not say which way this light\'s LEDs are wired, and the light cannot tell. So LED Studio lights one part of it white at a time: look at the real light (this page works on a phone too) and click on the map where the white is. A few clicks are usually enough.' }),
-    pretend ? el('p', { className: 'setup-warn', textContent: 'TEST MODE: this is what the pretend light is showing now. With a real light you would look at the light instead. Find the white part here, then click the same place on the map below.' }) : null,
-    pretend,
     view, canvas, big, said,
     el('div', { className: 'setup-line setup-steps' }, undoB, checkB, wrongB, handB),
     report,
