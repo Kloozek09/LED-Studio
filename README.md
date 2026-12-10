@@ -10,7 +10,7 @@
 # Join on reddit! Share your effects, make requests, point out any bugs or features that could be altered to make life easier  - https://www.reddit.com/r/LEDstudio/
 
 **Compatibility**
-- Twinkly Gen2 controllers
+- Twinkly Gen2 controllers (includes 3d mapping)
 - Twinkly controller-plus (added but experimental, someone let me know!) 
 - Philips Hue, through a Hue bridge
 - Govee lights with WLAN control
@@ -28,11 +28,9 @@ Port's can be changed in the advanced tab.
 - **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your WiFi.
 
 
-> **These pictures are from the 1.38 beta.** It has a new look, new effects and presets, playlists, and other features that are in the beta only. Find the [beta on the releases page](https://github.com/Kloozek09/LED-Studio/releases).
-
 <p><img src="docs/effect-wizard.png" alt="The Effect Wizard with an effect for a whole house open: the lights in 3D above, and below them a timeline of twenty-two layers, each on its own sets of lights" width="100%"></p>
 
-<p><img src="docs/tour.png" alt="Six more screens from the beta: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the new presets, the Scene Builder, the Schedule, and My effects" width="100%"></p>
+<p><img src="docs/tour.png" alt="Six more screens: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the new presets, the Scene Builder, the Schedule, and My effects" width="100%"></p>
 
 ## Set it up
 
