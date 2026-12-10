@@ -25,8 +25,21 @@
 
 const gray = (k) => k ^ (k >> 1);
 function ungray(g) { let k = 0; for (; g; g >>= 1) { k ^= g; } return k; }
+// The numbers the parts flash, mixed up: each part's own, but with nothing in common between one part's and the
+// next's along the wire. Flashed in the order of the wire (as gray() does it), a number's upper bits are the same
+// for long stretches, so whole sections of the light blink as one and the room is lit now from here, now from
+// there. Mixed up, every step shows each part in a color of its own among neighbors in others, about half of
+// everything lit all over, so that the room's light and the camera's exposure stay as they are from step to step,
+// and two parts side by side differ in every step and not just in one.
+function mixed(k, bits) {
+  const mask = (1 << bits) - 1, half = Math.ceil(bits / 2);
+  let x = Math.imul(k, 0x9E3779B1) & mask;
+  x ^= x >> half; x = Math.imul(x, 0x85EBCA6B) & mask; x ^= x >> half;
+  return x;                                                       // (each of the four turns every number into another, none into the same: still one each)
+}
 
 // options.step: seconds each step of the code is shown (0.45).
+// options.mixed: false for the numbers in the order of the wire (gray()) in place of mixed up (mixed()).
 // options.color: the code in colors. A light's red, green and blue are three lamps a camera tells apart, so one
 // step carries three bits of the number where a white step carries one: the code is a third as long, and with it
 // the time a hand has to drift in. (Each step is still followed by its opposite, color by color.) A step then has
@@ -36,11 +49,14 @@ export function flashPlan(parts, options = {}) {
   const seconds = options.step || 0.45;
   const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, parts))));
   const steps = [];
+  // codes: the number each part flashes; back: which part a number read from the film is (-1: none)
+  const codes = Int32Array.from({ length: parts }, (_, k) => (options.mixed === false ? gray(k) : mixed(k, bits))), back = new Int32Array(1 << bits).fill(-1);
+  codes.forEach((code, k) => { back[code] = k; });
   const add = (kind, time, bit, inverse) => {
     const lit = new Uint8Array(parts);
     let n = 0;
     for (let k = 0; k < parts; k++) {
-      lit[k] = kind === 'on' ? 1 : kind === 'off' ? 0 : (((gray(k) >> bit) & 1) ^ (inverse ? 1 : 0));
+      lit[k] = kind === 'on' ? 1 : kind === 'off' ? 0 : (((codes[k] >> bit) & 1) ^ (inverse ? 1 : 0));
       n += lit[k];
     }
     steps.push({ kind, bit: bit === undefined ? -1 : bit, inverse: !!inverse, lit, seconds: time, share: n / parts, at: 0 });
@@ -49,21 +65,28 @@ export function flashPlan(parts, options = {}) {
     const lit = new Uint8Array(parts), rgb = new Uint8Array(parts);
     let n = 0;
     for (let k = 0; k < parts; k++) {
-      for (let c = 0; c < 3; c++) { if (three[c] >= 0 && (((gray(k) >> three[c]) & 1) ^ (inverse ? 1 : 0))) { rgb[k] |= 1 << c; n++; } }
+      for (let c = 0; c < 3; c++) { if (three[c] >= 0 && (((codes[k] >> three[c]) & 1) ^ (inverse ? 1 : 0))) { rgb[k] |= 1 << c; n++; } }
       lit[k] = rgb[k] ? 1 : 0;
     }
-    steps.push({ kind: 'bit', bit: three[0], bits: three, inverse: !!inverse, lit, rgb, seconds, share: n / parts / 3, at: 0 });
+    steps.push({ kind: 'bit', bit: Math.max(...three), bits: three, inverse: !!inverse, lit, rgb, seconds, share: n / parts / 3, at: 0 });
   };
   add('on', 1.0); add('off', 0.6); add('on', 0.4); add('off', 0.6);
   if (options.color) {
-    for (let b = 0; b < bits; b += 3) { const three = [b, b + 1 < bits ? b + 1 : -1, b + 2 < bits ? b + 2 : -1]; addColors(three, false); addColors(three, true); }
+    // (the bits shared out evenly over the steps, ten as 3, 3, 2, 2 and not 3, 3, 3, 1, so that no step is left
+    // with two colors only; a step of two bits takes its two colors from red, green and blue in turn)
+    const count = Math.ceil(bits / 3);
+    for (let n = 0, b = 0; n < count; n++) {
+      const size = Math.floor(bits / count) + (n < bits % count ? 1 : 0), three = [-1, -1, -1];
+      for (let c = 0; c < size; c++) { three[size === 3 ? c : (c + n) % 3] = b++; }
+      addColors(three, false); addColors(three, true);
+    }
   } else {
     for (let b = 0; b < bits; b++) { add('bit', seconds, b, false); add('bit', seconds, b, true); }
   }
   add('on', 0.4); add('off', 0.5);
   let at = 0;
   for (const s of steps) { s.at = at; at += s.seconds; if (options.color && !s.rgb) { s.rgb = s.lit.map((v) => (v ? 7 : 0)); } }
-  return { parts, bits, steps, seconds: at, color: !!options.color };
+  return { parts, bits, steps, seconds: at, color: !!options.color, mixed: options.mixed !== false, codes, back };
 }
 
 // ---------- a frame of film, as the reader takes it ----------
@@ -390,7 +413,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
       }
       const usual = percentile(gaps, 0.5), usualFair = inColors ? percentile(fair, 0.5) : usual;
       strength[n] = usual; sure[n] = usualFair > 0 ? least / usualFair : 0;
-      const k = ungray(code);
+      const k = plan.back ? plan.back[code] : ungray(code);
       which[n] = k < P ? k : -1;
     }
   }
@@ -852,38 +875,74 @@ function agree(state, sightings, rounds, options = {}) {
     return sum + hold * scale * scale * a * a * seen.length / 100;
   };
   let now = cost(), damp = 1e-3;
-  const H = new Float64Array(n * n), g = new Float64Array(n), J = [new Float64Array(10), new Float64Array(10)], h = 1e-6;
+  // Each round asks for a small move of every camera and every point at once. Done as one table of everything
+  // against everything, that is a table of thousands by thousands for a few hundred points, and minutes of sums.
+  // But a point only has to do with the cameras that saw it, never with another point: so each point is worked out
+  // of the table on its own (three numbers at a time), which leaves a small table for the lens and the cameras
+  // alone; the points' moves then follow from theirs. The same answer, in a thousandth of the sums.
+  const np = ids.length, U = new Float64Array(nc * nc), gc = new Float64Array(nc), Vp = new Float64Array(9 * np), gp = new Float64Array(3 * np), W = new Float64Array(nc * 3 * np);
+  const J = [new Float64Array(10), new Float64Array(10)], h = 1e-6, step = new Float64Array(n), inv = new Float64Array(9), WV = new Float64Array(3);
   for (let round = 0; round < rounds; round++) {
-    H.fill(0); g.fill(0);
+    U.fill(0); gc.fill(0); Vp.fill(0); gp.fill(0); W.fill(0);
     for (const s of seen) {
-      const cam = state.cams[s.v], X = state.points.get(s.id), r = miss(s, cam, state.f, X);
+      const cam = state.cams[s.v], X = state.points.get(s.id), r = miss(s, cam, state.f, X), i = at.get(s.id);
       const w = s.w / (1 + (r[0] * r[0] + r[1] * r[1]) / (scale * scale));
       const slope = (k, cam2, f2, X2) => { const q = miss(s, cam2, f2, X2); J[0][k] = (q[0] - r[0]) / h; J[1][k] = (q[1] - r[1]) / h; };
       slope(0, cam, state.f * Math.exp(h), X);
-      for (let k = 0; k < 3; k++) { const w3 = [0, 0, 0]; w3[k] = h; slope(1 + k, { R: turned(w3, cam.R), t: cam.t }, state.f, X); }
-      for (let k = 0; k < 3; k++) { const t = cam.t.slice(); t[k] += h; slope(4 + k, { R: cam.R, t }, state.f, X); }
+      if (s.v) {
+        for (let k = 0; k < 3; k++) { const w3 = [0, 0, 0]; w3[k] = h; slope(1 + k, { R: turned(w3, cam.R), t: cam.t }, state.f, X); }
+        for (let k = 0; k < 3; k++) { const t = cam.t.slice(); t[k] += h; slope(4 + k, { R: cam.R, t }, state.f, X); }
+      }
       for (let k = 0; k < 3; k++) { const Y = X.slice(); Y[k] += h; slope(7 + k, cam, state.f, Y); }
-      const where = [0];
-      for (let k = 0; k < 6; k++) { where.push(s.v ? 1 + 6 * (s.v - 1) + k : -1); }
-      for (let k = 0; k < 3; k++) { where.push(nc + 3 * at.get(s.id) + k); }
-      for (let a = 0; a < 10; a++) {
-        if (where[a] < 0) { continue; }
-        g[where[a]] += w * (J[0][a] * r[0] + J[1][a] * r[1]);
-        for (let b = 0; b <= a; b++) {
-          if (where[b] < 0) { continue; }
-          const v = w * (J[0][a] * J[0][b] + J[1][a] * J[1][b]), i = Math.max(where[a], where[b]), j = Math.min(where[a], where[b]);
-          H[i * n + j] += v;
+      // where each of the ten slopes belongs: the lens, this camera's six (none for the first camera), this point's three
+      const base = s.v ? 1 + 6 * (s.v - 1) : -1;
+      for (let a = 0; a < 7; a++) {
+        const ia = a === 0 ? 0 : base < 0 ? -1 : base + a - 1;
+        if (ia < 0) { continue; }
+        gc[ia] += w * (J[0][a] * r[0] + J[1][a] * r[1]);
+        for (let b = 0; b < 7; b++) {
+          const ib = b === 0 ? 0 : base < 0 ? -1 : base + b - 1;
+          if (ib >= 0) { U[ia * nc + ib] += w * (J[0][a] * J[0][b] + J[1][a] * J[1][b]); }
         }
+        for (let b = 0; b < 3; b++) { W[(ia * np + i) * 3 + b] += w * (J[0][a] * J[0][7 + b] + J[1][a] * J[1][7 + b]); }
+      }
+      for (let a = 0; a < 3; a++) {
+        gp[3 * i + a] += w * (J[0][7 + a] * r[0] + J[1][7 + a] * r[1]);
+        for (let b = 0; b < 3; b++) { Vp[9 * i + 3 * a + b] += w * (J[0][7 + a] * J[0][7 + b] + J[1][7 + a] * J[1][7 + b]); }
       }
     }
     const pull = hold * scale * scale * seen.length / 100;      // the lens is held near an ordinary one, loosely
-    g[0] += pull * Math.log(state.f / lens); H[0] += pull;
+    gc[0] += pull * Math.log(state.f / lens); U[0] += pull;
     let moved = false;
     for (let attempt = 0; attempt < 6 && !moved; attempt++) {
-      const M = Float64Array.from(H);
-      for (let i = 0; i < n; i++) { M[i * n + i] = H[i * n + i] * (1 + damp) + 1e-12; }
-      const step = solve(M, g, n);
-      if (!step) { damp *= 10; continue; }
+      // the small table: the cameras' own, less what each point takes out of it
+      const S = Float64Array.from(U), rhs = Float64Array.from(gc), Vinv = new Float64Array(9 * np);
+      for (let a = 0; a < nc; a++) { S[a * nc + a] = U[a * nc + a] * (1 + damp) + 1e-12; }
+      let sound = true;
+      for (let i = 0; i < np && sound; i++) {
+        const o = 9 * i, a = Vp[o] * (1 + damp) + 1e-12, b = Vp[o + 1], c = Vp[o + 2], d = Vp[o + 4] * (1 + damp) + 1e-12, e = Vp[o + 5], f = Vp[o + 8] * (1 + damp) + 1e-12;
+        const det = a * (d * f - e * e) - b * (b * f - e * c) + c * (b * e - d * c);
+        if (!(Math.abs(det) > 1e-300)) { sound = false; break; }
+        inv[0] = (d * f - e * e) / det; inv[1] = (c * e - b * f) / det; inv[2] = (b * e - c * d) / det;
+        inv[3] = inv[1]; inv[4] = (a * f - c * c) / det; inv[5] = (b * c - a * e) / det;
+        inv[6] = inv[2]; inv[7] = inv[5]; inv[8] = (a * d - b * b) / det;
+        Vinv.set(inv, o);
+        for (let ca = 0; ca < nc; ca++) {
+          const wa = (ca * np + i) * 3, w0 = W[wa], w1 = W[wa + 1], w2 = W[wa + 2];
+          if (!w0 && !w1 && !w2) { continue; }
+          WV[0] = w0 * inv[0] + w1 * inv[3] + w2 * inv[6]; WV[1] = w0 * inv[1] + w1 * inv[4] + w2 * inv[7]; WV[2] = w0 * inv[2] + w1 * inv[5] + w2 * inv[8];
+          rhs[ca] -= WV[0] * gp[3 * i] + WV[1] * gp[3 * i + 1] + WV[2] * gp[3 * i + 2];
+          for (let cb = 0; cb <= ca; cb++) { const wb = (cb * np + i) * 3; S[ca * nc + cb] -= WV[0] * W[wb] + WV[1] * W[wb + 1] + WV[2] * W[wb + 2]; }
+        }
+      }
+      const dc = sound ? solve(S, rhs, nc) : null;
+      if (!dc) { damp *= 10; continue; }
+      for (let a = 0; a < nc; a++) { step[a] = dc[a]; }
+      for (let i = 0; i < np; i++) {                              // each point's move, the cameras' being known
+        const o = 9 * i, q = [gp[3 * i], gp[3 * i + 1], gp[3 * i + 2]];
+        for (let ca = 0; ca < nc; ca++) { const wa = (ca * np + i) * 3, m = dc[ca]; if (m) { q[0] -= W[wa] * m; q[1] -= W[wa + 1] * m; q[2] -= W[wa + 2] * m; } }
+        for (let a = 0; a < 3; a++) { step[nc + 3 * i + a] = Vinv[o + 3 * a] * q[0] + Vinv[o + 3 * a + 1] * q[1] + Vinv[o + 3 * a + 2] * q[2]; }
+      }
       const keep = { f: state.f, cams: state.cams.map((c) => ({ R: c.R, t: c.t })), points: new Map(state.points) };
       state.f = Math.min(2.2, Math.max(0.35, state.f * Math.exp(-step[0])));
       for (let v = 1; v < V; v++) {
@@ -905,7 +964,8 @@ function agree(state, sightings, rounds, options = {}) {
 // (anticlockwise seen from above), -1 to their left, 0 if that is not known.
 // Returns { ok, problem, coords, tall, parts, found (placed from two places or more), once (placed from one),
 // miss (how far, in pixels, the answer is from what was seen: the usual part), turn and way (how the answer has the
-// person walking), bearings (where each camera stood, in degrees round from the first), lens, unsure }.
+// person walking), bearings (where each camera stood, in degrees round from the first), places (where each camera
+// stood, in the measure of `points`), lens, unsure }.
 // unsure: two places with no word of how far apart they were; two pictures alone cannot tell how far round the
 // second was taken from, only that it was. The map's depth is then a guess: ask, or film from a third place.
 export function solve3d(views, options = {}) {
@@ -1078,5 +1138,6 @@ export function solve3d(views, options = {}) {
   const moves = bearings.slice(1).map((b, i) => ((b - bearings[i] + 540) % 360) - 180);
   const turn = moves.reduce((s, m) => s + m, 0) / moves.length;
   return { ok: true, problem: '', coords: layout.coords, tall: layout.tall, found: ids.length, once: once.size, parts: P, points, miss: end.miss, worst: end.worst,
-    check, lens: state.f, turn: Math.abs(turn), way: turn >= 0 ? 1 : -1, bearings, guess: best.guess, unsure: views.length < 3 && !options.turn, runnerUp: tried[1] ? told(tried[1]) / Math.max(1e-9, told(best)) : Infinity };
+    check, places: state.cams.map((c) => { const d = timesT(c.R, c.t).map((v, i) => -v - middle[i]); return [dot(d, right), dot(d, up), dot(d, front)]; }),
+    lens: state.f, turn: Math.abs(turn), way: turn >= 0 ? 1 : -1, bearings, guess: best.guess, unsure: views.length < 3 && !options.turn, runnerUp: tried[1] ? told(tried[1]) / Math.max(1e-9, told(best)) : Infinity };
 }

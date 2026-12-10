@@ -367,7 +367,7 @@ async function pretendFilm(m) {
 function keepPass(m, view, still) {
   const found = view.parts.filter(Boolean).map((p) => [p.id, +p.x.toFixed(2), +p.y.toFixed(2), +p.weight.toFixed(1), p.pixels]);
   const body = { version: 1, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
-    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames }, code: m.plan.color ? 'colors' : 'white', level: m.level || 1,
+    read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames }, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), pretend: !!m.pretend, browser: navigator.userAgent, still };
   fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
 }
@@ -483,7 +483,20 @@ async function finish(m, round) {
   if (m.alive) { preview(m, layout, words); }
 }
 
-function preview(m, layout, words) {
+// The map faces the place the first pass was filmed from, and has left and right as that pass's picture had them.
+// Two things can make that wrong for the person looking at it: they usually look at their lights from the other
+// side (then it wants turning round), or their camera hands over its picture flipped (then it wants mirroring).
+// Both are offered on the map before it is used; mirroring is remembered for the next map, since a camera that
+// flips once flips always.
+function faced(layout, m) {
+  const coords = layout.coords.slice(), sx = (m.mirror ? -1 : 1) * (m.turned ? -1 : 1), sz = m.turned ? -1 : 1;
+  for (let i = 0; i < coords.length; i += 3) { coords[i] *= sx; coords[i + 2] *= sz; }
+  return { coords, tall: layout.tall };
+}
+
+function preview(m, made, words) {
+  if (m.mirror === undefined) { try { m.mirror = localStorage.getItem('led-map-mirror') === '1'; } catch (err) { m.mirror = false; } }
+  const layout = faced(made, m);
   const canvas = el('canvas', { width: 600, height: 420 }), c = canvas.getContext('2d'), n = layout.coords.length / 3;
   let turn = 0.5, drag = null;
   const draw = () => {
@@ -509,13 +522,13 @@ function preview(m, layout, words) {
   show(m, [
     el('p', { textContent: words }),
     el('div', { className: 'map-stage' }, canvas),
-    el('p', { className: 'hint', textContent: 'This is the map: blue is the first light on the wire, pink the last. Drag to turn it. Using it replaces the scene\'s map; the old one is kept, and LED Studio\'s mapping tools can bring it back.' })
+    el('p', { className: 'hint', textContent: 'This is the map, seen from where the first pass was filmed: blue is the first light on the wire, pink the last. Drag to turn it. If left and right are the wrong way about, mirror it; if you usually look at the lights from the other side, turn it round. Using it replaces the scene\'s map; the old one is kept, and LED Studio\'s mapping tools can bring it back.' })
   ], [
     ['Use this map', async () => {
       try {
         await post('api/map/save', { coords: layout.coords, tall: layout.tall });
       } catch (err) {
-        preview(m, layout, words + ' ' + err.message);
+        preview(m, made, words + ' ' + err.message);
         return;
       }
       stopCamera(m);
@@ -523,6 +536,8 @@ function preview(m, layout, words) {
         el('p', { className: 'hint', textContent: 'Designs made for the old map still play; their shapes follow the new one. To go back, use LED Studio\'s mapping tools on a computer.' })],
       [['Done', () => close(m), 'primary']]);
     }, 'primary'],
+    [m.mirror ? 'Mirrored left to right: undo' : 'Mirror it left to right', () => { m.mirror = !m.mirror; try { localStorage.setItem('led-map-mirror', m.mirror ? '1' : '0'); } catch (err) { /* private browsing: for this map only */ } preview(m, made, words); }, 'ghost'],
+    [m.turned ? 'Turned round: turn it back' : 'Turn it round to face the other way', () => { m.turned = !m.turned; preview(m, made, words); }, 'ghost'],
     ['Do another pass', () => ready(m), 'ghost'],
     ['Start again', () => { m.takes = []; ready(m); }, 'ghost']
   ]);

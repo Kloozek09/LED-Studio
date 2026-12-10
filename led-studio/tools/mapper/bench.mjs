@@ -11,8 +11,8 @@ import { SCENES, dice, film, walkRound, standBefore, grade2d, grade3d, seen, EAS
 
 const args = Object.fromEntries(process.argv.slice(3).map((a) => a.split('=')));
 const what = process.argv[2] || 'all', seeds = Number(args.seeds || 3), only = args.only || '';
-// color=1: the code flashed in colors (a third as many steps); level=0.4: the lights that much dimmer than full
-const CODE = args.color ? { color: true } : {}, LEVEL = args.level ? { level: Number(args.level) } : {};
+// color=1: the code flashed in colors (a third as many steps); gray=1: the numbers in the order of the wire, not mixed up; level=0.4: the lights that much dimmer than full
+const CODE = { ...(args.color ? { color: true } : {}), ...(args.gray ? { mixed: false } : {}) }, LEVEL = args.level ? { level: Number(args.level) } : {};
 const failures = [];
 const pad = (s, n) => String(s).padEnd(n), num = (v, d = 1) => (typeof v === 'number' && isFinite(v) ? v.toFixed(d) : String(v));
 const mid = (a) => { const s = a.slice().sort((x, y) => x - y); return s.length ? s[s.length >> 1] : NaN; };

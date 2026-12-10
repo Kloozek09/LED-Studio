@@ -28,7 +28,8 @@ console.log(`  ${frames.length} frames of ${W}x${H} over ${long.toFixed(1)} s: $
 console.log(`  camera ${about.camera ? about.camera.join('x') : '-'}; ${about.browser}`);
 const said = (v) => (v.ok ? `found ${v.seen} of ${about.parts}` : `NOT READ: ${v.problem}`) + `; shake ${v.shake === undefined ? '-' : (+v.shake).toFixed(1)}, noise ${v.noise === undefined ? '-' : (+v.noise).toFixed(1)}, code began ${v.start === undefined || v.start === null ? '-' : (+v.start - frames[0].t).toFixed(2)} s into the film`;
 console.log(`  on the phone: ${said(about.read)}`);
-const plan = flashPlan(about.parts, { color: !!about.color }), began = Date.now(), view = readFilm(frames, W, H, plan, { tell: wants.includes('tell') });
+// (those films were flashed with the numbers in the order of the wire, before they were mixed up)
+const plan = flashPlan(about.parts, { color: !!about.color, mixed: false }), began = Date.now(), view = readFilm(frames, W, H, plan, { tell: wants.includes('tell') });
 console.log(`  here, now:    ${said(view)}  (${((Date.now() - began) / 1000).toFixed(1)} s)`);
 console.log(`  how well the film follows the code (1 is exactly): phone ${about.read.sync === undefined ? '-' : (+about.read.sync).toFixed(2)}, here ${view.sync === undefined ? '-' : (+view.sync).toFixed(2)}`);
 if (view.ok) { console.log(`  not found: ${view.parts.map((p, k) => (p ? null : k)).filter((k) => k !== null).join(' ') || 'none'}`); }

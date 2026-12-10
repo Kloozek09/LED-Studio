@@ -162,6 +162,32 @@ The film never leaves the phone. Each kept pass sends what it came to (`api/map/
 light was found, how surely, and one small still; about 5 to 60 KB), kept in `map-passes/` beside the scene's
 files. `node passes.mjs [out=<folder>] <pass.json> ...` works the map out again from them.
 
+## The second real run (9 December 2026, later)
+
+Five passes of the same 600 lights, now at 1080x1920, in colors, full brightness: 181, 310, 480, 424 and 437
+lights found (under half before), 475 agreed by two passes, 491 placed in 3D from two or more places, usually
+1.7 px from where they were seen. The map shows the strands hanging and the run along the floor, apart in depth.
+Three things came of it:
+
+- **The 3D map took minutes on the phone** (77 s on a desktop), and looked hung. Each round of `agree` solved one
+  table of every camera and every point against every other. Now each point is worked out of the table on its own
+  first, as is usual for this sum, leaving a small table for the cameras: 0.8 s for the same answer.
+- **The flashing looked wrong**: whole sections blinking as one. That was the numbers in the order of the wire,
+  whose upper bits are the same for long stretches. They are now mixed up (`mixed` in mapper.js), so every step
+  shows each light in a color of its own among neighbors in others, half of everything lit all over, and the room's
+  light and the camera's exposure hold still from step to step. Bits are shared out evenly over the steps (ten as
+  3, 3, 2, 2), so no step is left with two colors. The bench reads it as well as before. The white flashes before
+  and after the colors stay: they are what the film is timed by and steadied on.
+- **The owner found the map mirrored.** By the passes' own data it is not: seen from the front it has left and
+  right as the first pass's picture has them, and in all five passes the lights it puts further from the camera
+  are the smaller and dimmer ones in the picture (`places` in solve3d's answer says where each camera stood). So
+  either the phone hands over its picture flipped, or the lights are usually looked at from the other side than
+  the first pass was filmed from. The map screen now offers both cures, "Mirror it left to right" (remembered) and
+  "Turn it round to face the other way". Which it was is not yet known.
+
+The camera's lens came out at 0.49 of the picture's longer side (about 90 degrees across it), much wider than the
+0.78 the solver starts from: held at 0.78 the same passes fit three times worse. Phones differ; the solver finds it.
+
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing
