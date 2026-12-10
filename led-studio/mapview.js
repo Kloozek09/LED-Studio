@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: said small on its first screen and sent with every pass, so that nobody has to guess.
-const BUILD = '9 Dec 21:40';
+const BUILD = '9 Dec 22:10';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -682,12 +682,20 @@ async function finish(m, round) {
   await wait(0.05);
   let layout, words;
   if (round) {
-    const answer = solve3d(m.takes, { way: 1, memo: m.memo });
+    // (the lens this phone's camera turned out to have the last time, if it is known: two passes alone hardly say,
+    // and a map from few passes is far steadier for being told)
+    let lensHint = 0;
+    try { lensHint = Number(localStorage.getItem('led-map-lens')) || 0; } catch (err) { /* private browsing */ }
+    const answer = solve3d(m.takes, { way: 1, memo: m.memo, ...(lensHint > 0.3 && lensHint < 2.3 ? { lensHint } : {}) });
     if (!answer.ok) { ready(m, answer.problem); return; }
     layout = ledPlaces(m.about.devices, answer.points);
     const rest = answer.parts - answer.found - answer.once;
-    words = `A map in 3D from ${m.takes.length} passes: ${answer.found} of ${answer.parts} ${m.word} placed from two or more places`
-      + (answer.once ? `, ${answer.once} from one` : '') + (rest ? `, and the other ${rest} set between their neighbors along the wire.` : '.');
+    const left = answer.left || [], used = m.takes.length - left.length;
+    words = `A map in 3D from ${used} pass${used === 1 ? '' : 'es'}: ${answer.found} of ${answer.parts} ${m.word} placed from two or more places`
+      + (answer.once ? `, ${answer.once} from one` : '') + (rest ? `, and the other ${rest} set between their neighbors along the wire.` : '.')
+      + (left.length ? ` Pass ${left.map((v) => v + 1).join(' and ')} could not be fitted to the others and ${left.length === 1 ? 'was' : 'were'} left out: ${left.length === 1 ? 'it shares' : 'they share'} too few of the placed lights.` : '');
+    // (a lens found from four passes or more that fit well is worth remembering for the next map)
+    if (answer.built && used >= 4 && answer.miss < 4 * Math.max(1, Math.max(m.takes[0].width, m.takes[0].height) / 640)) { try { localStorage.setItem('led-map-lens', answer.lens.toFixed(3)); } catch (err) { /* private browsing */ } }
   } else {
     const so = stacked(m), n = m.takes.length, left = m.plan.parts - so.seen;
     layout = ledPlaces(m.about.devices, Array.from({ length: m.plan.parts }, (_, k) => (so.parts[k] ? [so.parts[k].x, -so.parts[k].y, 0] : null)));

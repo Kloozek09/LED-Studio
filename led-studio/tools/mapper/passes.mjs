@@ -6,7 +6,7 @@
 //   node passes.mjs out=<folder> <pass.json> ...             also writes there: map.png (the map from the front, the
 //                                                            side and above), map.json ({ coords, tall }, as
 //                                                            api/map/save takes it) and each pass's still
-//   (flat=1: the flat map of the passes stacked, in place of the 3D one)
+//   (flat=1: the flat map of the passes stacked, in place of the 3D one; lens=0.49: the camera's lens, if known)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import { solve3d, checkViews, stackViews, toLayout } from '../../studio/js/mapper.js';
@@ -47,9 +47,10 @@ if (opts.flat) {
   placed = Array.from({ length: passes[0].parts }, (_, k) => (flat.parts[k] ? [flat.parts[k].x, -flat.parts[k].y, 0] : null));
   layout = toLayout(placed);
 } else {
-  const a = solve3d(views, opts.free ? {} : { way: 1 });
+  const a = solve3d(views, { ...(opts.free ? {} : { way: 1 }), ...(opts.lens ? { lensHint: Number(opts.lens) } : {}) });
   if (!a.ok) { console.log('3D: ' + a.problem); process.exit(0); }
   console.log(`3D: ${a.found} placed from two or more places, ${a.once} from one, ${a.parts - a.found - a.once} set between their neighbors`);
+  console.log(`    ${a.built ? 'built up pass by pass' : 'settled all at once from a guess at the walk'}` + (a.left && a.left.length ? `; left out as not fitting: pass ${a.left.map((v) => v + 1).join(', ')}` : ''));
   console.log(`    usually ${a.miss.toFixed(2)} px from what was seen, nine in ten within ${a.worst.toFixed(1)} px; lens ${a.lens.toFixed(2)}; cameras stood at ${a.bearings.map((b) => b.toFixed(0)).join(', ')} degrees round; next best answer ${a.runnerUp.toFixed(2)} times worse`);
   placed = a.points; layout = { coords: a.coords, tall: a.tall };
 }

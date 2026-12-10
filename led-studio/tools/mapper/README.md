@@ -284,6 +284,35 @@ takes whatever is before the code for dark. A pretend film made that way fails t
 - Earlier that evening the phone had gone on using the mapper it loaded hours before, through several fixes:
   the mapper and the reader are now fetched afresh each time the mapping screen is opened, and name their build.
 
+## Maps that changed from one pass to the next (9 December 2026, 21:40)
+
+The owner: one map good, the next bad, one that began well and went wrong as passes were added. Every session
+of the evening, solved again from its first two passes, its first three, and so on (seven sessions, 34 passes),
+showed it: `solve3d` gave a different answer nearly every time a pass was added. In one session of eight passes
+the lights moved by 15% of the room's size between the map from three passes and the map from four, and the last
+map had them 36 px, at worst 400, from where the cameras saw them; in another the lens came out at 1.5 where
+every good answer has it at 0.49. The reading was sound throughout: the passes agree with each other.
+
+`solve3d` guessed how the person had walked (in a ring, so far round each time), put the cameras there, and let
+everything settle at once. Walking round pretend lights that way, it works. A person in a room goes wherever
+shows the lights, and the settling then ends somewhere else as often as not.
+
+- **The answer is now built up pass by pass** (`buildUp`), as is usual for this. The two passes that place
+  most lights well between them are taken first (the rule that ties their pictures says how the second camera
+  stood to the first: `standings`); each other pass is then placed by the placed lights it sees, wherever it was
+  taken from (`resect`: straight from six lights at a time, keeping the six most others agree with); the lights it
+  adds are placed; all is settled a little. What is placed stays put but for that settling. On the same seven
+  sessions: lights move 0.1% of the room's size from one map to the next (5 to 33% before), every map is 1 to 2 px
+  from what the cameras saw, the lens 0.49 every time, 540 of 600 lights placed from two or more passes in the
+  session of eight.
+- **A pass that cannot be placed is left out and said to be** (too few placed lights in it, or it agrees with
+  too few of them), where before it dragged the whole map off. The one pass of the evening that read 87 lights
+  through a runaway steadying is left out; so is one other.
+- **The lens is remembered** on the phone once four passes have agreed on it (`lensHint`): two passes alone
+  hardly say what it is, and maps from two and three passes are steadier for being told.
+- Where two passes place fewer than forty lights between them (a light of few parts, or one of which each pass
+  sees little: the pretend bush, 80 lights, 20 in view), the guess-and-settle way is kept: it serves those better.
+
 ## The film is never kept
 
 The film of a pass is held in the phone's memory while it is being taken, read there the moment the flashing

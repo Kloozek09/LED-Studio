@@ -896,7 +896,7 @@ export function checkViews(views, options = {}) {
       if (key) { options.memo.set(key, rule); }
       // (eight pairs fit any rule, and a few more by chance: a rule is sound when plainly more agree than that)
       const sound = !!rule && rule.good >= 14 + 0.06 * both.length;
-      pairs.push({ a, b, shared: both.length, good: rule ? rule.good : 0, sound });
+      pairs.push({ a, b, shared: both.length, good: rule ? rule.good : 0, sound, F: rule ? rule.F : null, ids, fits: rule ? rule.fits : null });
       if (!sound) { if (both.length < 16) { for (const k of ids) { agreed[k] = 1; } } continue; }
       ids.forEach((k, i) => {
         if (rule.fits[i]) { agreed[k] = 1; }
@@ -953,7 +953,9 @@ function meet(cams, f, sights) {                                  // the point n
 function agree(state, sightings, rounds, options = {}) {
   const ids = [...state.points.keys()], at = new Map(ids.map((id, i) => [id, i]));
   const V = state.cams.length, nc = 1 + 6 * (V - 1), n = nc + 3 * ids.length;
-  const seen = sightings.filter((s) => at.has(s.id));
+  // (the camera that stays where it is: the first, unless the state says another; where each other's six numbers go)
+  const fixed = state.fixed || 0, slotOf = (v) => (v === fixed ? -1 : 1 + 6 * (v < fixed ? v : v - 1));
+  const seen = sightings.filter((s) => at.has(s.id) && !state.cams[s.v].none);
   const scale = options.scale || 0.006, lens = options.lens || LENS, hold = options.hold === undefined ? 4 : options.hold;
   const miss = (s, cam, f, X) => { const p = shows(cam, f, X); return [p[0] - s.x, p[1] - s.y, p[2]]; };
   const cost = () => {
@@ -980,13 +982,13 @@ function agree(state, sightings, rounds, options = {}) {
       const w = s.w / (1 + (r[0] * r[0] + r[1] * r[1]) / (scale * scale));
       const slope = (k, cam2, f2, X2) => { const q = miss(s, cam2, f2, X2); J[0][k] = (q[0] - r[0]) / h; J[1][k] = (q[1] - r[1]) / h; };
       slope(0, cam, state.f * Math.exp(h), X);
-      if (s.v) {
+      if (s.v !== fixed) {
         for (let k = 0; k < 3; k++) { const w3 = [0, 0, 0]; w3[k] = h; slope(1 + k, { R: turned(w3, cam.R), t: cam.t }, state.f, X); }
         for (let k = 0; k < 3; k++) { const t = cam.t.slice(); t[k] += h; slope(4 + k, { R: cam.R, t }, state.f, X); }
       }
       for (let k = 0; k < 3; k++) { const Y = X.slice(); Y[k] += h; slope(7 + k, cam, state.f, Y); }
       // where each of the ten slopes belongs: the lens, this camera's six (none for the first camera), this point's three
-      const base = s.v ? 1 + 6 * (s.v - 1) : -1;
+      const base = slotOf(s.v);
       for (let a = 0; a < 7; a++) {
         const ia = a === 0 ? 0 : base < 0 ? -1 : base + a - 1;
         if (ia < 0) { continue; }
@@ -1034,10 +1036,11 @@ function agree(state, sightings, rounds, options = {}) {
         for (let ca = 0; ca < nc; ca++) { const wa = (ca * np + i) * 3, m = dc[ca]; if (m) { q[0] -= W[wa] * m; q[1] -= W[wa + 1] * m; q[2] -= W[wa + 2] * m; } }
         for (let a = 0; a < 3; a++) { step[nc + 3 * i + a] = Vinv[o + 3 * a] * q[0] + Vinv[o + 3 * a + 1] * q[1] + Vinv[o + 3 * a + 2] * q[2]; }
       }
-      const keep = { f: state.f, cams: state.cams.map((c) => ({ R: c.R, t: c.t })), points: new Map(state.points) };
+      const keep = { f: state.f, cams: state.cams.map((c) => ({ ...c })), points: new Map(state.points) };
       state.f = Math.min(2.2, Math.max(0.35, state.f * Math.exp(-step[0])));
-      for (let v = 1; v < V; v++) {
-        const o = 1 + 6 * (v - 1);
+      for (let v = 0; v < V; v++) {
+        if (v === fixed || state.cams[v].none) { continue; }
+        const o = slotOf(v);
         state.cams[v] = { R: turned([-step[o], -step[o + 1], -step[o + 2]], state.cams[v].R), t: [state.cams[v].t[0] - step[o + 3], state.cams[v].t[1] - step[o + 4], state.cams[v].t[2] - step[o + 5]] };
       }
       ids.forEach((id, i) => { const X = state.points.get(id); state.points.set(id, [X[0] - step[nc + 3 * i], X[1] - step[nc + 3 * i + 1], X[2] - step[nc + 3 * i + 2]]); });
@@ -1049,6 +1052,213 @@ function agree(state, sightings, rounds, options = {}) {
   return now;
 }
 
+// ---------- building the answer up, film by film ----------
+//
+// Guessing how the person walked (in a ring, so far round each time) and letting everything settle at once works
+// when they did walk so. In a room, moving wherever shows the lights, the settling ends up somewhere else as often
+// as not, and somewhere different each time a film is added: lights jump about, and a map that was right goes
+// wrong. So, where films can check each other, the answer is built up instead, as is usual for this:
+//
+//   1. the two films that best fix each other's places are taken first. The rule that ties their pictures says how
+//      the second camera stood to the first (up to four ways, of which one puts the lights in front of both);
+//   2. each other film is then placed by the lights already placed that it sees (resect), whichever way the
+//      person had gone to take it, the lights it adds are placed, and all is settled a little;
+//   3. a film that cannot be placed so (too few placed lights in it, or it agrees with too few) is left out and
+//      said to be.
+// What is placed stays put but for the settling: a film added later is fitted to it, not it to the film.
+
+const across = (A, B) => A.map((row) => [0, 1, 2].map((j) => row[0] * B[0][j] + row[1] * B[1][j] + row[2] * B[2][j]));
+const flipped = (A) => [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[j][i]));
+
+// How the second camera may stand to the first, by the rule F between their pictures and the lens f: four ways.
+function standings(F, f) {
+  const k = [f, f, 1], E = F.map((row, i) => row.map((v, j) => k[i] * v * k[j]));
+  const e = eigen(across(flipped(E), E)), v1 = e.vectors[2], v2 = e.vectors[1];
+  const u1 = unit(times(E, v1));
+  let u2 = times(E, v2);
+  const lean = dot(u1, u2);
+  u2 = unit(u2.map((x, i) => x - lean * u1[i]));
+  const u3 = cross(u1, u2), U = flipped([u1, u2, u3]), Vt = [v1, v2, cross(v1, v2)];
+  const quarter = [[0, -1, 0], [1, 0, 0], [0, 0, 1]], R1 = across(across(U, quarter), Vt), R2 = across(across(U, flipped(quarter)), Vt);
+  return [[R1, u3], [R1, u3.map((x) => -x)], [R2, u3], [R2, u3.map((x) => -x)]].map(([R, t]) => ({ R, t }));
+}
+
+// Puts one camera where the placed points it sees say, a little better at each round (the points stay put).
+// seen: [{ X, x, y, w }]. Returns how many of them it then agrees with to within `near`.
+function settle(cam, f, seen, near, rounds = 15) {
+  const scale = 0.006, h = 1e-6, off = (c, s) => { const q = shows(c, f, s.X); return [q[0] - s.x, q[1] - s.y, q[2]]; };
+  const cost = (c) => seen.reduce((sum, s) => { const r = off(c, s); return sum + s.w * Math.log(1 + (r[0] * r[0] + r[1] * r[1]) / (scale * scale)) + (r[2] < 0.02 ? s.w : 0); }, 0);
+  let now = cost(cam), damp = 1e-3;
+  for (let round = 0; round < rounds; round++) {
+    const H = new Float64Array(36), g = new Float64Array(6), J = [new Float64Array(6), new Float64Array(6)];
+    for (const s of seen) {
+      const r = off(cam, s), w = s.w / (1 + (r[0] * r[0] + r[1] * r[1]) / (scale * scale));
+      for (let k = 0; k < 6; k++) {
+        const moved = k < 3 ? { R: turned([0, 1, 2].map((i) => (i === k ? h : 0)), cam.R), t: cam.t } : { R: cam.R, t: cam.t.map((v, i) => v + (i === k - 3 ? h : 0)) };
+        const q = off(moved, s);
+        J[0][k] = (q[0] - r[0]) / h; J[1][k] = (q[1] - r[1]) / h;
+      }
+      for (let a = 0; a < 6; a++) { g[a] += w * (J[0][a] * r[0] + J[1][a] * r[1]); for (let b = 0; b <= a; b++) { H[a * 6 + b] += w * (J[0][a] * J[0][b] + J[1][a] * J[1][b]); } }
+    }
+    let moved = false;
+    for (let attempt = 0; attempt < 6 && !moved; attempt++) {
+      const M = Float64Array.from(H);
+      for (let a = 0; a < 6; a++) { M[a * 6 + a] = H[a * 6 + a] * (1 + damp) + 1e-12; }
+      const step = solve(M, g, 6);
+      if (!step) { damp *= 10; continue; }
+      const next = { R: turned([-step[0], -step[1], -step[2]], cam.R), t: [cam.t[0] - step[3], cam.t[1] - step[4], cam.t[2] - step[5]] }, c = cost(next);
+      if (c < now) { moved = now - c > 1e-10 * now; now = c; cam.R = next.R; cam.t = next.t; damp = Math.max(1e-7, damp / 4); if (!moved) { round = rounds; } } else { damp *= 6; }
+    }
+    if (!moved) { break; }
+  }
+  return seen.filter((s) => { const r = off(cam, s); return r[2] > 0.02 && Math.hypot(r[0], r[1]) < near; }).length;
+}
+
+// Where a camera stood, from the placed points it sees (six or more): worked out straight from six of them at a
+// time, keeping the six most of the rest agree with, and then settled on all. Returns { cam, good } or null.
+function resect(f, seen, near, luck, starts) {
+  const n = seen.length;
+  if (n < 6) { return null; }
+  const mid = [0, 1, 2].map((i) => seen.reduce((sum, s) => sum + s.X[i], 0) / n);
+  const size = Math.sqrt(seen.reduce((sum, s) => sum + (s.X[0] - mid[0]) ** 2 + (s.X[1] - mid[1]) ** 2 + (s.X[2] - mid[2]) ** 2, 0) / n) || 1;
+  const fromSix = (pick) => {
+    const M = Array.from({ length: 12 }, () => new Array(12).fill(0));
+    for (const i of pick) {
+      const s = seen[i], X = [(s.X[0] - mid[0]) / size, (s.X[1] - mid[1]) / size, (s.X[2] - mid[2]) / size, 1], u = s.x / f, v = s.y / f;
+      for (const row of [[...X, 0, 0, 0, 0, ...X.map((q) => -u * q)], [0, 0, 0, 0, ...X, ...X.map((q) => -v * q)]]) {
+        for (let a = 0; a < 12; a++) { if (row[a]) { for (let b = 0; b < 12; b++) { M[a][b] += row[a] * row[b]; } } }
+      }
+    }
+    let q = eigen(M).vectors[0];
+    // back to the room's own measure, and the right way out of the lens
+    let rows = [0, 1, 2].map((r) => { const a = q[4 * r] / size, b = q[4 * r + 1] / size, c = q[4 * r + 2] / size; return [a, b, c, q[4 * r + 3] - (a * mid[0] + b * mid[1] + c * mid[2])]; });
+    const A = rows.map((r) => r.slice(0, 3)), turn = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+    if (!(Math.abs(turn) > 1e-300)) { return null; }
+    if (turn < 0) { rows = rows.map((r) => r.map((x) => -x)); }
+    const B = rows.map((r) => r.slice(0, 3)), e = eigen(across(flipped(B), B));
+    if (!(e.values[0] > 1e-300)) { return null; }
+    // the nearest true turn to B: B (B'B)^-1/2
+    const root = [0, 1, 2].map((i) => [0, 1, 2].map((j) => e.vectors.reduce((sum, vec, k) => sum + vec[i] * vec[j] / Math.sqrt(e.values[k]), 0)));
+    const grow = (Math.sqrt(e.values[0]) + Math.sqrt(e.values[1]) + Math.sqrt(e.values[2])) / 3;
+    return { R: across(B, root), t: rows.map((r) => r[3] / grow) };
+  };
+  const good = (cam) => seen.filter((s) => { const q = shows(cam, f, s.X); return q[2] > 0.02 && Math.hypot(q[0] - s.x, q[1] - s.y) < near; }).length;
+  let best = null;
+  const offer = (cam) => { if (cam) { const g = good(cam); if (!best || g > best.good) { best = { cam, good: g }; } } };
+  for (const cam of starts || []) { const c = { R: cam.R, t: cam.t.slice() }; settle(c, f, seen, near, 10); offer(c); }
+  let rounds = 200;
+  for (let round = 0; round < rounds; round++) {
+    const pick = new Set();
+    while (pick.size < 6) { pick.add(Math.floor(luck() * n)); }
+    offer(fromSix([...pick]));
+    if (best && best.good > 0.5 * n) { rounds = Math.min(rounds, round + 40); }
+  }
+  if (!best) { return null; }
+  const cam = { R: best.cam.R, t: best.cam.t.slice() };
+  const agreed = seen.filter((s) => { const q = shows(cam, f, s.X); return q[2] > 0.02 && Math.hypot(q[0] - s.x, q[1] - s.y) < 2 * near; });
+  if (agreed.length >= 6) { settle(cam, f, agreed, near); offer(cam); }
+  return best;
+}
+
+// The answer built up film by film. sightings: [{ v, id, x, y, w }] (those another film contradicts already left
+// out); check: checkViews' answer. Returns { state: { f, cams, points, fixed }, left: the films not placed } or null.
+function buildUp(views, sightings, check, options = {}) {
+  const V = views.length, near = options.near3 || 0.008, luck = chance(options.seed || 11);
+  const of = views.map(() => new Map());
+  for (const s of sightings) { of[s.v].set(s.id, s); }
+  const blank = () => views.map(() => ({ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0], none: true }));
+  // -- 1. the two films to begin with: of the few that share most, the two that place most lights well between them --
+  const sound = check.pairs.filter((p) => p.sound && p.F).sort((a, b) => b.good - a.good).slice(0, 4);
+  let begun = null;
+  for (const pair of sound) {
+    const ids = pair.ids.filter((id, i) => pair.fits[i] && of[pair.a].has(id) && of[pair.b].has(id));
+    if (ids.length < 12) { continue; }
+    for (const f of options.lens ? [options.lens] : [0.5, 0.72, 1.0]) {
+      let pick = null;
+      for (const stand of standings(pair.F, f)) {
+        const two = [{ R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] }, stand], points = new Map();
+        for (const id of ids) {
+          const a = of[pair.a].get(id), b = of[pair.b].get(id), X = meet(two, f, [[0, a.x, a.y, a.w], [1, b.x, b.y, b.w]]);
+          if (X && shows(two[0], f, X)[2] > 0.02 && shows(two[1], f, X)[2] > 0.02) { points.set(id, X); }
+        }
+        if (!pick || points.size > pick.points.size) { pick = { stand, points }; }
+      }
+      if (!pick || pick.points.size < 10) { continue; }
+      const state = { f, cams: blank(), points: pick.points, fixed: pair.a };
+      state.cams[pair.a] = { R: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], t: [0, 0, 0] };
+      state.cams[pair.b] = pick.stand;
+      const both = sightings.filter((s) => (s.v === pair.a || s.v === pair.b) && state.points.has(s.id));
+      agree(state, both, 10, options);
+      // how many lights the two then place well: seen where they should be from both, in front of both, and
+      // from far enough apart that their distance means something
+      const placeB = timesT(state.cams[pair.b].R, state.cams[pair.b].t).map((x) => -x);
+      let well = 0;
+      for (const [id, X] of state.points) {
+        const a = shows(state.cams[pair.a], state.f, X), b = shows(state.cams[pair.b], state.f, X), sa = of[pair.a].get(id), sb = of[pair.b].get(id);
+        const apart = Math.acos(Math.min(1, Math.max(-1, dot(unit(X), unit(X.map((x, i) => x - placeB[i])))))) * 180 / Math.PI;
+        if (a[2] > 0.02 && b[2] > 0.02 && Math.hypot(a[0] - sa.x, a[1] - sa.y) < near / 2 && Math.hypot(b[0] - sb.x, b[1] - sb.y) < near / 2 && apart > 1.5) { well++; }
+      }
+      if (!begun || well > begun.well) { begun = { state, well, pair }; }
+    }
+  }
+  if (!begun || begun.well < 10) { return null; }
+  const state = begun.state, placed = new Set([begun.pair.a, begun.pair.b]);
+  const fitsAt = (s, X) => { const q = shows(state.cams[s.v], state.f, X); return q[2] > 0.02 && Math.hypot(q[0] - s.x, q[1] - s.y) < near; };
+  const tidy = () => {                                             // a placed light that fewer than two placed films now agree on is taken out again
+    for (const [id, X] of [...state.points]) { let n = 0; for (const v of placed) { const s = of[v].get(id); if (s && fitsAt(s, X)) { n++; } } if (n < 2) { state.points.delete(id); } }
+  };
+  const grow = () => {                                             // lights that two or more placed films see, and agree on, are placed
+    const lists = new Map();
+    for (const v of placed) { for (const [id, s] of of[v]) { if (!state.points.has(id)) { (lists.get(id) || lists.set(id, []).get(id)).push(s); } } }
+    for (const [id, list] of lists) {
+      if (list.length < 2) { continue; }
+      let pick = null;
+      for (let i = 0; i < list.length; i++) {
+        for (let j = i + 1; j < list.length; j++) {
+          const X = meet(state.cams, state.f, [list[i], list[j]].map((q) => [q.v, q.x, q.y, q.w]));
+          if (!X) { continue; }
+          const n = list.filter((q) => fitsAt(q, X)).length;
+          if (n >= 2 && (!pick || n > pick.n)) { pick = { X, n }; }
+        }
+      }
+      if (pick) { state.points.set(id, pick.X); }
+    }
+  };
+  const active = () => sightings.filter((s) => placed.has(s.v));
+  tidy(); grow();
+  agree(state, active(), 8, options);
+  // -- 2. the other films, each placed by the placed lights it sees: the one that sees most of them next --
+  const failed = new Set();
+  for (;;) {
+    let next = -1, most = 0;
+    for (let v = 0; v < V; v++) {
+      if (placed.has(v) || failed.has(v)) { continue; }
+      let n = 0;
+      for (const id of of[v].keys()) { if (state.points.has(id)) { n++; } }
+      if (n > most) { most = n; next = v; }
+    }
+    if (next < 0 || most < 8) { break; }
+    const seen = [];
+    for (const [id, s] of of[next]) { if (state.points.has(id)) { seen.push({ X: state.points.get(id), x: s.x, y: s.y, w: s.w }); } }
+    // (Two films alone say little about the lens, and with the lens off the lights they place are off too, most of
+    // all in how far away they are: a third film may then fit them only roughly. It is taken at a rougher fit, and
+    // the settling that follows, lens and all, puts it right; were it not truly a fit, it would not fit even so.)
+    const starts = [...placed].map((v) => state.cams[v]);
+    let found = resect(state.f, seen, near, luck, starts);
+    if (!found || found.good < Math.max(8, 0.3 * seen.length)) { found = resect(state.f, seen, 3 * near, luck, starts); }
+    if (!found || found.good < Math.max(8, 0.4 * seen.length)) { failed.add(next); continue; }
+    state.cams[next] = found.cam;
+    placed.add(next);
+    grow();
+    agree(state, active(), 6, options);
+    tidy(); grow();
+    failed.clear();                                                // (a film that could not be placed may be now, with more lights placed)
+  }
+  agree(state, active(), 15, options);
+  tidy();
+  return { state, left: views.map((_, v) => v).filter((v) => !placed.has(v)), pair: [begun.pair.a, begun.pair.b], well: begun.well };
+}
+
 // Several viewpoints -> the light in 3D. views: what readFilm gave for each place the light was filmed from, in
 // the order they were filmed, walking round the light. options.turn: about how far round each move was, in
 // degrees (as the person was asked to move), if that is known; options.way: 1 if they moved to their right
@@ -1056,10 +1266,14 @@ function agree(state, sightings, rounds, options = {}) {
 // Returns { ok, problem, coords, tall, parts, found (placed from two places or more), once (placed from one),
 // miss (how far, in pixels, the answer is from what was seen: the usual part), turn and way (how the answer has the
 // person walking), bearings (where each camera stood, in degrees round from the first), places (where each camera
-// stood, in the measure of `points`), lens, unsure }.
+// stood, in the measure of `points`), lens, unsure, built (was it built up film by film), left (the films that
+// could not be placed, and were left out) }.
 // unsure: two places with no word of how far apart they were; two pictures alone cannot tell how far round the
 // second was taken from, only that it was. The map's depth is then a guess: ask, or film from a third place.
 export function solve3d(views, options = {}) {
+  // (options.lensHint: the lens this camera turned out to have the last time, if known. Two films alone hardly
+  // say what the lens is, so a map from few films is far steadier for being told.)
+  if (options.lensHint && !options.lens) { options = { ...options, lens: options.lensHint, hold: options.hold === undefined ? 40 : options.hold }; }
   const P = Math.max(...views.map((v) => v.parts.length));
   if (views.length < 2) { return { ok: false, problem: 'Film the light from at least two places for a 3D map.' }; }
   const sightings = [], long = Math.max(views[0].width, views[0].height);
@@ -1090,7 +1304,24 @@ export function solve3d(views, options = {}) {
   if (twice < 6) { return { ok: false, problem: 'Too few parts of the light were seen from more than one place. Move less far between films, so that each shares parts with the last.' }; }
   const byId = new Map();
   for (const s of sightings) { if (count[s.id] >= 2) { (byId.get(s.id) || byId.set(s.id, []).get(s.id)).push(s); } }
-  // Every sensible guess at how the person walked round is tried, and the one the pictures agree with best is kept.
+  const grade = (state) => {
+    const all = [];
+    let behind = 0;
+    for (const s of sightings) { const X = state.points.get(s.id); if (!X || state.cams[s.v].none) { continue; } const p = shows(state.cams[s.v], state.f, X); all.push(Math.hypot(p[0] - s.x, p[1] - s.y) * long); if (p[2] < 0.05) { behind++; } }
+    return { miss: percentile(all, 0.5), worst: percentile(all, 0.9), behind, seen: all.length };
+  };
+  // Where films can check each other, the answer is built up film by film (buildUp). Where they cannot, or two
+  // films place too few lights between them to build on (a light of few parts, or one of which each film sees
+  // little: forty lights and more are wanted), every sensible guess at how the person walked round is tried, and
+  // the one the pictures agree with best is kept, which serves such lights better.
+  let tried = [], left = [];
+  const built = checked && options.build !== false ? buildUp(views, sightings, check, options) : null;
+  if (built && built.state.points.size >= 6 && (built.well >= (options.wellEnough || 40) || options.build === true)) {
+    left = built.left;
+    for (let n = sightings.length - 1; n >= 0; n--) { if (left.includes(sightings[n].v)) { count[sightings[n].id]--; sightings.splice(n, 1); } }      // (a film left out says nothing)
+    for (const [id, list] of [...byId]) { const kept = list.filter((s) => !left.includes(s.v)); if (kept.length) { byId.set(id, kept); } else { byId.delete(id); } }
+    tried = [{ guess: { turn: 0, way: 0, built: true }, state: built.state, ...grade(built.state) }];
+  }
   const turns = options.turn ? [options.turn, options.turn * 0.6, options.turn * 1.5] : [90, 60, 45, 30, 120, 20];
   const ways = options.way ? [options.way, -options.way] : [1, -1];
   const guesses = [];
@@ -1104,21 +1335,14 @@ export function solve3d(views, options = {}) {
     for (const [id, list] of byId) { const X = meet(state.cams, state.f, list.map((s) => [s.v, s.x, s.y, s.w])); if (X) { state.points.set(id, X); } }
     return state;
   };
-  const grade = (state) => {
-    const all = [];
-    let behind = 0;
-    for (const s of sightings) { const X = state.points.get(s.id); if (!X) { continue; } const p = shows(state.cams[s.v], state.f, X); all.push(Math.hypot(p[0] - s.x, p[1] - s.y) * long); if (p[2] < 0.05) { behind++; } }
-    return { miss: percentile(all, 0.5), worst: percentile(all, 0.9), behind, seen: all.length };
-  };
-  let tried = [];
-  for (const guess of guesses) {
+  for (const guess of tried.length ? [] : guesses) {
     const state = build(guess);
     if (state.points.size < 6) { continue; }
     agree(state, sightings, 12, options);
     tried.push({ guess, state, ...grade(state) });
   }
   if (!tried.length) { return { ok: false, problem: 'The films do not fit together. Film from places further apart, keeping the whole light in the picture.' }; }
-  const told = (t) => (options.way && t.guess.way !== options.way ? 1.35 : 1) * (t.miss + 0.3 * t.worst) * (1 + 3 * t.behind / Math.max(1, t.seen));
+  const told = (t) => (options.way && t.guess.way && t.guess.way !== options.way ? 1.35 : 1) * (t.miss + 0.3 * t.worst) * (1 + 3 * t.behind / Math.max(1, t.seen));
   tried.sort((a, b) => told(a) - told(b));
   const best = tried[0];
   // Once the cameras are placed, they are a better judge of a sighting than two films were on their own: a
@@ -1163,7 +1387,7 @@ export function solve3d(views, options = {}) {
   // -- stand it up: up is up for the cameras (held upright), front is where the first one stood --
   const state = best.state;
   let up = [0, 0, 0];
-  for (const c of state.cams) { up = up.map((v, i) => v - c.R[1][i]); }
+  for (const c of state.cams) { if (!c.none) { up = up.map((v, i) => v - c.R[1][i]); } }
   up = unit(up);
   // (a part put far outside all the rest is a mistake that got through: left out, to be placed along the wire)
   {
@@ -1174,7 +1398,8 @@ export function solve3d(views, options = {}) {
   const ids = [...state.points.keys()];
   const middle = [0, 1, 2].map((i) => ids.reduce((s, id) => s + state.points.get(id)[i], 0) / ids.length);
   const size = 2 * percentile(ids.map((id) => Math.hypot(...state.points.get(id).map((v, i) => v - middle[i]))), 0.9);
-  const place0 = timesT(state.cams[0].R, state.cams[0].t).map((v) => -v);
+  const first = state.cams.find((c) => !c.none);                    // (the front is where the first film that was placed was filmed from)
+  const place0 = timesT(first.R, first.t).map((v) => -v);
   let front = [0, 1, 2].map((i) => place0[i] - middle[i]);
   const lift = dot(front, up);
   front = unit(front.map((v, i) => v - lift * up[i]));
@@ -1225,10 +1450,10 @@ export function solve3d(views, options = {}) {
   for (const [id, X] of [...state.points, ...once]) { const d = X.map((v, i) => v - middle[i]); points[id] = [dot(d, right), dot(d, up), dot(d, front)]; }
   const layout = toLayout(points);
   // how far round each camera stood from the first, as the answer has it (for the person to check against what they did)
-  const bearings = state.cams.map((c) => { const place = timesT(c.R, c.t).map((v, i) => -v - middle[i]); return Math.atan2(dot(place, right), dot(place, front)) * 180 / Math.PI; });
-  const moves = bearings.slice(1).map((b, i) => ((b - bearings[i] + 540) % 360) - 180);
+  const bearings = state.cams.map((c) => { if (c.none) { return NaN; } const place = timesT(c.R, c.t).map((v, i) => -v - middle[i]); return Math.atan2(dot(place, right), dot(place, front)) * 180 / Math.PI; });
+  const stood = bearings.filter((b) => !isNaN(b)), moves = stood.length > 1 ? stood.slice(1).map((b, i) => ((b - stood[i] + 540) % 360) - 180) : [0];
   const turn = moves.reduce((s, m) => s + m, 0) / moves.length;
   return { ok: true, problem: '', coords: layout.coords, tall: layout.tall, found: ids.length, once: once.size, parts: P, points, miss: end.miss, worst: end.worst,
-    check, places: state.cams.map((c) => { const d = timesT(c.R, c.t).map((v, i) => -v - middle[i]); return [dot(d, right), dot(d, up), dot(d, front)]; }),
+    check, left, built: !!(best.guess && best.guess.built), places: state.cams.map((c) => { if (c.none) { return null; } const d = timesT(c.R, c.t).map((v, i) => -v - middle[i]); return [dot(d, right), dot(d, up), dot(d, front)]; }),
     lens: state.f, turn: Math.abs(turn), way: turn >= 0 ? 1 : -1, bearings, guess: best.guess, unsure: views.length < 3 && !options.turn, runnerUp: tried[1] ? told(tried[1]) / Math.max(1e-9, told(best)) : Infinity };
 }
