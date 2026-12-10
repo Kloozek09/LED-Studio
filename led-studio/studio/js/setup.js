@@ -64,7 +64,7 @@ function show(w, step, title, parts, buttons) {
   w.body.textContent = '';
   const heading = el('h2', { textContent: title, tabIndex: -1 });
   const row = el('div', { className: 'setup-buttons' });
-  for (const [label, handler, kind, disabled] of buttons) {
+  for (const [label, handler, kind, disabled] of buttons.filter(Boolean)) {
     const b = el('button', { type: 'button', textContent: label, className: kind || '', disabled: !!disabled });
     b.addEventListener('click', handler);
     row.append(b);
@@ -132,6 +132,7 @@ async function find(w) {
 
 function choose(w, problem) {
   w.at = 'choose';
+  w.reread = false;
   const f = w.found, byIp = new Map(f.devices.map((d) => [d.ip, d]));
   const list = el('div', { className: 'setup-choices' }), all = [], old = [];
   let next = null;
@@ -1018,8 +1019,10 @@ function check(w, problem) {
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', w.back || (() => choose(w)), 'quiet'],
-    [strings ? 'Read map from controller' : 'Read again', w.again || (() => read(w))],
-    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w), 'primary']
+    [strings ? 'Read map from controller' : 'Read again', w.again || (() => { w.reread = true; read(w); })],
+    // (once the controller's map has been read again there is a way on with that map, as well as mapping here)
+    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w), strings && w.reread ? '' : 'primary'],
+    strings && w.reread ? ['Continue', () => save(w, true), 'primary'] : null
   ]);
   w.viewer = new TreeViewer(canvas);
   // The lights in the shape every other picture of the scene will have (shape.js), flat if they are to be saved flat.
@@ -1106,7 +1109,8 @@ async function mapWith(w) {
   return true;
 }
 
-async function save(w) {
+// plain: carry on with the map as it was read, to the usual last step (not to the addresses for mapping here).
+async function save(w, plain) {
   const r = w.read;
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
   show(w, 4, 'Saving…', [], []);
@@ -1136,11 +1140,11 @@ async function save(w) {
     try { sessionStorage.setItem('led-republish', '1'); } catch (err) { /* no storage */ }      // new mapping: redraw every design for it
     if (saved && saved.scene) { document.cookie = 'led_studio_scene=' + encodeURIComponent(saved.scene) + '; path=/; max-age=31536000; samesite=lax'; w.savedName = saved.name; }
   } catch (err) {
-    if (w.alive) { check(w, 'Could not save: ' + err.message); }
+    if (w.alive) { check(w, 'Could not save: ' + err.message); }      // (back on the step it was pressed on)
     return;
   }
   if (!w.alive) { return; }
-  if (isStrings(r) && await mapWith(w)) { return; }
+  if (!plain && isStrings(r) && await mapWith(w)) { return; }
   const remote = location.origin + '/';
   show(w, 4, 'Your lights are ready', [
     el('p', { textContent: `${lights(r.layout.ledCount)} ${holders(r.controllers, r.layout.devices.length)} ${w.into && w.savedName ? 'have joined the scene "' + w.savedName + '"' : 'are set up' + (w.savedName ? ' as the scene "' + w.savedName + '"' : '')}. What to do next:` }),
