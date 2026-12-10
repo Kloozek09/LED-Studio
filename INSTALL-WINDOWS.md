@@ -1,6 +1,6 @@
 # Install on Windows
 
-For a Windows 10 or 11 PC that is **on the same network as your lights** (the same Wi-Fi or router) and stays switched on while you want to use them.
+For a Windows 10 or 11 PC that is **on the same network as your lights** (the same WiFi or router) and stays switched on while you want to use them.
 
 ## Install
 

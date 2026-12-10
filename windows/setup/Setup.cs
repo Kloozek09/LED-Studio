@@ -860,8 +860,8 @@ class Wizard : Form
             }
             else
             {
-                Words("This sets up LED Studio and its Remote on this PC:\n\n    \u2022  LED Studio opens in your browser, for making and trying effects.\n    \u2022  The Remote is a page for phones on your Wi-Fi, for choosing what the lights play.\n\nIt runs quietly in the background, with no window of its own.", 4, 124);
-                Label must = Words("This must be a computer on the same network as your lights (the same Wi-Fi or router), and one that stays switched on while you want to use them.", 140, 60);
+                Words("This sets up LED Studio and its Remote on this PC:\n\n    \u2022  LED Studio opens in your browser, for making and trying effects.\n    \u2022  The Remote is a page for phones on your WiFi, for choosing what the lights play.\n\nIt runs quietly in the background, with no window of its own.", 4, 124);
+                Label must = Words("This must be a computer on the same network as your lights (the same WiFi or router), and one that stays switched on while you want to use them.", 140, 60);
                 must.Font = new Font("Segoe UI Semibold", 9.5F);
             }
         }
@@ -919,7 +919,7 @@ class Wizard : Form
             string home = Core.HomeAddress();
             Words("LED Studio is at:", 4, 20);
             Address(Core.StudioAddress(ports), 26);
-            Words("On a phone on your Wi-Fi, the Remote is at:", 64, 20);
+            Words("On a phone on your WiFi, the Remote is at:", 64, 20);
             Address("http://" + home + ":" + ports[0] + "/", 86);
             Words(note.Length > 0 ? note : "The first time, LED Studio walks you through finding your lights.", 130, 56).ForeColor = note.Length > 0 ? Color.FromArgb(160, 90, 0) : Color.FromArgb(90, 96, 104);
             openNow = Tick("Open LED Studio now", 200, options.Launch);

@@ -29,7 +29,7 @@
   "blend": "false where the light should be sent its colors unblended",
   "live_source": "where 'live' came from",
   "lan_source": "where 'lan' and 'app_segments' came from",
-  "lan_firmware": "the Wi-Fi firmware the Govee Home app (7.8.01) wants before it shows the light's LAN Control switch: a light on older firmware is updated in the app first",
+  "lan_firmware": "the WiFi firmware the Govee Home app (7.8.01) wants before it shows the light's LAN Control switch: a light on older firmware is updated in the app first",
   "sections_source": "where 'sections' came from, if not the entry's main source",
   "blend_source": "where 'blend' came from",
   "ic": "how many points it has that can each show their own color: for a net, string or curtain its LEDs or bulbs, for permanent lights its lights. LED Studio draws that many and, where the light takes fewer colors at a time, gives each color to a run of them (see ic_source for where each count came from)",
@@ -151,7 +151,7 @@
   {
    "make": "govee",
    "model": "H6004",
-   "name": "Wi-Fi+BLE RGBWW LED Bulb",
+   "name": "WiFi+BLE RGBWW LED Bulb",
    "live": false,
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
@@ -187,7 +187,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -199,7 +199,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -211,7 +211,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -292,7 +292,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -306,7 +306,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -323,7 +323,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -341,7 +341,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -353,7 +353,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -363,7 +363,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11; or WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -375,7 +375,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11; or WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -387,7 +387,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11; or WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -399,7 +399,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11; or WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -411,7 +411,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11; or WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -430,7 +430,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -481,12 +481,12 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
    "model": "H6173",
-   "name": "Wi-Fi RGBIC outdoor strip lights, 2 x 10 m",
+   "name": "WiFi RGBIC outdoor strip lights, 2 x 10 m",
    "kind": "strip",
    "driven": "sections",
    "length_m": 20,
@@ -499,12 +499,12 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
    "model": "H6175",
-   "name": "Wi-Fi RGBIC outdoor strip lights, 10 m",
+   "name": "WiFi RGBIC outdoor strip lights, 10 m",
    "kind": "strip",
    "driven": "sections",
    "length_m": 10,
@@ -516,12 +516,12 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
    "model": "H6176",
-   "name": "Wi-Fi RGBIC outdoor strip lights, 3 x 10 m",
+   "name": "WiFi RGBIC outdoor strip lights, 3 x 10 m",
    "kind": "strip",
    "driven": "sections",
    "length_m": 30,
@@ -534,7 +534,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -560,7 +560,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "app_segments": 15
   },
   {
@@ -579,7 +579,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.00.20; or Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.00.20; or WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "app_segments": 15
   },
   {
@@ -599,7 +599,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.00.20; or Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.00.20; or WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "app_segments": 15
   },
   {
@@ -610,7 +610,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "app_segments": 15,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
@@ -633,7 +633,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11"
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11"
   },
   {
    "make": "govee",
@@ -651,7 +651,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "app_segments": 10,
    "sections": 20,
    "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)"
@@ -664,7 +664,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "app_segments": 10,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
@@ -691,7 +691,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "app_segments": 10
   },
   {
@@ -702,7 +702,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11; or Wi-Fi firmware 1.03.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11; or WiFi firmware 1.03.01 or newer on WiFi hardware 1.04.01",
    "app_segments": 10,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
@@ -724,7 +724,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "app_segments": 10
   },
   {
@@ -735,7 +735,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -747,7 +747,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -759,7 +759,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -771,7 +771,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -783,7 +783,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -795,7 +795,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00; or Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00; or WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -813,7 +813,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -829,14 +829,14 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01"
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01"
   },
   {
    "make": "govee",
    "model": "H61B1",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01; or Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01; or WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00",
    "source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
    "confidence": "community"
   },
@@ -875,7 +875,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01; or Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01; or WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00",
    "app_segments": 15
   },
   {
@@ -925,7 +925,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -937,7 +937,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -949,7 +949,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -961,7 +961,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -979,7 +979,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01"
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01"
   },
   {
    "make": "govee",
@@ -991,7 +991,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.01.17 or newer on Wi-Fi hardware 1.04.01 or 1.04.02"
+   "lan_firmware": "WiFi firmware 1.01.17 or newer on WiFi hardware 1.04.01 or 1.04.02"
   },
   {
    "make": "govee",
@@ -1009,7 +1009,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.01.17 or newer on Wi-Fi hardware 1.04.01 or 1.04.02",
+   "lan_firmware": "WiFi firmware 1.01.17 or newer on WiFi hardware 1.04.01 or 1.04.02",
    "app_segments": 15
   },
   {
@@ -1020,7 +1020,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.01.17 or newer on Wi-Fi hardware 1.04.01 or 1.04.02",
+   "lan_firmware": "WiFi firmware 1.01.17 or newer on WiFi hardware 1.04.01 or 1.04.02",
    "app_segments": 0,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
@@ -1040,7 +1040,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.01.17 or newer on Wi-Fi hardware 1.04.01 or 1.04.02"
+   "lan_firmware": "WiFi firmware 1.01.17 or newer on WiFi hardware 1.04.01 or 1.04.02"
   },
   {
    "make": "govee",
@@ -1050,7 +1050,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.01.17 or newer on Wi-Fi hardware 1.04.01 or 1.04.02",
+   "lan_firmware": "WiFi firmware 1.01.17 or newer on WiFi hardware 1.04.01 or 1.04.02",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -1069,7 +1069,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01; or Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01; or WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -1087,7 +1087,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01; or Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01; or WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -1411,7 +1411,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
    "kind": "bulb string",
@@ -1426,7 +1426,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
    "kind": "bulb string",
@@ -1441,7 +1441,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
    "kind": "bulb string",
@@ -1459,7 +1459,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
    "kind": "bulb string",
@@ -1533,7 +1533,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://www.homedepot.com/p/320924795 (H7028AB1)",
    "confidence": "retailer",
    "kind": "bulb string",
@@ -1608,7 +1608,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "source": "https://us.govee.com/collections/all/products/refurbished-outdoor-string-lights-h1",
    "confidence": "official",
    "kind": "bulb string",
@@ -1624,7 +1624,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "https://us.govee.com/products/govee-rgbicw-outdoor-string-lights",
    "confidence": "official",
    "kind": "bulb string",
@@ -1645,7 +1645,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "source": "https://us.govee.com/products/govee-rgbicw-outdoor-string-lights",
    "confidence": "official",
    "kind": "bulb string",
@@ -1666,7 +1666,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.05.08 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.05.08 or newer on WiFi hardware 1.02.00",
    "app_segments": 45,
    "source": "https://us.govee.com/products/govee-rgbicw-outdoor-string-lights",
    "confidence": "official",
@@ -1688,7 +1688,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
    "kind": "bulb string",
@@ -1706,7 +1706,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.11 or newer on Wi-Fi hardware 1.00.10 or 1.00.11",
+   "lan_firmware": "WiFi firmware 1.02.11 or newer on WiFi hardware 1.00.10 or 1.00.11",
    "source": "https://community.govee.com/support/faqs/specs",
    "confidence": "official",
    "kind": "bulb string",
@@ -1767,7 +1767,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "lights": 72,
    "ic": 72,
    "ic_source": "its lights: strings of 5 m with 12 lights each (the Govee Home app's own table gives the most its family can have, not this kit's count)"
@@ -1787,7 +1787,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "lights": 36,
    "ic": 36,
    "ic_source": "its lights: strings of 5 m with 12 lights each (the Govee Home app's own table gives the most its family can have, not this kit's count)"
@@ -1807,7 +1807,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "lights": 108,
    "ic": 108,
    "ic_source": "its lights: strings of 5 m with 12 lights each (the Govee Home app's own table gives the most its family can have, not this kit's count)"
@@ -1828,7 +1828,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "app_segments": 9,
    "lights": 36,
    "ic": 36,
@@ -1850,7 +1850,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "app_segments": 18,
    "lights": 72,
    "ic": 72,
@@ -1872,7 +1872,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "app_segments": 27,
    "lights": 108,
    "ic": 108,
@@ -1893,7 +1893,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 5 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "lights": 60,
    "ic": 60,
    "ic_source": "its lights: strings of 5 m with 10 lights each (the Govee Home app's own table gives the most its family can have, not this kit's count)",
@@ -1915,7 +1915,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 5 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "app_segments": 18,
    "lights": 90,
    "ic": 90,
@@ -1936,7 +1936,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 5 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "lights": 120,
    "ic": 120,
    "ic_source": "its lights: strings of 5 m with 10 lights each (the Govee Home app's own table gives the most its family can have, not this kit's count)",
@@ -2067,7 +2067,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.00.30 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.00.30 or newer on WiFi hardware 1.02.00",
    "sections": 20,
    "sections_source": "OpenRGB's Govee table (gitlab.com/CalcProgrammer1/OpenRGB, RGBController_Govee.cpp)",
    "note": "20 drops of 26 LEDs hanging from a bar along the top. With 20 colors at a time (the most it was seen to take), each color is one drop.",
@@ -2238,7 +2238,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.00.30 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.00.30 or newer on WiFi hardware 1.02.00",
    "blend": false,
    "blend_source": "github.com/fu-raz/signalrgb-govee-direct-connect sends these models their colors unblended",
    "source": "the Govee Home app (product table and drawing grid) and retailers' listings (1.5 x 1.5 m, 400 LEDs)",
@@ -2276,7 +2276,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -2293,7 +2293,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -2367,7 +2367,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",
@@ -2509,7 +2509,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "source": "the Govee Home app's own product table (its name: 15 m) and Govee's 5 m strings of 12 lights",
    "confidence": "community",
    "kind": "permanent lights",
@@ -2578,7 +2578,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 2.04.05 or newer on Wi-Fi hardware 1.02.00",
+   "lan_firmware": "WiFi firmware 2.04.05 or newer on WiFi hardware 1.02.00",
    "app_segments": 15,
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
@@ -2591,7 +2591,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
    "kind": "permanent lights",
@@ -2611,7 +2611,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
    "kind": "permanent lights",
@@ -2631,7 +2631,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "app_segments": 9,
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
@@ -2649,7 +2649,7 @@
    "model": "H805D",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 4 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.12 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.12 or newer on WiFi hardware 1.04.01",
    "app_segments": 11,
    "source": "https://us.govee.com/products/govee-permanent-outdoor-lights-2",
    "confidence": "official",
@@ -2678,7 +2678,7 @@
    "note": "60 lights in strings of 10, one every 50.0 cm along 30 m. The Pro with Matter. Over the home network it takes a color for each group of 5.",
    "lan_sections": 12,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01); github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 5 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "lan": true
   },
   {
@@ -2696,7 +2696,7 @@
    "note": "120 lights in strings of 10, one every 50.0 cm along 60 m. The 60 m Pro with Matter; its count is taken from the H706C.",
    "lan_sections": 24,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01); github.com/Galorhallen/govee-local-api (pull requests 390 and 394: groups of 5 lights, tried on real H705E and H805D kits)",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01",
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01",
    "lan": true
   },
   {
@@ -2707,7 +2707,7 @@
    "live_source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "lan": true,
    "lan_source": "github.com/Galorhallen/govee-local-api (light_capabilities.py), the library Home Assistant uses",
-   "lan_firmware": "Wi-Fi firmware 1.02.10 or newer on Wi-Fi hardware 1.00.10 or 1.00.11 or 1.02.00",
+   "lan_firmware": "WiFi firmware 1.02.10 or newer on WiFi hardware 1.00.10 or 1.00.11 or 1.02.00",
    "source": "Govee's product list for its desktop program (supportRazer), as kept in github.com/fu-raz/signalrgb-govee-direct-connect",
    "confidence": "community"
   },
@@ -2721,7 +2721,7 @@
    "confidence": "community",
    "lan": true,
    "lan_source": "the Govee Home app's own LAN Control list (app version 7.8.01)",
-   "lan_firmware": "Wi-Fi firmware 1.00.01 or newer on Wi-Fi hardware 1.04.01; or Wi-Fi firmware 2.05.01 or newer on Wi-Fi hardware 1.02.00"
+   "lan_firmware": "WiFi firmware 1.00.01 or newer on WiFi hardware 1.04.01; or WiFi firmware 2.05.01 or newer on WiFi hardware 1.02.00"
   },
   {
    "make": "govee",

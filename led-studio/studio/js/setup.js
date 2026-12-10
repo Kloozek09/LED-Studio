@@ -45,7 +45,7 @@ export function openSetup(status, firstRun) {
   w.root.setAttribute('aria-label', 'Set up your lights');
   document.body.append(w.root);
   w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.saved && !w.saving) { close(w); } });
-  if (firstRun) { notice(w); } else { welcome(w); }      // (nothing set up yet: what to know about the lights' Wi-Fi comes first)
+  if (firstRun) { notice(w); } else { welcome(w); }      // (nothing set up yet: what to know about the lights' WiFi comes first)
   fetchScenes(w).then(() => { if (w.alive && w.at === 'welcome') { welcome(w); } });
 }
 
@@ -58,7 +58,7 @@ function closeMark(w) {
   w.body.append(x);
 }
 
-// Before the first setup: how the lights are played, and what that asks of their Wi-Fi.
+// Before the first setup: how the lights are played, and what that asks of their WiFi.
 function notice(w) {
   w.at = 'notice';
   show(w, 0, 'Before you start', [
@@ -111,7 +111,7 @@ function welcome(w) {
     ...scenes.map((s) => el('div', { className: 'setup-scene' }, el('strong', { textContent: s.name }),
       ...s.devices.map((c) => el('span', { className: 'setup-device' }, el('b', { textContent: c.name }), ` · ${lights(c.leds)} · ${where(c.ip)}`))))) : null;
   const todo = el('ol', { className: 'setup-list' },
-    el('li', {}, el('b', { textContent: 'Add your lights to your home Wi-Fi using their default app.' })),
+    el('li', {}, el('b', { textContent: 'Add your lights to your home WiFi using their default app.' })),
     el('li', {}, el('b', { textContent: 'Group them, if you have more than one set.' }), ' Sets that make up one display should be joined into one group in that app.'),
     el('li', {}, el('b', { textContent: 'Map them in 3D' }), ' using the app made for your device or try the new built in experimental mapping system.'));
   show(w, 1, 'Set up your lights', [
@@ -168,7 +168,7 @@ function choose(w, problem) {
       card.append(el('span', { className: 'setup-device' }, choice.kind === 'group' ? el('b', { textContent: d.name }) : null, (choice.kind === 'group' ? ' · ' : '') + what.filter(Boolean).join(' · ')));
     }
     if (!choice.complete) {
-      card.append(el('span', { className: 'setup-warn', textContent: `This group has ${lights(choice.expected)} in the lights' own app, but only ${lights(choice.leds)} answered. A set may be switched off or out of Wi-Fi range.` }));
+      card.append(el('span', { className: 'setup-warn', textContent: `This group has ${lights(choice.expected)} in the lights' own app, but only ${lights(choice.leds)} answered. A set may be switched off or out of WiFi range.` }));
     }
     if (choice.kind === 'group' && !choice.hasLeader) {
       card.append(el('span', { className: 'setup-warn', textContent: 'The set that leads this group did not answer.' }));
@@ -210,8 +210,8 @@ function choose(w, problem) {
   const none = !f.choices.length;
   const row = show(w, 2, none ? 'No lights answered' : fresh ? 'Choose your lights' : 'No new lights found', [
     none
-      ? el('p', { textContent: 'Check the lights are powered on and connected to the same Wi-Fi as this server, then search again. Lights that have only just been plugged in can take a minute to join the Wi-Fi.' })
-      : !fresh ? el('p', { textContent: 'Everything that answered is already set up. If you were expecting new lights, check they are powered on and connected to Wi-Fi, then search again.' })
+      ? el('p', { textContent: 'Check the lights are powered on and connected to the same WiFi as this server, then search again. Lights that have only just been plugged in can take a minute to join the WiFi.' })
+      : !fresh ? el('p', { textContent: 'Everything that answered is already set up. If you were expecting new lights, check they are powered on and connected to WiFi, then search again.' })
       : null,
     fresh ? list : null,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null,

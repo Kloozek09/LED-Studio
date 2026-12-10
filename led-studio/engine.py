@@ -2938,7 +2938,7 @@ def setup_read(ips):
     for ip in ips:
         d = setup_describe(ip)
         if not d:
-            raise StudioError("Nothing answered at %s. Check the lights are powered on and connected to Wi-Fi." % ip)
+            raise StudioError("Nothing answered at %s. Check the lights are powered on and connected to WiFi." % ip)
         c = setup_controller(ip)
         try:
             layout = c.call("GET", "led/layout/full")

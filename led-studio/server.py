@@ -1287,7 +1287,7 @@ class Listener(ThreadingHTTPServer):
 
     def shutdown_request(self, request):
         """Lets the other end hang up first. Apple's container port forwarder throws away whatever a slower device
-        (a phone on Wi-Fi) has not received yet when this end closes, which cut larger answers short. A browser
+        (a phone on WiFi) has not received yet when this end closes, which cut larger answers short. A browser
         hangs up as soon as it has the whole answer; anything that never does is given 15 seconds."""
         give_up = time.monotonic() + 15
         try:

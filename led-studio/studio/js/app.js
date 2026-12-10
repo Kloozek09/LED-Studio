@@ -557,7 +557,7 @@ function bindMobile() {
     $('#pin-new').value = '';
   });
   $('#pin-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') { $('#pin-set').click(); } });
-  $('#pin-remove').addEventListener('click', () => saveMobile({ pin: '' }, $('#pin-note'), 'PIN removed. The mobile view is open to everyone on your Wi-Fi again.'));
+  $('#pin-remove').addEventListener('click', () => saveMobile({ pin: '' }, $('#pin-note'), 'PIN removed. The mobile view is open to everyone on your WiFi again.'));
   $('#pin-studio').addEventListener('change', () => saveMobile({ pinStudio: $('#pin-studio').checked }, $('#pin-note'),
     $('#pin-studio').checked ? 'LED Studio now asks for the PIN too.' : 'LED Studio no longer asks for the PIN.'));
 }
@@ -598,7 +598,7 @@ function showConnection() {
   dot.classList.toggle('away', n > 0 && away >= n);
   line.hidden = !away;
   line.textContent = !away ? '' : away >= n
-    ? 'Not connected. Check the lights are powered on and connected to Wi-Fi.'
+    ? 'Not connected. Check the lights are powered on and connected to WiFi.'
     : awayText(here) + ': ' + here.devices.filter((d) => d.online === false).map((d) => d.name).join(', ');
 }
 
@@ -743,7 +743,7 @@ function drawDevices() {
       card.append(el('div', { className: 'dev-row' },
         nameField(d.name, 'Name of this device', (name) => renameDevice(s, d, name)),
         el('span', { className: 'dev-info', textContent: `${d.leds.toLocaleString()} lights · ${d.type === 'hue' ? 'Hue area' : d.type === 'govee' ? 'Govee light' : d.kind} · ${String(d.ip).split('#')[0]}` }),
-        d.online === false ? el('span', { className: 'dev-away', title: 'It is not answering. Check it is powered on and connected to Wi-Fi; it is picked up again by itself when it comes back.', textContent: 'Not connected' }) : ''));
+        d.online === false ? el('span', { className: 'dev-away', title: 'It is not answering. Check it is powered on and connected to WiFi; it is picked up again by itself when it comes back.', textContent: 'Not connected' }) : ''));
     }
     card.append(mapBox);
     box.append(card);

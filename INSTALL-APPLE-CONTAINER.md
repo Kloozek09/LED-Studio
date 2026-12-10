@@ -35,7 +35,7 @@ It was tried with `container` 1.7.1 on macOS 27.2, driving one 400-light Twinkly
 
 4. On the Mac, open `http://127.0.0.1:8080/studio/` and follow the Setup Wizard. Phones use `http://<the Mac's address>:8080/`.
 
-Anyone on your Wi-Fi can open it until you set a PIN. To keep it to the Mac alone, use `-p 127.0.0.1:8080:8080` instead.
+Anyone on your WiFi can open it until you set a PIN. To keep it to the Mac alone, use `-p 127.0.0.1:8080:8080` instead.
 
 ## Finding your lights
 

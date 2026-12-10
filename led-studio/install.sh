@@ -21,7 +21,7 @@ try:
 except OSError:
     print("this-computer")' 2>/dev/null || echo "this-computer")"
   echo
-  echo "The Remote is running. On a phone on the home Wi-Fi, open: http://${ip}:${port}/"
+  echo "The Remote is running. On a phone on the home WiFi, open: http://${ip}:${port}/"
   echo "LED Studio, for a computer's browser:                      http://${ip}:${studio_port:-$port}/studio/"
   echo "First time? Open LED Studio and it will walk you through finding your lights."
 }

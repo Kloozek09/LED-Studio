@@ -25,7 +25,7 @@ Make your own light effects on a PC and play them from a phone.
 
 Port's can be changed in the advanced tab.
 - **LED Studio**, at `http://<server>:8080/studio/`: design effects on a 3D view of your lights.
-- **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your Wi-Fi.
+- **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your WiFi.
 
 
 > **These pictures are from the 1.38 beta.** It has a new look, new effects and presets, playlists, and other features that are in the beta only. Find the [beta on the releases page](https://github.com/Kloozek09/LED-Studio/releases).
@@ -65,7 +65,7 @@ It prints two addresses. Open the LED Studio one from a PC on the same network a
 - **Make an effect:** Open the Effect Wizard in LED Studio, pick a starting point, change the layers, and press Save.
 - **Play it:** Open the Remote on a phone and tap an effect. Everything saved in LED Studio appears there by itself.
 - **Add more lights:** Run the Setup Wizard again. Each group of lights becomes a scene; Sync makes scenes play together.
-- **Map your lights with a phone:** On the Remote, open Settings (the gear) and tap **Map lights**. A phone only gives a page its camera over a secure address, so the Remote has one as well, `https://<this computer's address>:8443/`, and the page takes you there. The first time, the phone warns that the page is "not private": the certificate is one LED Studio makes for itself. Tell it to go ahead. The phone has to be on the same Wi-Fi as the computer, not a guest network.
+- **Map your lights with a phone:** On the Remote, open Settings (the gear) and tap **Map lights**. A phone only gives a page its camera over a secure address, so the Remote has one as well, `https://<this computer's address>:8443/`, and the page takes you there. The first time, the phone warns that the page is "not private": the certificate is one LED Studio makes for itself. Tell it to go ahead. The phone has to be on the same WiFi as the computer, not a guest network.
 - **Keep it private:** Mobile view sets a PIN for the Remote; Preset Protection sets a PIN for deleting.
 
 ## If something does not work

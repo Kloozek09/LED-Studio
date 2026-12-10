@@ -37,7 +37,7 @@ The steps are the same as above. What to use:
 
 - **A Raspberry Pi 3 or newer** is recommended. A Pi Zero 2 W should also manage; the first Pi Zero and Pi 1 are too slow for a large set of lights.
 - **Raspberry Pi OS** (the Lite version is enough) or Ubuntu.
-- **A network cable** if the Pi has a socket for one. Wi-Fi works, but a cable is steadier.
+- **A network cable** if the Pi has a socket for one. WiFi works, but a cable is steadier.
 - **The official power supply**, or one as strong. A Pi that is short of power misbehaves in ways that look like faults in the program.
 
 The Pi needs no screen or keyboard once it is installed: everything is done from the two pages. To run the commands without a screen, switch on SSH when you write the SD card (Raspberry Pi Imager offers it) and connect from another computer with `ssh <user>@<address>`.
