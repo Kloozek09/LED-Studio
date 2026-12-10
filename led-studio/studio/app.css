@@ -289,7 +289,7 @@ body.tool-effect #code-section, body.tool-effect #tree-section { display: none; 
 /* An address to type into a phone: one click takes hold of all of it. */
 .setup-address { margin: 4px 0 12px; padding: 13px 16px; border-radius: 12px; background: var(--fill); color: var(--text); font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; user-select: all; }
 .setup-address.plain { margin-bottom: 0; font-size: 16px; }
-.setup-card p.setup-after { margin-top: 24px; text-wrap: balance; }
+.setup-card p.setup-after { margin-top: 24px; font-weight: 500; color: var(--text); text-wrap: balance; }      /* (between the text's weight and the heading's) */
 
 /* ---------- the Mobile view settings page ---------- */
 .settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; align-items: start; max-width: 1100px; }
