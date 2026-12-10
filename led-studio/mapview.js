@@ -30,7 +30,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '10 Dec 00:10';
+const BUILD = '10 Dec, algorithm 2';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -753,8 +753,14 @@ async function finish(m, round) {
     layout = ledPlaces(m.about.devices, answer.points);
     const rest = answer.parts - answer.found - answer.once;
     const left = answer.left || [], used = m.takes.length - left.length;
+    // (how far round the lights the passes were filmed from, at the widest: with all of them from about one place
+    // there is nothing to tell depth by, and the map's depth is then a guess that changes with every pass)
+    const stood = answer.bearings.filter((b) => !isNaN(b));
+    let spread = 0;
+    for (const a of stood) { for (const b of stood) { spread = Math.max(spread, Math.abs(((a - b + 540) % 360) - 180)); } }
     words = [`${answer.found + answer.once} of ${answer.parts} ${m.word} mapped`, rest ? `${rest} ${m.word} estimated placement` : '',
-      left.length ? `Pass ${left.map((v) => v + 1).join(', ')} left out: did not fit the others` : ''];
+      left.length ? `Pass ${left.map((v) => v + 1).join(', ')} left out: did not fit the others` : '',
+      spread < 12 ? ['Every pass was filmed from about the same place, so depth is a guess. Move round the lights between passes.', 'map-warn'] : ''];
     // (a lens found from four passes or more that fit well is worth remembering for the next map)
     if (answer.built && used >= 4 && answer.miss < 4 * Math.max(1, Math.max(m.takes[0].width, m.takes[0].height) / 640)) { try { localStorage.setItem('led-map-lens', answer.lens.toFixed(3)); } catch (err) { /* private browsing */ } }
   } else {
@@ -791,7 +797,7 @@ function preview(m, layout, words, failed) {
   canvas.addEventListener('pointerup', () => { drag = null; });
   draw();
   show(m, [
-    ...words.filter(Boolean).map((line) => el('p', { textContent: line })),
+    ...words.filter(Boolean).map((line) => (Array.isArray(line) ? el('p', { textContent: line[0], className: line[1] }) : el('p', { textContent: line }))),
     el('div', { className: 'map-stage' }, canvas),
     failed ? el('p', { className: 'map-bad', textContent: failed }) : null
   ], [

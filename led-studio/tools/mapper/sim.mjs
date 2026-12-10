@@ -157,6 +157,11 @@ export function standBefore(sc, r, options = {}) {
 
 export const EASY = { fps: 30, blob: 1.3, glare: 0.04, gain: 300, noise: 1.5, room: 8, shake: 0, breathe: 0, late: 0.08, jitter: 0.01, hiccup: 0, drop: 0, mirror: 0, lamp: 0, telly: 0, car: 0, exposure: 0.6, fade: 0 };
 export const PHONE = { ...EASY, noise: 3, room: 14, shake: 1.2, breathe: 0.25, late: 0.1, jitter: 0.03, hiccup: 0.05, drop: 0.02, lamp: 1, exposure: 0.9 };
+// A lit room, as the owner's real passes were filmed in (9 December 2026): the room's lamps are on, so the picture is
+// bright all over (about 90 of 255, the lights adding a tenth to that) and full of things with hard edges, which a
+// moving hand makes swing as much as a light flashing does; the walls take up the lights' glow; the hand wanders
+// further and sinks; and the lights begin about 0.18 s after they are told to.
+export const LIT = { ...PHONE, room: 80, texture: 1, bounce: 22, shake: 2.2, drift: 0.5, breathe: 0.3, late: 0.18, jitter: 0.04, noise: 3.5 };
 export const ROUGH = { ...PHONE, noise: 5, room: 26, shake: 2.6, breathe: 0.4, jitter: 0.05, hiccup: 0.12, drop: 0.05, mirror: 0.45, telly: 1, car: 1, glare: 0.08, fps: 24 };
 
 // Films the scene flashing `plan` from `cam`. Returns { frames, width, height, truth: [{ x, y, glow } per part] }.
@@ -217,6 +222,22 @@ export function film(sc, cam, plan, r, options = {}) {
   // -- the room: a dim gradient, perhaps a street lamp, a television, a passing car --
   const room = new Float32Array(N);
   for (let p = 0; p < N; p++) { room[p] = o.room * (0.6 + 0.8 * (p / W | 0) / H) + 3 * Math.sin((p % W) / 37) * Math.cos((p / W | 0) / 23); }
+  if (o.texture) {
+    // things in a lit room: lighter and darker than the wall behind them, with hard edges, some of them striped
+    // (shelves, blinds, a radiator). A hand that moves makes every edge of them swing.
+    for (let k = 0; k < Math.round(34 * o.texture); k++) {
+      const x0 = Math.round(r.between(-0.1, 1) * W), y0 = Math.round(r.between(-0.1, 1) * H), w = Math.round(r.between(0.03, 0.3) * W), h = Math.round(r.between(0.03, 0.3) * H);
+      const v = r.between(-0.75, 1.1) * o.room, stripes = r() < 0.3 ? Math.round(r.between(3, 9)) : 0, upright = r() < 0.5;
+      for (let y = Math.max(0, y0); y < Math.min(H, y0 + h); y++) {
+        for (let x = Math.max(0, x0); x < Math.min(W, x0 + w); x++) {
+          if (stripes && Math.floor((upright ? x : y) / stripes) % 2) { continue; }
+          room[y * W + x] = Math.max(3, room[y * W + x] + v);
+        }
+      }
+    }
+  }
+  // (the walls and the ceiling take up the lights' glow: more near the middle of the picture, where the lights are)
+  const wall = o.bounce ? Float32Array.from({ length: N }, (_, p) => 0.45 + 0.55 * Math.exp(-(((p % W) / W - 0.5) ** 2 + ((p / W | 0) / H - 0.5) ** 2) / 0.18)) : null;
   if (o.lamp) { const m = new Map(); splash(m, W * r.between(0.05, 0.95), H * r.between(0.05, 0.3), 400, 4); splash(m, W * 0.5, H * 0.5, 30, 60); for (const [p, v] of m) { room[p] += v; } }
   const telly = o.telly ? { x: W * r.between(0.05, 0.75) | 0, y: H * r.between(0.55, 0.85) | 0, w: 46, h: 26, level: 120, until: 0 } : null;
   const car = o.car ? { at: r.between(0.2, 0.7) * (plan.seconds + 2), y: H * r.between(0.6, 0.9) } : null;
@@ -278,6 +299,7 @@ export function film(sc, cam, plan, r, options = {}) {
         const x0 = Math.min(W - 1, Math.max(0, x + fx)), y0 = Math.min(H - 1, Math.max(0, y + fy)), x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1);
         const p00 = y0 * W + x0, p01 = y0 * W + x1, p10 = y1 * W + x0, p11 = y1 * W + x1;
         let v = (blend[p00] + room[p00]) * (1 - ax) * (1 - ay) + (blend[p01] + room[p01]) * ax * (1 - ay) + (blend[p10] + room[p10]) * (1 - ax) * ay + (blend[p11] + room[p11]) * ax * ay;
+        if (wall) { v += o.bounce * lit * level * wall[p00]; }
         if (telly && x0 >= telly.x && x0 < telly.x + telly.w && y0 >= telly.y && y0 < telly.y + telly.h) { v += telly.level; }
         if (car) { const cx = W * (1.4 - (t - car.at) * 1.1), d2 = (x0 - cx) ** 2 + (y0 - car.y) ** 2; if (d2 < 400) { v += 260 * Math.exp(-d2 / 50); } }
         if (rgb) {

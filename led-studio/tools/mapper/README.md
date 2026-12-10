@@ -11,6 +11,8 @@ and none is part of LED Studio as it runs. They need Node (any recent version) a
 | `node tools/mapper/stress.mjs` | One difficulty at a time (shake, grain, distance, glare, reflections, slow cameras, a late light), turned up until the reader fails. |
 | `node tools/mapper/look.mjs curtain 100 rough 2` | One film, closely: how each frame was steadied against what the camera really did, and which parts came out wrong. |
 | `node tools/mapper/walk.mjs dome 80 phone 4 90 1` | One walk round a light, closely: each film, the cameras the answer found, the error. |
+| `node tools/mapper/lit.mjs scene=tree parts=200 seeds=10 size=2` | Passes filmed as the owner's real ones were: a lit, cluttered room, hand-held, the film cut and the reader told when the code is due, as the phone does it. `reader=tools/mapper/saved/...` reads with another copy of the mapper, to set one against another. |
+| `node tools/mapper/steady.mjs map-passes` | Real passes kept by the server: the 3D map from the first 2, 3, 4... of each session, how well it fits, how long it took, how far lights moved from one map to the next. `solver=tools/mapper/saved/...` for another copy of the mapper. |
 
 `sim.mjs` holds the pretend lights (a strip round a window, lights along the eaves, a curtain, bulbs over a patio, a
 net over a shrub, a string up a tree, a cone tree of wire, a string round a bush) and the pretend camera, which adds
@@ -319,6 +321,57 @@ shows the lights, and the settling then ends somewhere else as often as not.
   hardly say what it is, and maps from two and three passes are steadier for being told.
 - Where two passes place fewer than forty lights between them (a light of few parts, or one of which each pass
   sees little: the pretend bush, 80 lights, 20 in view), the guess-and-settle way is kept: it serves those better.
+
+## The algorithm gone over (10 December 2026): what the real passes say, and what was changed
+
+The mapper as it stood before this is kept whole in `tools/mapper/saved/mapper-2026-12-10-before-improvements.js`,
+and `lit.mjs` and `steady.mjs` take it by name, so the two can be set against each other at any time. Nothing here
+was tried on a real light: the owner was away. What stands in for that is the data of the owner's real passes of 9 December (56 are kept, 10 of them failed)
+(where each light was found, and for a failed pass how bright each frame was), and pretend films.
+
+**Why real passes failed.** Nine of the ten failed passes kept their numbers. In eight of them the film had been
+lined up with the code at the wrong moment, 0.3 to 1 s from where it was (in the five that were told when the
+code was asked for, at the very edge of the stretch that was searched); the ninth was lined up rightly and turned
+away for too faint a likeness. In the 26 real passes that read, the lights began 0.02 to
+0.27 s after the phone asked for them (0.18 s as a rule), never before. And in every failed pass the code is plain
+to see in how bright the whole picture is from frame to frame: lined up by that alone, each comes out 0.14 to
+0.28 s after it was asked for, just where the lights really begin. What the reader went by instead was the pixels
+that swing most, which in the dark are the lights; in the owner's lit room a moving hand makes the edges of
+everything swing as much. So now:
+
+- the start is looked for from 0.15 s before the code was asked for to 0.5 s after (it was 0.5 s before to 0.9 s
+  after);
+- it is looked for three ways, by the whole picture's brightness with its slow changes taken out, by the pixels
+  that swing most as before, and failing both at the usual 0.18 s after it was asked for;
+- each is put to the test in turn, and the first that shows the light's own pixels (on in every all-on step, off
+  in every all-off one) is taken. A right start showed 2,700 to 142,000 of them in the real passes; a wrong one,
+  1 to 97.
+
+The pretend room could not be made to fool the old line-up the way the real one did (`LIT` in sim.mjs: a bright
+room full of hard-edged things, walls that take up the lights' glow, a hand that wanders and sinks): what it is in
+a real film that leads the swinging pixels astray is still not known. So this change rests on the real passes'
+own brightness numbers, not on a pretend film that fails without it. The bench reads as before with it.
+
+**3D maps that came out wrong on the bench.** `bench.mjs all` had four cases short of their marks. Three were one
+fault, in the answer built up film by film: a film is placed by the placed lights it sees, and those are often a
+narrow patch of the light, nearly flat. A flat patch looks the same from two places, one each side of it. Working
+a place out straight from six points cannot be done when the points are flat, and settling from where another
+camera stood ends on whichever side that camera was. On a pretend tree filmed from six places that put three
+cameras beside the first one where they belonged on the far side, with what was seen still fitting to 0.6 of a
+pixel: lights out by 19% of the tree's size, the worst by 76%. Now, for each place found, the place that mirrors
+it in the patch is made too, and of the places that agree with the placed lights about as well, the one is taken
+that accounts for most of the film's sightings, the lights not yet placed among them (their lines of sight must
+meet those of the films already placed). The same tree: out by 0.3%, the worst by 0.7%. The answer is also built
+from three lenses in turn (0.72, 1.0, 0.5 of the picture's long side) and the best kept, since two films alone
+hardly say what the lens is. The fourth case, a dome from three places 120 degrees apart, is as it was: most of a
+solid thing is then seen from one place only.
+
+The owner's real sessions give the same maps as before to the pixel (they were not among the wrong ones), in
+about a third longer: eight passes of 600 lights in 2.2 s on a desktop where it was 1.7 s.
+
+**Filmed from one place.** In one real session all three passes were filmed from within two degrees of each other.
+There is then nothing to tell depth by, and the map moved by 11% of its size when the third pass was added. The
+map's screen now says so, and to move round the lights between passes.
 
 ## The film is never kept
 
