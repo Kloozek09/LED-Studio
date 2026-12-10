@@ -45,8 +45,26 @@ export function openSetup(status, firstRun) {
   w.root.setAttribute('aria-label', 'Set up your lights');
   document.body.append(w.root);
   w.root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !w.saved && !w.saving) { close(w); } });
-  welcome(w);
+  if (firstRun) { notice(w); } else { welcome(w); }      // (nothing set up yet: what to know about the lights' Wi-Fi comes first)
   fetchScenes(w).then(() => { if (w.alive && w.at === 'welcome') { welcome(w); } });
+}
+
+// In the corner of the wizard's opening screens, the way out: LED Studio can be used before any lights are set up.
+function closeMark(w) {
+  const x = el('button', { type: 'button', className: 'setup-x', title: 'Close' });
+  x.setAttribute('aria-label', 'Close');
+  x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+  x.addEventListener('click', () => close(w));
+  w.body.append(x);
+}
+
+// Before the first setup: how the lights are played, and what that asks of their Wi-Fi.
+function notice(w) {
+  w.at = 'notice';
+  show(w, 0, 'Before you start', [
+    el('p', { textContent: 'LED Studio sends the effects in real time. Your lights must maintain a relatively good connection to your WiFi for smooth playback. LED Studio only utilizes a local network connection, internet speeds will not affect playback. If you experience issues with playback please check the connection strength from your lights controller to the Wi-Fi access point.' })
+  ], [['Continue', () => welcome(w), 'primary']]);
+  closeMark(w);
 }
 
 function close(w) {
@@ -105,12 +123,7 @@ function welcome(w) {
     ['Add Hue Lights', () => hueFind(w)],
     ['Add Twinkly Lights', () => { w.back = w.again = null; find(w); }, 'primary']
   ]);
-  // In the corner, the way out: LED Studio can be used before any lights are set up.
-  const x = el('button', { type: 'button', className: 'setup-x', title: 'Close' });
-  x.setAttribute('aria-label', 'Close');
-  x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
-  x.addEventListener('click', () => close(w));
-  w.body.append(x);
+  closeMark(w);
 }
 
 // ---------- 2: find and choose ----------
