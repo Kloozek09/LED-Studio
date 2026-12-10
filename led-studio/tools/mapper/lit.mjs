@@ -1,4 +1,4 @@
-// Passes filmed as the owner's real ones were (9 December 2026): in a lit, cluttered room, hand-held, a few hundred
+// Passes filmed as real ones are: in a lit, cluttered room, hand-held, a few hundred
 // lights on a string, the film cut to begin 0.6 s before the code is due and the reader told when that is. Reads each
 // film as the phone does (a second reading, not following the hand, where the first looks to have gone astray) and
 // says how many passes read at all, how many lights each found, and how far out the start was taken to be.

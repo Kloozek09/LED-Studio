@@ -10,7 +10,7 @@ Only what the Hue app and Hue Sync themselves do is done here: reading, and star
 Nothing on the bridge is renamed, regrouped or deleted. While a stream runs, the bridge keeps the lights in it
 away from switches and the app. When it stops the bridge leaves them showing the last colors that were sent, so
 a Stream notes how every light was set before it starts and puts that back when it closes (found on a real
-bridge, 5 Dec 2026: without this, two kitchen bulbs stayed amber).
+bridge: without this, bulbs stayed on the last color sent).
 """
 import http.client
 import json

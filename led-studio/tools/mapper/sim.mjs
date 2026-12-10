@@ -156,7 +156,7 @@ export function standBefore(sc, r, options = {}) {
 
 export const EASY = { fps: 30, blob: 1.3, glare: 0.04, gain: 300, noise: 1.5, room: 8, shake: 0, breathe: 0, late: 0.08, jitter: 0.01, hiccup: 0, drop: 0, mirror: 0, lamp: 0, telly: 0, car: 0, exposure: 0.6, fade: 0 };
 export const PHONE = { ...EASY, noise: 3, room: 14, shake: 1.2, breathe: 0.25, late: 0.1, jitter: 0.03, hiccup: 0.05, drop: 0.02, lamp: 1, exposure: 0.9 };
-// A lit room, as the owner's real passes were filmed in (9 December 2026): the room's lamps are on, so the picture is
+// A lit room, as real passes are often filmed in: the room's lamps are on, so the picture is
 // bright all over (about 90 of 255, the lights adding a tenth to that) and full of things with hard edges, which a
 // moving hand makes swing as much as a light flashing does; the walls take up the lights' glow; the hand wanders
 // further and sinks; and the lights begin about 0.18 s after they are told to.

@@ -20,7 +20,7 @@ led-studio/hue-bridges.json
 led-studio/hue-before-*.json
 *.tmp
 
-# The owner's own working files, kept beside the project
+# Working files kept beside the project
 catalogue-audit.html
 catalogue-status.xlsx
 
@@ -46,5 +46,5 @@ led-studio/map-passes/
 # Videos of what the pretend camera films (led-studio/tools/mapper/footage.mjs): made, not kept in the repository
 fake-camera-footage/
 
-# Pictures of the mapping screens, made to show the owner
+# Pictures of the mapping screens
 mapper-screens/

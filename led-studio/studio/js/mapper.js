@@ -219,9 +219,9 @@ export function readFilm(frames, width, height, plan, options = {}) {
   // flash knows when, near enough (options.expect, by the frames' clock): then only round there. That matters: the
   // code in colors is as bright in one step as in the next, so all that the film's brightness has to go by is the
   // white flashes at either end, and those have been taken for one another, most of a second out.
-  // (How near: in the owner's 26 real passes that read, the lights began 0.02 to 0.27 s after they were told to,
-  // 0.18 s as a rule, and never before. Every real pass that failed for the code "not being found" had been lined
-  // up outside that, at the edge of the half second before to nine tenths after that was searched then.)
+  // (How near: in real passes the lights began 0.02 to 0.27 s after they were told to, 0.18 s as a rule, and never
+  // before. Real passes that failed for the code "not being found" had been lined up outside that, at the edge of
+  // the half second before to nine tenths after that was searched then.)
   // (The phone notes that moment when the server's answer reaches it. Over a slow connection the answer comes late,
   // and the code then began that much sooner than noted: so if nothing is found this near, it is looked for once
   // more from 0.7 s before to 0.9 s after: `widen`, below.)
@@ -340,8 +340,8 @@ export function readFilm(frames, width, height, plan, options = {}) {
   // Three ways of saying where the code begins, each good where another is not, tried in turn until one of them
   // shows the light's own pixels (below):
   //   - how bright the whole picture is, frame by frame, its slow changes taken out. In a lit room this is far the
-  //     surest: every one of the owner's real passes that failed for the code "not being found" has the code
-  //     plainly in it, 0.14 to 0.28 s after it was told (tools/mapper/README.md).
+  //     surest: real passes that failed for the code "not being found" have the code plainly in it, 0.14 to
+  //     0.28 s after it was told (tools/mapper/README.md).
   //   - how bright the pixels that swing most are. The surest in the dark, where the lights are all that changes;
   //     in a lit room a moving hand makes the edges of things swing as much, and it is those it follows.
   //   - told when the code was asked for and nothing else: as late after that as lights usually are.
@@ -509,7 +509,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
     return { own: own.length, line: byShare && (!byGlow || byShare.best >= byGlow.best) ? byShare : byGlow };
   };
   // (How well the film follows the code is a poor measure of how well it can be read: a real film, hand-held in a
-  // lit room, that read 374 lights of 600 scored 0.65, while a film with a piece of the code missing scores 0.1
+  // lit room, that read well scored 0.65, while a film with a piece of the code missing scores 0.1
   // or below. So the bar is between those, not at the 0.7 it was first set at on pretend films.)
   const bar = options.sync === undefined ? 0.45 : options.sync;
   const sound = (got) => !!got && !!got.line && got.line.best >= bar && !holes(got.line.settled);

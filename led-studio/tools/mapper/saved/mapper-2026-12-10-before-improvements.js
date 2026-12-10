@@ -441,7 +441,7 @@ export function readFilm(frames, width, height, plan, options = {}) {
   }
   trace.second = line ? +line.best.toFixed(3) : null;
   // (How well the film follows the code is a poor measure of how well it can be read: a real film, hand-held in a
-  // lit room, that read 374 lights of 600 scored 0.65, while a film with a piece of the code missing scores 0.1
+  // lit room, that read well scored 0.65, while a film with a piece of the code missing scores 0.1
   // or below. So the bar is between those, not at the 0.7 it was first set at on pretend films.)
   if (!line || line.best < (options.sync === undefined ? 0.45 : options.sync) || holes(line.settled)) { return fail(lost, line ? line.best : 0); }
   const { start, settled } = line;
