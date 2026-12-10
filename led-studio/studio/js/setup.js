@@ -1034,7 +1034,9 @@ function check(w, problem) {
     ['Back', w.back || (() => choose(w)), 'quiet'],
     [strings ? 'Read map from controller' : 'Read again', w.again || (() => { w.reread = true; read(w); })],
     // (once the controller's map has been read again there is a way on with that map, as well as mapping here)
-    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w), strings && w.reread ? '' : 'primary'],
+    // (a Govee light can be mapped with the phone's camera too: its own way on is beside the usual one)
+    !strings && canMap(r) ? ['Map with LED Studio', () => save(w)] : null,
+    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w, !strings), strings && w.reread ? '' : 'primary'],
     strings && w.reread ? ['Continue', () => save(w, true), 'primary'] : null
   ]);
   w.viewer = new TreeViewer(canvas);
@@ -1082,6 +1084,8 @@ function holders(controllers, count) {
 // A string of lights has a map in its controller, and can be mapped here with a phone's camera; the other kinds
 // are laid out already.
 const isStrings = (r) => (r.controllers || []).every((c) => !c.kind);
+// Lights the phone's camera can map: strings, and Govee lights (each section a Govee light colors on its own is found).
+const canMap = (r) => (r.controllers || []).every((c) => !c.kind || c.kind === 'govee');
 
 // After "Map with LED Studio": where a phone opens the mobile view to map the lights (the secure address, which
 // its camera needs), and where it opens it the rest of the time. False if the server has no secure port: the
@@ -1160,7 +1164,7 @@ async function save(w, plain) {
   }
   w.saving = false; w.saved = true;       // the page behind is out of date now: the only way on is to reload
   if (!w.alive) { return; }
-  if (!plain && isStrings(r) && await mapWith(w)) { return; }
+  if (!plain && canMap(r) && await mapWith(w)) { return; }
   const remote = location.origin + '/';
   show(w, 4, 'Your lights are ready', [
     el('p', { textContent: `${lights(r.layout.ledCount)} ${holders(r.controllers, r.layout.devices.length)} ${w.into && w.savedName ? 'have joined the scene "' + w.savedName + '"' : 'are set up' + (w.savedName ? ' as the scene "' + w.savedName + '"' : '')}. What to do next:` }),
