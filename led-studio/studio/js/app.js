@@ -673,7 +673,7 @@ function drawDevices() {
     });
     open.addEventListener('click', () => { useScene(s.id); location.reload(); });
     remove.addEventListener('click', async () => {
-      const sure = await confirmDelete(`the scene "${s.name}"`, 'Its lights are not touched, but it disappears from LED Studio and the Remote, with its playlist, timers and favorites.');
+      const sure = await confirmDelete(`the scene "${s.name}"`, 'This only removes the device from LED Studio.');
       if (!sure) { return; }
       const wasOpen = s.id === scenes.current;              // (asked before it goes: afterwards another scene is the open one)
       await changeScenes('api/scenes', { remove: s.id }, `"${s.name}" was removed.`, withPin(sure), '#device-note');
