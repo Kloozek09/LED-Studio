@@ -517,13 +517,17 @@
             <p>Type this into a phone that is on your home Wi-Fi, then add it to the home screen.</p>
             <div class="set-row addr">
               <input id="mobile-url" type="text" readonly aria-label="Standard address of the mobile view">
+              <button type="button" id="mobile-qr" aria-controls="mobile-qr-box" aria-expanded="false">Show QR Code to address</button>
             </div>
+            <div class="qr-box" id="mobile-qr-box" hidden></div>
             <!-- The secure address, which a phone's camera needs: shown when the server has a secure port. -->
             <div id="mobile-secure" hidden>
               <h2>Mapping Address</h2>
               <div class="set-row addr">
                 <input id="mobile-secure-url" type="text" readonly aria-label="Mapping address of the mobile view">
+                <button type="button" id="mobile-secure-qr" aria-controls="mobile-secure-qr-box" aria-expanded="false">Show QR Code to address</button>
               </div>
+              <div class="qr-box" id="mobile-secure-qr-box" hidden></div>
             </div>
           </div>
 

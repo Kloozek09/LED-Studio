@@ -7,6 +7,7 @@ import { isFlat, sceneShape, thumbDots, thumbFit } from './shape.js';
 import { ask, tell, askText } from './dialogs.js';
 import { createSolids } from './solid.js';
 import { createShows } from './shows.js';
+import { qrSvg } from './qr.js';
 
 const VIEW_KEY = 'led-studio-view';       // the view options, remembered between visits
 try {
@@ -500,6 +501,16 @@ function showMobile(m) {
   $('#pin-studio').checked = m.pinStudio;
 }
 
+// An address as a QR code, for a phone's camera to read off this screen. It is worked out in the page (qr.js).
+const QR_BOXES = [['#mobile-qr', '#mobile-url', '#mobile-qr-box'], ['#mobile-secure-qr', '#mobile-secure-url', '#mobile-secure-qr-box']];
+function showQr(button, field, box, on) {
+  const picture = on ? qrSvg($(field).value, 232) : '';
+  $(box).innerHTML = picture;
+  $(box).hidden = !picture;
+  $(button).textContent = picture ? 'Hide QR Code' : 'Show QR Code to address';
+  $(button).setAttribute('aria-expanded', String(!!picture));
+}
+
 // The mobile view's two addresses, as a phone types them: the standard one, and the secure one its camera needs for
 // mapping. (Opened on this computer itself, the page's own address is no use to a phone: the server says what is.)
 async function loadMobile() {
@@ -509,6 +520,7 @@ async function loadMobile() {
   $('#mobile-url').value = ports.remote ? `http://${host}:${ports.remote}/` : location.origin + '/';
   $('#mobile-secure').hidden = !ports.secure;
   $('#mobile-secure-url').value = ports.secure ? `https://${host}:${ports.secure}/` : '';
+  for (const [button, field, box] of QR_BOXES) { showQr(button, field, box, !$(box).hidden); }      // (a code that is showing follows its address)
   try { showMobile(await (await fetch('api/mobile')).json()); } catch (err) { /* the cards keep what they showed */ }
 }
 
@@ -531,6 +543,7 @@ async function saveMobile(change, note, done) {
 
 function bindMobile() {
   for (const box of ['#mobile-url', '#mobile-secure-url']) { $(box).addEventListener('focus', () => $(box).select()); }      // (a click takes hold of the whole address)
+  for (const [button, field, box] of QR_BOXES) { $(button).addEventListener('click', () => showQr(button, field, box, $(box).hidden)); }
   $('#pin-new').addEventListener('input', () => { $('#pin-new').value = $('#pin-new').value.replace(/\D/g, '').slice(0, 4); });
   $('#pin-set').addEventListener('click', async () => {
     const pin = $('#pin-new').value, note = $('#pin-note');
