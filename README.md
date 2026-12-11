@@ -13,8 +13,7 @@
 - Twinkly Gen2 controllers (includes 3d mapping)
 - Twinkly controller-plus (added but experimental, someone let me know!) 
 - Philips Hue, through a Hue bridge
-- Govee lights with WLAN control
-- Scene Builder: place every set of lights where it stands and play one effect across all of them - demo https://streamable.com/n0c87r
+- Govee lights that are LAN control capable.
 
 **This is just the start. The plan is to bring in more ecosystems providing widespread compatibility under one server.**
 
@@ -26,6 +25,7 @@ Make your own light effects on a PC and play them from a phone.
 Port's can be changed in the advanced tab.
 - **LED Studio**, at `http://<server>:8080/studio/`: design effects on a 3D view of your lights.
 - **Remote**, at `http://<server>:8080/`: choose what the lights play, from any phone on your WiFi.
+- **Secure Remote**, at `http://<server>:8443/`: Required for the camera to work if mapping lights via LED Studio.
 
 
 <p><img src="docs/effect-wizard.png" alt="The Effect Wizard with an effect for a whole house open: the lights in 3D above, and below them a timeline of twenty-two layers, each on its own sets of lights" width="100%"></p>
