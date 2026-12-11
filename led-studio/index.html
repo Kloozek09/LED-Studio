@@ -190,6 +190,8 @@
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 6px 16px; margin-bottom: 16px; }
   .control { padding: 12px 0 8px; }
   .control + .control { border-top: 1px solid var(--line); }
+  #ed-controls .control-group { margin: 6px 0 0; padding-top: 16px; border-top: 1px solid var(--line); }      /* (a layer's name over its own settings: the sheet's own kind of heading) */
+  .control-group + .control { padding-top: 6px; }
   .control .top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
   .panel .control .top svg { display: none; }
   .control label { flex: 1; font-size: 14.5px; font-weight: 500; }
@@ -1156,6 +1158,7 @@
     ed.sig = sig;
     const box = $('ed-controls');
     box.textContent = '';
+    let group = '';                                // (an effect made of layers names the layer each of its settings is for)
     list.forEach((s, index) => {
       const row = document.createElement('div');
       row.className = 'control';
@@ -1168,7 +1171,7 @@
       if (s.type === 'slider') {
         const out = document.createElement('output');
         const input = document.createElement('input');
-        input.type = 'range'; input.min = s.minValue; input.max = s.maxValue; input.step = 1; input.value = s.defaultValue;
+        input.type = 'range'; input.min = s.minValue; input.max = s.maxValue; input.step = s.step > 0 ? s.step : 1; input.value = s.defaultValue;
         input.id = 'ed-s' + index; label.htmlFor = input.id;
         const paintIt = () => { input.style.setProperty('--fill', ((input.value - input.min) / (input.max - input.min || 1) * 100) + '%'); out.textContent = input.value; };
         input.addEventListener('input', () => { s.defaultValue = Number(input.value); paintIt(); regenerateSoon(); });
@@ -1187,12 +1190,12 @@
           b.addEventListener('click', () => { s.defaultValue = pi; ed.sig = ''; drawControls(); regenerateSoon(); });
           sw.append(b);
         });
-        row.append(sw);
+        if (s.options.length > 1) { row.append(sw); }       // (one set only: nothing to choose between, just its colors to change)
         const chosen = s.options[s.defaultValue];
         if (Array.isArray(chosen)) {
           const own = document.createElement('div');
           own.className = 'own';
-          own.append('Change a color:');
+          if (s.options.length > 1) { own.append('Change a color:'); }
           chosen.forEach((c, ci) => {
             const m = /^(0x|#)?([0-9a-f]{6})([0-9a-f]{2})?$/i.exec(String(c).trim());
             if (!m) { return; }
@@ -1210,6 +1213,10 @@
           row.append(own);
         }
       } else { return; }
+      if ((s.group || '') !== group) {
+        group = s.group || '';
+        if (group) { const head = document.createElement('h3'); head.className = 'control-group'; head.textContent = group; box.append(head); }
+      }
       box.append(row);
     });
   }

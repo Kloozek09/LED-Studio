@@ -1105,10 +1105,59 @@ var Compose = (function () {
         return out;
       });
     }
-    return [
+    var out = [
       { paramName: 'speed', title: 'Speed', type: 'slider', defaultValue: 5, minValue: 1, maxValue: 10 },
       { paramName: 'brightness', title: 'Brightness', type: 'slider', defaultValue: 10, minValue: 1, maxValue: 10 }
     ];
+    // Then each layer's own: its colors (one set, each color of it changeable) and its sliders, starting where the
+    // effect has them. They come after the two above and keep to the layers' order, so what was chosen for Speed
+    // and Brightness before these were offered still holds. "group" is the layer's name, for a heading over its own.
+    // (An effect for a whole scene is not changed this way: its layers are too many, and each is on its own lights.)
+    if (comp && !comp.room) {
+      var met = {};
+      (comp.layers || []).forEach(function (L, k) {
+        var kind = L && BY_ID[L.type];
+        if (!kind || L.hidden || kind.id === 'effect') { return; }
+        met[kind.id] = (met[kind.id] || 0) + 1;
+        var group = kind.name + (met[kind.id] > 1 ? ' ' + met[kind.id] : '');
+        if (kind.colors.length) {
+          out.push({ paramName: 'L' + k + '.colors', title: kind.colors.length > 1 ? 'Colors' : 'Color', group: group, type: 'color-well', defaultValue: 0,
+            options: [kind.colors.map(function (c) { return (L.colors || {})[c.key] || c.def; })] });
+        }
+        kind.params.forEach(function (q) {
+          if (q.kind !== 'slider') { return; }
+          var v = (L.p || {})[q.key];
+          out.push({ paramName: 'L' + k + '.' + q.key, title: q.label, group: group, type: 'slider', defaultValue: typeof v === 'number' && isFinite(v) ? v : q.def,
+            minValue: q.min, maxValue: q.max, step: q.step || 1 });
+        });
+      });
+    }
+    return out;
+  }
+
+  // The composition with what was chosen for its layers (see settings) in place of what it was made with.
+  function chosenFor(comp, chosen) {
+    var layers = null;
+    (chosen || []).forEach(function (s) {
+      var m = s && /^L(\d+)\.(.+)$/.exec(String(s.paramName)), L = m && (comp.layers || [])[Number(m[1])], kind = L && BY_ID[L.type];
+      if (!kind) { return; }
+      layers = layers || comp.layers.slice();
+      var k = Number(m[1]), mine = layers[k] === L ? (layers[k] = JSON.parse(JSON.stringify(L))) : layers[k];
+      if (m[2] === 'colors') {
+        var palette = s.type === 'color-well' && Array.isArray(s.options) ? s.options[s.defaultValue] : null;
+        if (!Array.isArray(palette)) { return; }
+        mine.colors = mine.colors || {};
+        kind.colors.forEach(function (c, j) { if (typeof palette[j] === 'string' && /^(#|0x)?[0-9a-f]{6}/i.test(palette[j])) { mine.colors[c.key] = hexHash(palette[j]); } });
+      } else {
+        var q = kind.params.filter(function (x) { return x.key === m[2] && x.kind === 'slider'; })[0], v = Number(s.defaultValue);
+        if (q && s.type === 'slider' && isFinite(v)) { mine.p = mine.p || {}; mine.p[q.key] = Math.max(q.min, Math.min(q.max, v)); }
+      }
+    });
+    if (!layers) { return comp; }
+    var made = {};
+    for (var key in comp) { made[key] = comp[key]; }
+    made.layers = layers;
+    return made;
   }
 
   // Draws the composition for the lights it is being run on.
@@ -1129,6 +1178,8 @@ var Compose = (function () {
       });
       comp = { name: comp.name, shape: comp.shape, base: comp.base, room: comp.room, layers: [mine], seconds: opts.seconds !== undefined && Number(opts.seconds) > 0 ? Number(opts.seconds) : comp.seconds };
       opts = {};                                          // (a setting of its own called "speed" or "brightness" is the layer's, not the loop's)
+    } else if (!comp.room) {
+      comp = chosenFor(comp, chosen);
     }
     var designed = Math.max(1, Math.min(600, Number(comp.seconds) || 12));
     var speed = opts.speed === undefined ? 5 : Number(opts.speed);
