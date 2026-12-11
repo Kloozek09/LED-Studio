@@ -2139,12 +2139,13 @@ def studio_publish_status():
     for file in sorted(os.listdir(MY_EFFECTS)) if os.path.isdir(MY_EFFECTS) else []:
         if not file.endswith(".js") or not EFFECT_NAME.match(file[:-3]):
             continue
-        uid, state = design_id(file[:-3]), "missing"
+        uid, state, edited = design_id(file[:-3]), "missing", False
         if uid in fits:
             try:
                 with open(os.path.join(MY_EFFECTS, file), "rb") as a, open(os.path.join(LIBRARY, uid + ".js"), "rb") as b:
                     script = b.read()
                     state = "ok" if a.read() == script else "changed"
+                edited = state == "changed"             # the effect itself has been changed since this was drawn (not only the map)
                 if state == "ok":
                     # Drawn for the map as it is now? (A whole-scene effect: for every scene's map and place.)
                     if WHOLE_SCENE.search(script):
@@ -2155,6 +2156,8 @@ def studio_publish_status():
             except OSError:
                 state = "changed"
         entry = {"name": file[:-3], "id": uid, "state": state}
+        if edited:
+            entry["edited"] = True
         if state != "missing":                         # the settings it was last saved with (perhaps chosen on a phone)
             try:
                 with open(os.path.join(LIBRARY, uid + ".settings"), encoding="utf-8") as f:

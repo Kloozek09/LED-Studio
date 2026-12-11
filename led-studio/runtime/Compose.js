@@ -1112,6 +1112,7 @@ var Compose = (function () {
     // Then each layer's own: its colors (one set, each color of it changeable) and its sliders, starting where the
     // effect has them. They come after the two above and keep to the layers' order, so what was chosen for Speed
     // and Brightness before these were offered still holds. "group" is the layer's name, for a heading over its own.
+    // Each is named by the layer's place and its kind, so what was chosen for one kind of layer is never given to another.
     // (An effect for a whole scene is not changed this way: its layers are too many, and each is on its own lights.)
     if (comp && !comp.room) {
       var met = {};
@@ -1121,14 +1122,15 @@ var Compose = (function () {
         met[kind.id] = (met[kind.id] || 0) + 1;
         var group = kind.name + (met[kind.id] > 1 ? ' ' + met[kind.id] : '');
         if (kind.colors.length) {
-          out.push({ paramName: 'L' + k + '.colors', title: kind.colors.length > 1 ? 'Colors' : 'Color', group: group, type: 'color-well', defaultValue: 0,
+          out.push({ paramName: 'L' + k + ':' + kind.id + '.colors', title: kind.colors.length > 1 ? 'Colors' : 'Color', group: group, type: 'color-well', defaultValue: 0,
             options: [kind.colors.map(function (c) { return (L.colors || {})[c.key] || c.def; })] });
         }
         kind.params.forEach(function (q) {
           if (q.kind !== 'slider') { return; }
           var v = (L.p || {})[q.key];
-          out.push({ paramName: 'L' + k + '.' + q.key, title: q.label, group: group, type: 'slider', defaultValue: typeof v === 'number' && isFinite(v) ? v : q.def,
-            minValue: q.min, maxValue: q.max, step: q.step || 1 });
+          var at = typeof v === 'number' && isFinite(v) ? v : q.def, step = q.step || 1;
+          out.push({ paramName: 'L' + k + ':' + kind.id + '.' + q.key, title: q.label, group: group, type: 'slider', defaultValue: at,
+            minValue: q.min, maxValue: q.max, step: at === Math.round(at / step) * step ? step : Math.min(step, 0.1) });      // (a value between the steps: shown as it is)
         });
       });
     }
@@ -1139,17 +1141,17 @@ var Compose = (function () {
   function chosenFor(comp, chosen) {
     var layers = null;
     (chosen || []).forEach(function (s) {
-      var m = s && /^L(\d+)\.(.+)$/.exec(String(s.paramName)), L = m && (comp.layers || [])[Number(m[1])], kind = L && BY_ID[L.type];
-      if (!kind) { return; }
+      var m = s && /^L(\d+):([^.]+)\.(.+)$/.exec(String(s.paramName)), L = m && (comp.layers || [])[Number(m[1])], kind = L && BY_ID[L.type];
+      if (!kind || kind.id !== m[2]) { return; }
       layers = layers || comp.layers.slice();
       var k = Number(m[1]), mine = layers[k] === L ? (layers[k] = JSON.parse(JSON.stringify(L))) : layers[k];
-      if (m[2] === 'colors') {
+      if (m[3] === 'colors') {
         var palette = s.type === 'color-well' && Array.isArray(s.options) ? s.options[s.defaultValue] : null;
         if (!Array.isArray(palette)) { return; }
         mine.colors = mine.colors || {};
         kind.colors.forEach(function (c, j) { if (typeof palette[j] === 'string' && /^(#|0x)?[0-9a-f]{6}/i.test(palette[j])) { mine.colors[c.key] = hexHash(palette[j]); } });
       } else {
-        var q = kind.params.filter(function (x) { return x.key === m[2] && x.kind === 'slider'; })[0], v = Number(s.defaultValue);
+        var q = kind.params.filter(function (x) { return x.key === m[3] && x.kind === 'slider'; })[0], v = Number(s.defaultValue);
         if (q && s.type === 'slider' && isFinite(v)) { mine.p = mine.p || {}; mine.p[q.key] = Math.max(q.min, Math.min(q.max, v)); }
       }
     });

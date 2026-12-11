@@ -864,8 +864,9 @@ function publishNote(text, kind) {
 }
 
 // One script drawn for one scene's lights. overrides: the settings to use, or null for the script's own.
+// edited: the effect has been changed since those settings were kept (the runner then knows which of them still hold).
 // room: draw it for the whole scene instead (every scene's lights at once, where the Scene Builder has them).
-function drawScript(script, layout, overrides, room) {
+function drawScript(script, layout, overrides, room, edited) {
   return new Promise((resolve, reject) => {
     const w = new Worker('js/effect-worker.js');
     const giveUp = setTimeout(() => { w.terminate(); reject(new Error('it took too long to draw')); }, RUN_TIMEOUT_MS);
@@ -878,26 +879,26 @@ function drawScript(script, layout, overrides, room) {
     w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message || 'it could not be drawn')); };
     w.postMessage({ script, coords: room ? room.coords : Float64Array.from(layout.coords), maxFrameRate: state.fps,
       movieCapacity: room ? room.capacity : Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)), profile: room ? state.profile : profileFor(layout), overrides: overrides || null,
-      parts: room ? partsFor(room) : null });
+      edited: edited === true, parts: room ? partsFor(room) : null });
   });
 }
 
 // A script drawn for one scene. An effect made for the whole scene (Effect Wizard, "My whole scene") is drawn
 // over every scene's lights at once and this scene is given its own part, so that together the scenes show one
 // picture. job keeps the whole scene, and what has been drawn over it, for the rest of one round of publishing.
-async function drawFor(script, layout, overrides, sceneId, job) {
+async function drawFor(script, layout, overrides, sceneId, job, edited) {
   const comp = compositionOf(script);
   if (comp && comp.room) {
     if (job.room === undefined) { try { job.room = await loadRoom(); } catch (err) { job.room = null; } }
     const room = job.room;
     if (room && room.parts.some((p) => p.id === sceneId)) {
-      const key = script.length + ':' + JSON.stringify([script, overrides || null]);
-      if (!job.drawn || job.key !== key) { job.key = key; job.drawn = await drawScript(script, layout, overrides, room); }
+      const key = script.length + ':' + JSON.stringify([script, overrides || null, edited === true]);
+      if (!job.drawn || job.key !== key) { job.key = key; job.drawn = await drawScript(script, layout, overrides, room, edited); }
       const anim = sliceOf(room, job.drawn.anim, sceneId);
       if (anim) { return { anim, settings: job.drawn.settings }; }
     }
   }
-  return drawScript(script, layout, overrides);
+  return drawScript(script, layout, overrides, null, edited);
 }
 
 // Stores one drawn design on a scene's mobile view: its frames, its picture, and its script and settings.
@@ -952,7 +953,7 @@ async function publishAll(force) {
         publishNote(`Putting effects on the mobile view… ${++done}`);
         try {
           const script = await (await fetch('my-effects/' + encodeURIComponent(x.name) + '.js?t=' + Date.now())).text();
-          const r = await drawFor(script, layout, x.settings || null, s.id, job);
+          const r = await drawFor(script, layout, x.settings || null, s.id, job, x.edited === true);
           await uploadDesign(x.name, r.anim, layout, script, r.settings, s.id);
         } catch (err) { failed.push(`${x.name} (${err.message})`); }
       }

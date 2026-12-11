@@ -88,16 +88,32 @@ function run(cfg) {
   // The app hands a script only the settings for the current LED type (a script may declare one palette per type).
   var declared = Array.isArray(effect.settings) ? effect.settings : [];
   var used = declared.filter(function (s) { return !s || !s.space || String(s.space).toLowerCase() === profile; });
+  // What the effect itself has for each setting is noted with the setting as it is handed back ("was"). A kept
+  // setting that is still what the effect had when it was kept was never chosen by anyone: it follows the effect,
+  // so that a change made to the effect in the Effect Wizard shows. One that was chosen stays as it was chosen.
+  var asMade = function (s) { return JSON.stringify([s.defaultValue, s.options === undefined ? null : s.options]); };
+  var made = used.map(function (s) { return s ? asMade(s) : null; });
   var ov = cfg.overrides;
   if (ov) {
     used.forEach(function (s, i) {
       var o = ov[i];
       if (!o || !s || o.paramName !== s.paramName || o.type !== s.type) { return; }
+      if (typeof o.was === 'string') {
+        if (asMade(o) === o.was) { return; }
+      } else if (cfg.edited === true) {
+        // Kept before that note was made, and the effect has been changed since: nothing says which were chosen,
+        // so the effect as it is now is shown. (Speed and Brightness of an effect made of layers are not the
+        // effect's to change, so those two are known to have been chosen.)
+        var whole = i < 2 && s.type === 'slider' && s.minValue === 1 && s.maxValue === 10 && !s.group &&
+          ((s.paramName === 'speed' && s.defaultValue === 5) || (s.paramName === 'brightness' && s.defaultValue === 10));
+        if (!whole) { return; }
+      }
       s.defaultValue = o.defaultValue;
       if (Array.isArray(o.options) && Array.isArray(s.options) && o.options.length === s.options.length) { s.options = o.options; }
     });
   }
   var settingsOut = JSON.parse(JSON.stringify(used));
+  settingsOut.forEach(function (s, i) { if (s) { s.was = made[i]; } });
 
   var result = effect.createAnimation(used);
   var anim = (result && typeof result.fps === 'number') ? result : lastAnim;
