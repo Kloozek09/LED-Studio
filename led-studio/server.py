@@ -513,7 +513,7 @@ def change_scenes(body):
 # someone who is stuck can send it to whoever is helping them.
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
-VERSION = "1.391"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
+VERSION = "1.392"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
 BETA = ""                 # "" for a finished version; "beta 1", "beta 2"... for one put out to be tried first
 VERSION_SHOWN = VERSION + (" " + BETA if BETA else "")
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")

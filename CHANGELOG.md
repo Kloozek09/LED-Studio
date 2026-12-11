@@ -1,5 +1,9 @@
 # Changelog
 
+## LED Studio 1.392
+
+- Fixed: changing a preset's settings in mobile view and pressing "Save & Apply" now applies to every device in the sync group, not just the one the phone is showing.
+
 ## LED Studio 1.391
 
 - Enabled editing the presets native sliders that are found on the studio page in the effects wizard during mobile view allowing for more on the fly customization.
