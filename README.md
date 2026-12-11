@@ -32,6 +32,12 @@ Port's can be changed in the advanced tab.
 
 <p><img src="docs/tour.png" alt="Six more screens: choosing an effect in the Effect Wizard with each one shown moving, Playlists, the new presets, the Scene Builder, the Schedule, and My effects" width="100%"></p>
 
+<p><img src="docs/whats-new.png" alt="Six of the newer screens: the Mobile view page with a QR code for the phone, step 3 of the Setup Wizard, choosing which map a scene uses on the Devices page, warm white on a Kelvin scale, the Water Drops effect, and Add a layer with its groups folded" width="100%"></p>
+
+<p><img src="docs/phone-tour.png" alt="Eight phone screens: the mobile view playing a playlist, then mapping the lights with the phone's camera, from the notice and the start screen through filming a pass to the finished 3D map" width="100%"></p>
+
+What changed in each version is in the [changelog](CHANGELOG.md).
+
 ## Set it up
 
 Must be installed on a computer, server, raspberry PI(3 or better recommended), that is connected to the same networks as the lights you would like to control. Data is streamed in real time so whatever you are hosting on needs to remain turned on for it to run. 

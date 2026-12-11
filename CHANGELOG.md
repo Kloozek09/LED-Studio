@@ -1,0 +1,52 @@
+# Changelog
+
+## LED Studio 1.39
+
+### Being worked on now
+
+- Effect wizard revamp to include full support for 2d scenes such as curtains, ropes, etc. 2d maps will work right now but there is no way to draw on them per led to setup static effects or create affects based strictly on that geometry.
+- Language packs for the UI
+- Have a suggestion for the next update? Let me know
+
+### New features
+
+- Camera mapping, yes it actually works from the testing I have done, gave it all kinds of scenarios and it handled it pretty well, putting it out in the wild to get more trial and error out of it just remember this is utilizing an experimental custom algorithm. Map your lights with your phone's camera from the mobile view page. This has been untested with govee but I have had pretty great results when testing on twinkly lights in various situations. YOU MAY ENCOUNTER ISSUES, please let me know about them, good or bad i definitely need feedback on this one. During the mapping process no footage is shared or saved: everything is processed locally on your own phone and server and the film data is deleted from your phones temp browser data after a map is generated based off of it. You can also set a brightness to use during mapping, useful depending on your setup and camera as sometimes it's hard to pickup clearly if they are running too bright.
+- The new UI is now in place.
+- Two maps can be logged per scene/device. You can have the controller's map created with your vendors software and LED Studio's own map logged at the same time. You can cycle between both and pick which one to use on the Devices page.
+- "Refresh map from controller" button on the Devices page.
+- QR codes for the phone addresses, on the Mobile view page and at the end of the Setup Wizard to save you from having to type in the IP manually.
+- Separate "Standard Address" and "Mapping Address" (secure https, needed for the camera during mapping)
+- Remove every scene and start over without reinstalling. Previously it forced you to retain at least one scene/device.
+- Warm white on a Kelvin scale (2000 K to 6500 K) for RGBW lights: a "W" button on any layer color that uses the white LED
+
+### Effects and the Effect Wizard
+
+- New effect: Water Drops, with sliders for water level, how many balls drop and how hard they splash
+- New preset: Wishing Well (gold coins dropping into teal water - utilizes the water drops effect)
+- All 56 original presets now open in the Effect Wizard and can be edited, with their look unchanged. When they were originally created LED Studio didn't have half of the features it has now including the effect editor so you were unable to edit these, this is resolved now. The original presets are also available as layer effects to stack in your own presets.
+- "Add a layer" categories now fold and unfold.
+- LEDs are drawn %50 larger in every 3D view.
+
+### Setup and devices
+
+- First-launch notice explaining how LED Studio works and basic requirements.
+
+### Networking and reliability
+
+- The server only answers to its own address and home-network names (protects against a malicious web page reaching it); extra names can be added on the Advanced page
+- Clear start-up message when LED Studio is already running or another program has the port
+- Effects draw with far less network traffic: the browser keeps the effect engine and stops re-downloading it for every effect
+
+### Fixes
+
+- Mapped lights being displayed at incorrect scales/aspect ratios. Previously the server would draw the visuals for the first time while depending on resolution and aspect sizes from the browser causing maps to look squished.
+- Scene height being lost after re-reading the map from the controller
+- Text cut off in the Playlists drop-down
+- The Setup Wizard on the studio page could be closed mid-save, leaving the page out of date
+- Use Favorites as a playlist source
+- Designs redraw themselves in the background after a new map, even if the page is refreshed
+- Use LED Studio before setting up any lights: it runs on an example tree until you add your devices. You were previously forced to add a device before exploring the app.
+- Clearer text throughout the app, most of the fluff has been removed
+- Overall decluttered UI layouts. For example the effect wizard doesn't have a mile of things to scroll through anymore.
+- Scene pill at the top no longer stretches when no lights are set up
+- Various minor coding fixes
