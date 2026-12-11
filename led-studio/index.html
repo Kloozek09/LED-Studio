@@ -1288,8 +1288,9 @@
     $('ed-save').disabled = true; $('ed-copy').disabled = true;
     edStatus('Saving…');
     try {
-      const send = async (path, body, type) => {
-        const res = await fetch(path, { method: 'POST', headers: type ? { 'Content-Type': type } : {}, body });
+      // (to: another set of lights, named for this one request, where the change goes on a whole sync group)
+      const send = async (path, body, type, to) => {
+        const res = await fetch(path, { method: 'POST', headers: Object.assign(type ? { 'Content-Type': type } : {}, to || {}), body });
         if (!res.ok) { throw new Error((await res.json().catch(() => ({}))).error || 'The remote refused it.'); }
       };
       const id = encodeURIComponent(d.id);
@@ -1299,7 +1300,41 @@
       await send('api/preview/' + id, JSON.stringify({ v: p.v || 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
       await send('api/settings/' + id, JSON.stringify(ed.settings), 'application/json');
       if (d.isNew) { await send('api/script/' + id, d.script, 'text/plain'); }    // the script goes last: it is what makes the copy editable
+      // Lights in a sync group play as one, so the change goes on every other set of lights in this one's group
+      // too. A design is colors for every light, worked out from where each light is: it is drawn again for each
+      // set's own lights, with the same settings, and saved there as it was here.
+      const here = (state && state.scenes || []).find((sc) => sc.id === state.scene);
+      const others = here && here.group ? state.scenes.filter((sc) => sc.group === here.group && sc.id !== here.id && sc.devices) : [];
+      const missed = [];
+      for (const other of others) {
+        edStatus(`Saving… ${other.name}`);
+        try {
+          const to = { 'X-Scene': other.id };
+          const got = await fetch('layout.json?t=' + Date.now(), { headers: to });
+          if (!got.ok) { throw new Error('no map'); }
+          const L = await got.json();
+          const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
+          const had = await fetch('api/design/' + id, { headers: to });
+          const theirs = had.ok ? await had.json() : null;                     // (their own copy of it, if they have one)
+          const b = await drawAgain(d.script, layout, (theirs && theirs.fps) || d.fps || a.fps, ed.settings), q = buildPreview(b, layout);
+          await send('api/library/' + id + '?name=' + encodeURIComponent(d.name) + '&fps=' + b.fps + '&frames=' + b.frames, controllerBytes(b, layout), 'application/octet-stream', to);
+          let packed = '';
+          for (let i = 0; i < q.bytes.length; i += 0x8000) { packed += String.fromCharCode.apply(null, q.bytes.subarray(i, i + 0x8000)); }
+          await send('api/preview/' + id, JSON.stringify({ v: q.v || 1, fps: q.fps, frames: q.frames, count: q.count, xy: q.xy, rgb: btoa(packed) }), 'application/json', to);
+          await send('api/settings/' + id, JSON.stringify(ed.settings), 'application/json', to);
+          if (!theirs || theirs.script !== d.script) { await send('api/script/' + id, d.script, 'text/plain', to); }
+        } catch (err) {
+          missed.push(other.name);
+          window.reportProblem('design', d.name + ' on ' + other.name + ': ' + (err && err.message || err), 'saving a design on the rest of its sync group');
+        }
+      }
       ed.saving = false;
+      if (missed.length) {                         // (saved here; the sheet stays, to try the others again)
+        $('ed-save').disabled = false; $('ed-copy').disabled = false;
+        edStatus('Saved. Not on ' + missed.join(', ') + '.', true);
+        refresh();
+        return;
+      }
       closeEditor();
       refresh();
     } catch (err) {
