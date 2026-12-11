@@ -1,5 +1,9 @@
 # Changelog
 
+## LED Studio 1.391
+
+- Enabled editing the presets native sliders that are found on the studio page in the effects wizard during mobile view allowing for more on the fly customization.
+
 ## LED Studio 1.39
 
 ### Being worked on now
