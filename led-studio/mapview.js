@@ -346,12 +346,19 @@ async function film(m) {
   m.reading.textContent = 'Reading the film…';
   await wait(0.05);                                               // (lets the words show before the sums start)
   const told = typeof shot.expect === 'number' ? { expect: shot.expect } : {};
-  let view = readFilm(shot.frames, shot.width, shot.height, m.plan, told);
-  // A second reading, without following the hand from frame to frame, where the first looks to have gone astray
-  // (nothing read, or the picture followed further than a hand moves): whichever finds more lights is kept.
-  if (shot.frames.length && (!view.ok || view.shake > 0.04 * Math.max(shot.width, shot.height))) {
-    const other = readFilm(shot.frames, shot.width, shot.height, m.plan, { ...told, follow: false });
-    if (other.ok && (!view.ok || other.seen > view.seen)) { other.trace.instead = `not following (first: ${view.ok ? view.seen + ' found, steadied by ' + view.shake : view.problem.slice(0, 40)})`; view = other; }
+  let view;
+  try {                                                              // PATCH: a crash here used to freeze the page silently
+    view = readFilm(shot.frames, shot.width, shot.height, m.plan, told);
+    // A second reading, without following the hand from frame to frame, where the first looks to have gone astray
+    // (nothing read, or the picture followed further than a hand moves): whichever finds more lights is kept.
+    if (shot.frames.length && (!view.ok || view.shake > 0.04 * Math.max(shot.width, shot.height))) {
+      const other = readFilm(shot.frames, shot.width, shot.height, m.plan, { ...told, follow: false });
+      if (other.ok && (!view.ok || other.seen > view.seen)) { other.trace.instead = `not following (first: ${view.ok ? view.seen + ' found, steadied by ' + view.shake : view.problem.slice(0, 40)})`; view = other; }
+    }
+  } catch (err) {
+    reportFailure(m, 'reading crashed: ' + ((err && err.message) || err), null, null);
+    ready(m, 'The film could not be read on this phone (' + ((err && err.message) || err) + '). Film again.');
+    return;
   }
   view.stamp = ++m.stamps;
   if (!view.ok) {
@@ -516,7 +523,7 @@ export async function clipFrames(clip, options) {
 // Films a pass with the real camera: as a recording read afterwards, where the browser can, and failing that
 // frame by frame as the lights flash (liveFilm).
 async function realFilm(m) {
-  if (m.noRecord || !canRecord()) { return liveFilm(m); }
+  if (true || m.noRecord || !canRecord()) { return liveFilm(m); }   // PATCH: skip the record-and-play-back mode, film frame by frame
   if (m.video.paused) { await m.video.play().catch(() => {}); }
   let clip, flashed = false;
   try {
