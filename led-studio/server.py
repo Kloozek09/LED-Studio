@@ -514,7 +514,7 @@ def change_scenes(body):
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
 VERSION = "1.392"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
-BETA = ""                 # "" for a finished version; "beta 1", "beta 2"... for one put out to be tried first
+BETA = "beta4"            # empty for a finished version
 VERSION_SHOWN = VERSION + (" " + BETA if BETA else "")
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
@@ -1670,6 +1670,28 @@ class Front(BaseHTTPRequestHandler):
             else:
                 self._send(401, {"error": "pin"})
             return
+        if path in ("/api/exclusions", "/studio/api/exclusions"):
+            scene = scene_named(self.headers.get("X-Scene"))
+            if self.command == "GET" and studio and "X-Scene" not in self.headers:
+                self._send(200, {"devices": [d for s in SCENES for d in s["engine"].exclusion_devices()]})
+            elif not scene:
+                self._send(409, {"error": "Choose a scene that is still available."})
+            elif self.command == "GET":
+                self._send(200, {"devices": scene["engine"].exclusion_devices()})
+            elif self.command == "POST" and self._own_page():
+                engine = scene["engine"]
+                try:
+                    self._send(200, engine.edit_exclusions(self._json(2048) or {}))
+                except (engine.StudioError, engine.ControllerError) as err:
+                    self._send(400, {"error": str(err)})
+                except OSError:
+                    self._send(500, {"error": "Could not save the device settings."})
+            else:
+                self._send(403, {"error": "Forbidden"})
+            return
+        if path == "/api/map/targets" and self.command == "GET":
+            self._send(200, {"scenes": [s["engine"].map_about() for s in SCENES if s["engine"].CONTROLLERS]})
+            return
         if path == "/api/secure" and self.command == "GET":       # for the mobile view: where its secure port is, and whether this is it
             self._send(200, {"port": SECURE["port"], "secure": self.server.server_address[1] == SECURE["port"] and bool(SECURE["port"])})
             return
@@ -1837,7 +1859,15 @@ class Front(BaseHTTPRequestHandler):
         if path == "/studio/api/setup/save" and self.command == "POST" and self._own_page():
             scene = self._scene_for_setup()
         else:
-            scene = self._scene(studio)
+            # An explicit mobile selection can disappear while the camera is open or a design is being
+            # redrawn. Never redirect that work to the scene the remote happens to be controlling.
+            if not studio and "X-Scene" in self.headers:
+                scene = scene_named(self.headers["X-Scene"])
+                if scene is None:
+                    self._send(409, {"error": "This scene is no longer available. Choose the lights again."})
+                    return
+            else:
+                scene = self._scene(studio)
             if self.command == "POST" and path in SYNCED_ACTIONS and in_sync(scene):
                 body = self._json(16384)                # what is chosen on one synced scene is chosen on all
                 if body is not None:

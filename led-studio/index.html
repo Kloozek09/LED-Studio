@@ -115,6 +115,7 @@
   #tree-open { max-width: 100%; min-height: 44px; padding: 2px 8px; border-radius: 12px; font-weight: inherit; letter-spacing: inherit; transition: background .15s; }
   #tree-open:active { background: var(--panel-2); }
   #tree-open .title { display: flex; align-items: center; justify-content: center; gap: 3px; }
+  #title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tree-open .title svg { width: 14px; height: 14px; color: var(--muted); margin-right: -17px; }
   .primary.busy { opacity: .6; }
   .grow { flex: 1; min-width: 0; }
@@ -132,25 +133,26 @@
   #scene-menu { position: absolute; z-index: 15; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: min(340px, 92vw); max-height: min(72dvh, 560px); overflow-y: auto; padding: 6px;
     text-align: center; background: var(--panel); border-radius: 16px; box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgba(0, 0, 0, .35); font-weight: 400; letter-spacing: 0; }
   #scene-menu .scene + .scene { border-top: 1px solid var(--line); }
-  #scene-menu .scene-head { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 11px; font-size: 15px; text-align: center; }
-  #scene-menu .scene-head:active { background: var(--panel-2); }
+  #scene-menu .scene-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: stretch; margin: 3px 0; border-radius: 11px; }
+  #scene-menu .here .scene-row { background: var(--accent-soft); }
+  #scene-menu .scene-head { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 8px 10px; border-radius: 11px; font-size: 15px; text-align: left; }
+  #scene-menu .scene-head:active, #scene-menu .scene-gear:active { background: var(--panel-2); }
   #scene-menu .scene.here .scene-head { font-weight: 600; }
-  #scene-menu .tick, #scene-menu .fold { width: 18px; height: 18px; }
-  #scene-menu .tick { color: var(--mint); }
-  #scene-menu .fold { color: var(--muted); transition: transform .15s; }
-  #scene-menu .tick svg, #scene-menu .fold svg { width: 18px; height: 18px; display: block; }
-  #scene-menu .scene-head[aria-expanded="true"] .fold { transform: rotate(180deg); }
-  #scene-menu .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+  #scene-menu .tick { flex: none; width: 18px; color: var(--accent-text); }
+  #scene-menu .scene-gear { display: grid; place-items: center; border-radius: 11px; color: var(--muted); }
+  #scene-menu .scene-gear[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); }
+  #scene-menu .tick svg, #scene-menu .scene-gear svg { width: 19px; height: 19px; display: block; }
+  #scene-menu .label { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
   #scene-menu .tag { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 500; vertical-align: 1px; }
   #scene-menu .tag.away { color: var(--bad); }
-  #scene-menu .scene-panel { padding: 2px 12px 12px; font-size: 14px; }
+  #scene-menu .scene-panel { padding: 8px 12px 12px; font-size: 14px; }
   #scene-menu .count { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
   #scene-menu .device { padding: 9px 0; border-top: 1px solid var(--line); }
   #scene-menu .dtop { display: flex; align-items: center; justify-content: center; gap: 8px; }
   #scene-menu .dname { flex: none; max-width: 60%; }
   #scene-menu .hint { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
   #scene-menu .primary { margin-top: 10px; }
-  #scene-menu .primary.choose { background: var(--panel-2); color: var(--text); }
+  #scene-menu .exclude { margin-top: 8px; }
   #power, #more, #theme-btn { flex: none; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--panel-2); color: var(--soft); transition: background .2s, color .2s; }
   #power svg, #more svg, #theme-btn svg { width: 18px; height: 18px; }
   #theme-btn .moon, :root[data-theme="light"] #theme-btn .sun { display: none; }
@@ -389,11 +391,11 @@
       </button>
     </div>
     <h1>
-      <button id="tree-open" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="scene-menu">
+      <button id="tree-open" type="button" aria-expanded="false" aria-controls="scene-menu">
         <span class="title"><span id="title-text">Lights</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span>
         <span id="now">&nbsp;</span>
       </button>
-      <div id="scene-menu" role="menu" hidden></div>
+      <div id="scene-menu" role="group" aria-label="Devices and scenes" hidden></div>
     </h1>
     <div class="head-buttons end">
       <button id="power" type="button" aria-pressed="false" aria-label="Lights on or off">
@@ -950,7 +952,7 @@
     const away = (s.devices || []).length > 0 && s.devices.every((d) => !d.online);
     now.textContent = away ? 'Not connected' : s.finding ? 'Showing the string ends' : s.previewing ? 'LED Studio is trying out a design' : (s.on ? 'On' : 'Off') + (s.leds ? ' · ' + s.leds.toLocaleString('en-US') + ' lights' : '') + (s.synced ? ' · in sync' : '');
     now.classList.toggle('on', s.on);
-    if (unfolded.panel && unfolded.id === s.scene && !$('scene-menu').hidden) { drawSceneDetails(unfolded.panel, s, s.scene); }
+    if (unfolded.panel && unfolded.id === s.scene && !unfolded.panel.querySelector('.busy')) { drawSceneDetails(unfolded.panel, s, s.scene); }
     drawHero(s, playing);
     if (s.on && s.sleep > 0) { now.append(' · off in ' + Math.max(1, Math.round(s.sleep / 60)) + ' min'); }
     $('more').classList.toggle('active', s.sleep > 0 || s.schedule.length > 0);
@@ -1029,7 +1031,7 @@
     else if (tab === 'list' && s.effects.some((e) => !e.library)) { note.className = ''; note.textContent = 'Effects stored on the lights cannot be part of a playlist.'; }
     else { note.className = ''; note.textContent = ''; }
     // Designs made for an older map are drawn again without being asked (redrawOld).
-    if (!redo.busy && Date.now() >= redo.restUntil && s.setup !== false && !mapping() && toRedo(s).length) { setTimeout(redrawOld, 0); }
+    if (!redo.busy && Date.now() >= redo.restUntil && !mapping() && (redo.pending.size || (s.setup !== false && toRedo(s).length))) { setTimeout(redrawOld, 0); }
   }
 
   let latest = 0;
@@ -1354,7 +1356,7 @@
   // design it is taking (api/redraw), so none is drawn twice. LED Studio does the same whenever it is opened.
   // (An effect made for the whole scene is left to LED Studio: drawn here for this set of lights alone it would no
   // longer fit the others. So is a design this page cannot draw: the server is told, and it is not tried again.)
-  const redo = { busy: false, left: 0, restUntil: 0, built: 0, by: '' };
+  const redo = { busy: false, pending: new Set(), left: 0, restUntil: 0, built: 0, by: '' };
   try { redo.by = sessionStorage.getItem('led-redo') || ''; if (!redo.by) { redo.by = Math.random().toString(36).slice(2, 12); sessionStorage.setItem('led-redo', redo.by); } } catch (err) { redo.by = Math.random().toString(36).slice(2, 12); }
   const toRedo = (s) => s.effects.filter((e) => e.old && e.editable && !e.skip);
   const mapping = () => !!document.getElementById('map-sheet');       // (the lights are being mapped: the map is about to change)
@@ -1374,16 +1376,29 @@
   }
   async function redrawOld() {
     if (redo.busy || !state || mapping()) { return; }
-    const todo = toRedo(state), map = state.map;
-    if (!todo.length) { return; }
-    redo.busy = true; redo.left = todo.length;
+    // The camera can have mapped a different scene from the one still on the remote.
+    const scene = redo.pending.values().next().value || state.scene;
+    const headers = { 'X-Scene': scene };
+    const snapshot = async () => {
+      const res = await fetch('api/redraw', { headers });
+      if (!res.ok) { throw new Error('Scene unavailable'); }
+      return res.json();
+    };
+    redo.busy = true;
+    redo.pending.delete(scene);
     let drawn = 0, refused = 0;
     try {
-      const L = await (await fetch('layout.json?t=' + Date.now())).json();
+      const source = scene === state.scene ? state : await snapshot();
+      const todo = toRedo(source), map = source.map;
+      if (!todo.length) { return; }
+      redo.left = todo.length;
+      const changed = () => mapping() || !state || redo.pending.has(scene) || (state.scene === scene && state.map !== map);
+      const L = await (await fetch('layout.json?t=' + Date.now(), { headers })).json();
       const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
       if (!shapeLib) { shapeLib = await import('./shape.js'); }
       const send = async (path, body, type) => {
-        const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': type }, body });
+        const res = await fetch(path, { method: 'POST', headers: { ...headers, 'X-Map-Mark': map, 'Content-Type': type }, body });
+        if (res.status === 409) { redo.pending.add(scene); throw new Error('Map changed'); }
         if (!res.ok) { throw new Error('refused'); }
         return res;
       };
@@ -1391,37 +1406,42 @@
       for (const e of todo) {
         // (the lights are being mapped again, or have been since this began: what is drawn from here on would be
         // for a map that is gone. It is taken up afresh, for the new map, the next time round.)
-        if (mapping() || !state || state.map !== map) { break; }
+        if (changed()) { break; }
         redo.left = Math.max(1, todo.length - todo.indexOf(e));
         let mine = false;
         try { mine = (await say({ id: e.id })).ok; } catch (err) { break; }      // (the server is not answering: later)
         if (!mine) { if (++refused >= 4) { break; } continue; }                  // (another page is drawing this one; after a few such, it has them all in hand)
         refused = 0;
         try {
-          const res = await fetch('api/design/' + encodeURIComponent(e.id));
+          const res = await fetch('api/design/' + encodeURIComponent(e.id), { headers });
           if (!res.ok) { throw new Error('its script is missing'); }
           const design = await res.json();
           if (/^var composition = \{.*"room":true/m.test(design.script || '')) { throw new Error('made for the whole scene'); }
           const a = await drawAgain(design.script, layout, design.fps, design.settings), p = buildPreview(a, layout), id = encodeURIComponent(e.id);
-          if (mapping() || !state || state.map !== map) { break; }
+          if (changed()) { break; }
           await send('api/library/' + id + '?name=' + encodeURIComponent(design.name || e.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a, layout), 'application/octet-stream');
           let bin = '';
           for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
           await send('api/preview/' + id, JSON.stringify({ v: 2, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
           drawn++;
         } catch (err) {
+          if (changed()) { break; }
           if (!/whole scene/.test(err.message)) { window.reportProblem('design', e.name + ': ' + (err && err.message || err), 'drawing a design again for a new map'); }
           try { await say({ id: e.id, failed: true }); } catch (err2) { /* it is tried again another time */ }
         }
         if (state) { show(state); }
       }
-    } catch (err) { /* the map could not be fetched: tried again in a while */ }
-    redo.busy = false;
-    if (!drawn) { redo.restUntil = Date.now() + 20000; }           // (nothing for this page to do just now: other pages have it in hand)
-    refresh();
+      if (mapping() && scene !== state.scene) { redo.pending.add(scene); }
+      if (!drawn && !redo.pending.size) { redo.restUntil = Date.now() + 20000; }
+    } catch (err) { redo.restUntil = Date.now() + 20000; }
+    finally { redo.busy = false; refresh(); }
   }
   // (a map kept on this phone a moment ago, mapview.js says: seen to at once)
-  window.addEventListener('led-map-kept', () => { redo.restUntil = 0; refresh(); });
+  window.addEventListener('led-map-kept', (ev) => {
+    if (ev.detail && ev.detail.scene) { redo.pending.add(ev.detail.scene); }
+    redo.restUntil = 0;
+    refresh();
+  });
 
   $('ed-close').addEventListener('click', closeEditor);
   $('ed-save').addEventListener('click', () => saveDesign(false));
@@ -1571,28 +1591,28 @@
   $('transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('transition').value }); });
   $('pl-transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('pl-transition').value }); });
   $('sched-add').addEventListener('click', () => { if (state) { addSchedRow(state, { time: '17:00', action: 'on', what: '' }); drawSchedEmpty(); sendSchedule(); } });
-  $('map-open').addEventListener('click', async () => {
+  async function openMap(resume) {
     // the mapping screen is a file of its own, fetched only when it is asked for
     try {
       // (afresh each time: this page stays open for days, and the mapper must not be the one it happened to load then)
       const mapper = await import('./mapview.js?fresh=' + Date.now());
       closeMore();
-      mapper.openMapper();
+      await mapper.openMapper(resume);
     } catch (err) {
       $('map-note').textContent = 'The mapping screen could not be fetched. Try again.';
     }
-  });
+  }
+  $('map-open').addEventListener('click', () => openMap());
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('more-sheet').hidden) { closeMore(); } });
-  if (location.hash === '#map') {                           // sent here from the standard address to map the lights: straight to it
+  if (location.hash === '#map' || location.hash.startsWith('#map=')) {
+    const resume = location.hash.slice(5);
     history.replaceState(null, '', location.pathname + location.search);
-    setTimeout(() => $('map-open').click(), 400);
+    setTimeout(() => openMap(resume), 400);
   }
 
   // ---- what the tree is made of, and finding the ends of its strings ----
-  // Tapping the name at the top lists the scenes. Each one is folded up until it is tapped; opened, it shows the
-  // devices it is made of and the button for finding the ends of its strands, and can be chosen to control.
+  // The name switches control immediately. Its separate gear opens details and strand tools in place.
   const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  const FOLD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
   const unfolded = { id: null, panel: null };       // the scene whose details are showing, if any
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) { n.className = cls; } if (text !== undefined) { n.textContent = text; } return n; };
 
@@ -1600,6 +1620,7 @@
 
   // What is inside an opened scene: its devices, whether each is answering, and finding the ends of its strands.
   function drawSceneDetails(panel, s, id) {
+    const refocus = panel.contains(document.activeElement);
     panel.textContent = '';
     const devices = Array.isArray(s.devices) ? s.devices : [];
     if (!devices.length) { panel.append(node('p', 'hint', s.setup === false ? 'No lights have been set up for this scene yet.' : 'This scene has no devices.')); }
@@ -1614,33 +1635,44 @@
       row.append(top, node('div', 'hint', about.filter(Boolean).join(' · ')));
       panel.append(row);
     }
-    if (devices.some((d) => d.color)) {
+    if (devices.length) {
+      const exclude = node('button', 'ghost exclude', 'Exclude LEDs');
+      exclude.type = 'button';
+      exclude.addEventListener('click', async () => {
+        try {
+          const { openExclusions } = await import('./exclusions.js');
+          if (unfolded.panel !== panel) { return; }
+          closeScenes();
+          $('tree-open').focus();
+          openExclusions(id);
+        } catch (err) { exclude.textContent = 'Could not open. Try again.'; }
+      });
+      panel.append(exclude);
       const n = s.end_leds || 3;
       const go = node('button', 'primary' + (s.finding ? ' stop' : ''), s.finding ? 'Stop and go back' : 'Find strand ends');
       go.type = 'button';
+      if (!s.finding && !devices.some((d) => d.color)) {
+        go.disabled = true;
+        panel.append(go, node('p', 'hint', 'Requires a device with multiple known strands.'));
+        return;
+      }
+      const hint = node('p', 'hint', s.finding ? 'The ends stay lit until you stop, pick a design or turn the lights off.'
+        : 'Highlights the last ' + n + ' lights on each strand, one color per string.');
       go.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        if (go.classList.contains('busy')) { return; }
         go.classList.add('busy');
         try {
           const res = await fetch('api/ends', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': id }, body: JSON.stringify({ on: !s.finding }) });
           if (res.status === 401) { location.reload(); return; }
+          if (!res.ok) { throw new Error(); }
           const fresh = await res.json();
           if (unfolded.id === id && unfolded.panel === panel) { drawSceneDetails(panel, fresh, id); }
           if (state && id === state.scene) { refresh(); }
-        } catch (err) { go.classList.remove('busy'); }
+        } catch (err) { go.classList.remove('busy'); hint.textContent = 'Could not reach these lights. Try again.'; }
       });
-      panel.append(go, node('p', 'hint', s.finding ? 'The last ' + n + ' lights of every strand are lit, one color per string. They stay lit until you stop, pick a design or turn the lights off.'
-        : 'Lights the last ' + n + ' lights of every strand, one color per string, so both ends of a string can be found.'));
-    }
-    if (state && id !== state.scene) {
-      const choose = node('button', 'primary choose', 'Control this scene');
-      choose.type = 'button';
-      choose.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        document.cookie = 'led_scene=' + encodeURIComponent(id) + '; path=/; max-age=31536000; samesite=lax';
-        location.reload();      // everything on the page belongs to the scene: start again with the new one
-      });
-      panel.append(choose);
+      panel.append(go, hint);
+      if (refocus) { go.focus({ preventScroll: true }); }
     }
   }
 
@@ -1652,41 +1684,56 @@
     for (const sc of state.scenes || []) {
       const here = sc.id === state.scene;
       const item = node('div', 'scene' + (here ? ' here' : ''));
+      const row = node('div', 'scene-row');
       const head = node('button', 'scene-head');
       head.type = 'button';
-      head.setAttribute('aria-expanded', 'false');
-      const tick = node('span', 'tick'), fold = node('span', 'fold');
-      if (here) { tick.innerHTML = TICK; }
-      fold.innerHTML = FOLD;
+      const tick = node('span', 'tick');
+      if (here) { tick.innerHTML = TICK; head.setAttribute('aria-current', 'true'); }
       const label = node('span', 'label', sc.name);
       if (sc.synced) { label.append(node('span', 'tag', 'Sync group ' + sc.group)); }
       if (sc.away) { label.append(node('span', 'tag away', sc.away >= sc.devices ? 'Not connected' : sc.away + ' not connected')); }
-      head.append(tick, label, fold);
+      head.append(tick, label);
+      head.addEventListener('click', () => {
+        closeScenes();
+        if (here) { $('tree-open').focus(); return; }
+        document.cookie = 'led_scene=' + encodeURIComponent(sc.id) + '; path=/; max-age=31536000; samesite=lax';
+        location.reload();      // all the remote's controls belong to the newly chosen scene
+      });
       const panel = node('div', 'scene-panel');
+      panel.id = 'scene-details-' + sc.id;
       panel.hidden = true;
-      head.addEventListener('click', async (ev) => {
-        ev.stopPropagation();
+      const gear = node('button', 'scene-gear');
+      gear.type = 'button';
+      gear.setAttribute('aria-label', 'Settings for ' + sc.name);
+      gear.setAttribute('aria-controls', panel.id);
+      gear.setAttribute('aria-expanded', 'false');
+      gear.append($('more').querySelector('svg').cloneNode(true));
+      gear.addEventListener('click', async () => {
         const opening = panel.hidden;
         for (const other of menu.querySelectorAll('.scene')) {          // one open at a time
           other.querySelector('.scene-panel').hidden = true;
-          other.querySelector('.scene-head').setAttribute('aria-expanded', 'false');
+          other.querySelector('.scene-gear').setAttribute('aria-expanded', 'false');
         }
         unfolded.id = null; unfolded.panel = null;
         if (!opening) { return; }
         panel.hidden = false;
-        head.setAttribute('aria-expanded', 'true');
+        gear.setAttribute('aria-expanded', 'true');
         unfolded.id = sc.id; unfolded.panel = panel;
-        if (here) { drawSceneDetails(panel, state, sc.id); return; }
-        panel.textContent = '';
-        panel.append(node('p', 'hint', 'Loading…'));
+        // Keep the gear and its tools together when the list is longer than the phone screen.
+        const reveal = () => (item.offsetHeight > menu.clientHeight ? row : item).scrollIntoView({ block: 'nearest' });
+        if (here) { drawSceneDetails(panel, state, sc.id); reveal(); return; }
+        panel.replaceChildren(node('p', 'hint', 'Loading…'));
+        reveal();
         try {
           const res = await fetch('api/state', { headers: { 'X-Scene': sc.id } });
           if (res.status === 401) { location.reload(); return; }
+          if (!res.ok) { throw new Error(); }
           const other = await res.json();
-          if (unfolded.panel === panel) { drawSceneDetails(panel, other, sc.id); }
+          if (unfolded.panel === panel) { drawSceneDetails(panel, other, sc.id); reveal(); }
         } catch (err) { if (unfolded.panel === panel) { panel.textContent = ''; panel.append(node('p', 'hint', 'Could not reach this scene.')); } }
       });
-      item.append(head, panel);
+      row.append(head, gear);
+      item.append(row, panel);
       menu.append(item);
     }
     menu.hidden = false;
@@ -1695,7 +1742,9 @@
   $('tree-open').addEventListener('click', (ev) => { ev.stopPropagation(); if ($('scene-menu').hidden) { openScenes(); } else { closeScenes(); } });
   $('scene-menu').addEventListener('click', (ev) => ev.stopPropagation());
   document.addEventListener('click', () => { if (!$('scene-menu').hidden) { closeScenes(); } });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeScenes(); } });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('scene-menu').hidden) { closeScenes(); $('tree-open').focus(); }
+  });
 
   function setTab(next) {
     tab = next;

@@ -1,3 +1,5 @@
+> **Stable installation guide.** To test v1.392 beta4 in a separate folder, use the [beta instructions](README.md#try-beta4).
+
 # Run in an Apple container
 
 For a Mac with Apple silicon that is **on the same network as your lights** and stays awake, with Apple's [`container`](https://github.com/apple/container) installed. Docker is not needed.

@@ -143,6 +143,10 @@ async function find(w) {
   if (w.alive && w.at === 'find') { choose(w); }
 }
 
+function proTestDevice(device) {
+  return device.product === 'TWPRO500WRLP' && !device.inUse && !device.scene;
+}
+
 function choose(w, problem) {
   w.at = 'choose';
   w.reread = false;
@@ -164,7 +168,7 @@ function choose(w, problem) {
     for (const d of members) {
       const what = [lights(d.leds), d.profile, d.product, d.ip];
       if (choice.kind === 'group' && d.group.leader) { what.unshift('leads the group'); }
-      if (choice.kind === 'single') { what.unshift('not in a group'); }
+      if (choice.kind === 'single' && d.signedIn) { what.unshift('not in a group'); }
       card.append(el('span', { className: 'setup-device' }, choice.kind === 'group' ? el('b', { textContent: d.name }) : null, (choice.kind === 'group' ? ' · ' : '') + what.filter(Boolean).join(' · ')));
     }
     if (!choice.complete) {
@@ -173,8 +177,12 @@ function choose(w, problem) {
     if (choice.kind === 'group' && !choice.hasLeader) {
       card.append(el('span', { className: 'setup-warn', textContent: 'The set that leads this group did not answer.' }));
     }
-    if (members.some((d) => !d.signedIn)) {
-      card.append(el('span', { className: 'setup-warn', textContent: 'One of these would not let the server sign in, so its group could not be checked.' }));
+    const unchecked = members.find((d) => !d.signedIn);
+    if (unchecked) {
+      card.append(el('span', { className: 'setup-warn', textContent: unchecked.signInError || 'Could not check the group. You can still try to read the map.' }));
+      if (members.length === 1 && proTestDevice(unchecked) && [401, 403].includes(unchecked.signInStatus)) {
+        card.append(el('span', { className: 'setup-device', textContent: 'Choose Read these lights to test the v2 handshake if sign-in fails again.' }));
+      }
     }
     const owners = [...new Set(members.map((d) => d.scene).filter(Boolean))];
     if (owners.length) { card.append(el('span', { className: 'setup-tag', textContent: 'Scene: ' + owners.join(', ') })); }
@@ -963,13 +971,21 @@ async function hueRead(w) {
 
 async function read(w) {
   if (!w.choice) { return; }
+  const ips = w.choice.ips;
+  const testPro = ips.length === 1 && w.found.devices.some((d) => d.ip === ips[0] && proTestDevice(d));
   w.at = 'read';
-  show(w, 3, 'Reading the map…', [], [['Back', () => choose(w), 'quiet']]);
+  show(w, 3, testPro ? 'Checking sign-in and reading the map…' : 'Reading the map…', [], [['Back', () => choose(w), 'quiet']]);
   try {
-    w.read = await ask('read', { ips: w.choice.ips });
+    w.read = await ask('read', { ips, testPro });
   } catch (err) {
     if (!w.alive || w.at !== 'read') { return; }
-    show(w, 3, 'The map could not be read', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => choose(w), 'quiet'], ['Try again', () => read(w), 'primary']]);
+    show(w, 3, testPro ? 'Twinkly Pro setup stopped' : 'The map could not be read', [
+      el('p', { className: 'setup-bad', textContent: err.message })
+    ], [
+      ['Back', () => choose(w), 'quiet'],
+      testPro && ['Download report', () => { location.href = 'api/report'; }],
+      ['Try again', () => read(w), 'primary']
+    ]);
     return;
   }
   if (w.alive && w.at === 'read') { check(w); }

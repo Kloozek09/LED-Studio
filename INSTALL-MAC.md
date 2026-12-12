@@ -1,3 +1,5 @@
+> **Stable installation guide.** To test v1.392 beta4 in a separate folder, use the [beta instructions](README.md#try-beta4).
+
 # Install on a Mac
 
 For a Mac that is **on the same network as your lights** and stays switched on, such as a Mac mini. It needs Python 3; the installer tells you if it is missing.

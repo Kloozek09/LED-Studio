@@ -50,10 +50,12 @@ import urllib.parse
 import urllib.request
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import govee
 import hue
+import secure
 import wiring
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -110,6 +112,7 @@ STATIC = {
     "/layout.json": ("layout.json", "application/json; charset=utf-8"),      # the same file LED Studio edits
     # mapping the lights with the phone's camera: the screen, and the sums that read the film (the Studio's own copy)
     "/mapview.js": ("mapview.js", "text/javascript; charset=utf-8"),
+    "/exclusions.js": (os.path.join("studio", "js", "exclusions.js"), "text/javascript; charset=utf-8"),
     "/mapper.js": (os.path.join("studio", "js", "mapper.js"), "text/javascript; charset=utf-8"),
     # the shape a scene's lights are drawn in (the Studio's own copy, so that the phone draws them the same)
     "/shape.js": (os.path.join("studio", "js", "shape.js"), "text/javascript; charset=utf-8"),
@@ -172,36 +175,89 @@ class ControllerError(Exception):
     pass
 
 
+class SignInError(ControllerError):
+    """Sign-in failed before the controller could be asked for anything else."""
+
+    def __init__(self, message, status=None, step=None):
+        super().__init__(message)
+        self.status = status
+        self.step = step
+
+
 class Controller:
     def __init__(self, name, ip, leds=0, bytes_per_led=3):
         self.name, self.ip, self.leds, self.bytes_per_led = name, ip, leds, bytes_per_led
         self.token = None
+        self.empty_verify = False
         self.lock = threading.Lock()
         self.down = False           # it did not answer last time; health() keeps trying it in the background
         self.wait = TIMEOUT
 
-    def _http(self, method, path, body=None):
-        data = None if body is None else json.dumps(body).encode()
+    def _http(self, method, path, body=None, *, token=None):
+        data = body if body is None or isinstance(body, bytes) else json.dumps(body).encode()
         req = urllib.request.Request("http://%s/xled/v1/%s" % (self.ip, path), data=data, method=method)
         if data is not None:
             req.add_header("Content-Type", "application/json")
-        if self.token:
-            req.add_header("X-Auth-Token", self.token)
+        # Public requests (including the wizard's gestalt) never need an old session.
+        if token:
+            req.add_header("X-Auth-Token", token)
         with OPENER.open(req, timeout=self.wait) as resp:
             reply = json.loads(resp.read().decode() or "{}")
+        if not isinstance(reply, dict):
+            raise ValueError("Expected a controller reply")
         if reply.get("code") != 1000:
-            note("%s (%s) answered %s %s with code %s" % (self.name, self.ip, method, path, reply.get("code")))
+            code = reply.get("code")
+            note("%s (%s) answered %s %s with code %s" % (self.name, self.ip, method, path, code if isinstance(code, int) else "unknown"))
             raise ControllerError("%s refused %s" % (self.name, path))
         return reply
 
-    def _login(self):
+    def _login(self, test_pro=False):
+        try:
+            self._sign_in(self.empty_verify)
+        except SignInError as e:
+            if not test_pro or e.step != "verify" or e.status not in (None, 400, 401, 403, 422):
+                raise
+            # xLights posts the issued token with an empty body at verify. Try the
+            # other format once with a fresh session, and still require code 1000.
+            note("%s: retrying verification with %s." % (self.ip, "a challenge response" if self.empty_verify else "an empty body"))
+            self._sign_in(not self.empty_verify)
+
+    def _sign_in(self, empty_verify):
         self.token = None
         challenge = base64.b64encode(secrets.token_bytes(32)).decode()
-        reply = self._http("POST", "login", {"challenge": challenge})
-        self.token = reply["authentication_token"]
-        self._http("POST", "verify", {"challenge-response": reply.get("challenge-response", "")})
+        step = "login"
+        try:
+            reply = self._http("POST", step, {"challenge": challenge})
+            pending = reply.get("authentication_token")
+            # A real-time frame needs at least eight decoded bytes. Never pass bad header
+            # characters to urllib, whose error message could otherwise include the value.
+            if not isinstance(pending, str) or len(base64.b64decode(pending, validate=True)) < 8:
+                note("%s (%s) gave no usable session at login" % (self.name, self.ip))
+                raise SignInError("The controller gave no usable session at login.")
+            # The live feed and setup_save read self.token without taking the request lock.
+            # Only verify may use the new session until the controller accepts it.
+            step = "verify"
+            body = {"challenge-response": reply["challenge-response"]} if "challenge-response" in reply else {}
+            self._http("POST", step, b"" if empty_verify else body, token=pending)
+        except urllib.error.HTTPError as e:
+            note("%s (%s) answered POST %s with HTTP %d" % (self.name, self.ip, step, e.code))
+            raise SignInError("The controller refused sign-in at %s (HTTP %d)." % (step, e.code), e.code, step) from e
+        except SignInError:
+            raise
+        except ControllerError as e:
+            raise SignInError("The controller refused sign-in at %s." % step, step=step) from e
+        except ValueError as e:
+            note("%s (%s) gave an invalid reply at %s" % (self.name, self.ip, step))
+            raise SignInError("The controller gave an invalid reply at %s." % step) from e
+        except OSError as e:
+            note("%s (%s) could not complete POST %s (%s)" % (self.name, self.ip, step, type(e).__name__))
+            raise
+        self.token = pending
+        self.empty_verify = empty_verify
+        note("%s (%s) signed in with POST login and POST verify (%s)" %
+             (self.name, self.ip, "empty body" if empty_verify else "JSON"), detail=True)
 
-    def call(self, method, path, body=None, fresh=False, probe=False):
+    def call(self, method, path, body=None, fresh=False, probe=False, test_pro=False):
         """One request, logging in first if needed and once more if the session has expired.
 
         A device that did not answer last time (unplugged, out of range) is not asked again from here: the call
@@ -216,14 +272,15 @@ class Controller:
             began = time.monotonic()
             try:
                 if fresh or not self.token:
-                    self._login()
+                    self._login(test_pro)
                 try:
-                    reply = self._http(method, path, body)
+                    reply = self._http(method, path, body, token=self.token)
                 except urllib.error.HTTPError as e:
                     if e.code != 401:
                         raise
-                    self._login()
-                    reply = self._http(method, path, body)
+                    note("%s (%s) answered %s %s with HTTP 401. Signing in again." % (self.name, self.ip, method, path), detail=True)
+                    self._login(test_pro)
+                    reply = self._http(method, path, body, token=self.token)
                 if self.down:
                     note("%s (%s) is answering again" % (self.name, self.ip))
                 self.down = False
@@ -235,8 +292,10 @@ class Controller:
                 raise
             except urllib.error.HTTPError as e:
                 self.down = False
+                if e.code == 401:
+                    self.token = None                     # even the renewed session was refused
                 note("%s (%s) answered %s %s with HTTP %s" % (self.name, self.ip, method, path, e.code))
-                raise ControllerError("%s refused %s" % (self.name, path))
+                raise ControllerError("%s refused %s (HTTP %d)" % (self.name, path, e.code))
             except Exception as e:      # unreachable, timed out, bad reply
                 self.token = None
                 if not self.down:       # said once, not every time it is tried again
@@ -662,7 +721,9 @@ class GoveeLight:
         if self.blend is None:                          # some kinds want their colors as they are, not shaded into each other
             self.blend = catalog.fact("govee", self.sku, "blend") is not False
         try:
-            sock.sendto(govee.live_text(govee.frame(block, self.blend, most=self.frame)), (self.ip, govee.COMMAND_PORT))
+            # Shading between adjacent sections would bleed into a section that must stay dark.
+            blend = self.blend and not getattr(self, "excluded", ()) and not locating(self)
+            sock.sendto(govee.live_text(govee.frame(block, blend, most=self.frame)), (self.ip, govee.COMMAND_PORT))
         except OSError:
             pass                                    # this machine's own network dropped for a moment: carry on
 
@@ -826,6 +887,40 @@ def tidy_spacing(value):
     return round(cm, 2) if SPACING_RANGE[0] <= cm <= SPACING_RANGE[1] else None
 
 
+def selectable_count(c):
+    """Independently addressable colors, excluding any padding for a cut strip."""
+    return min(c.leds, getattr(c, "frame", 0) or c.leds)
+
+
+def led_ranges(ranges, count):
+    """Merge touching or overlapping one-based, inclusive ranges in device order."""
+    valid = []
+    for pair in ranges if isinstance(ranges, (list, tuple)) else ():
+        if (isinstance(pair, (list, tuple)) and len(pair) == 2 and all(type(v) is int for v in pair)
+                and 1 <= pair[0] <= pair[1] <= count):
+            valid.append(tuple(pair))
+    out = []
+    for first, last in sorted(valid):
+        if out and first <= out[-1][1] + 1:
+            out[-1] = (out[-1][0], max(last, out[-1][1]))
+        else:
+            out.append((first, last))
+    return tuple(out)
+
+
+def led_span(c, first, last):
+    # Same partition as GoveeLight.squeezed and map_runs, including unevenly sized groups.
+    count = selectable_count(c)
+    return (first - 1) * c.leds // count, last * c.leds // count
+
+
+def set_excluded(c, ranges):
+    width = c.bytes_per_led
+    spans = [led_span(c, first, last) for first, last in ranges]
+    c.blackouts = tuple((a * width, b * width, bytes((b - a) * width)) for a, b in spans)
+    c.excluded = ranges
+
+
 def make_controller(entry):
     """The device a line of the controllers file describes."""
     if entry.get("kind") == "govee":
@@ -837,8 +932,10 @@ def make_controller(entry):
         device = HueArea(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), entry.get("channels"))
     else:
         device = Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
+        device.empty_verify = entry.get("emptyVerify") is True
     device.spacing = tidy_spacing(entry.get("spacing")) or 0        # the distance between its lights, where it was told
     device.uid = str(entry.get("uid") or "")[:80]                   # what the device calls itself, wherever on the network it is
+    set_excluded(device, led_ranges(entry.get("excluded"), selectable_count(device)))
     return device
 
 
@@ -1253,7 +1350,7 @@ class Streamer:
                         else:
                             keep = 256 - weight
                             block = bytes((x * keep + y * weight) >> 8 for x, y in zip(block, other))
-                    c.send(sock, block)
+                    c.send(sock, output_frame(c, block))
                 fps = cur["fps"]
                 pos = (pos + self.speed) % cur["frames"]
                 if nxt is not None:
@@ -1277,7 +1374,9 @@ class Streamer:
                 if check is None and now - last_check > 5:
                     last_check = now
                     lead = CONTROLLERS[0]
-                    if lead.ready() and not lead.down:
+                    # A rejected renewal clears the Twinkly session. This check can sign
+                    # in again, even when there is no session left to send frames with.
+                    if not lead.down and (lead.ready() or lead.kind == "twinkly"):
                         check = POOL.submit(lambda c=lead: c.live_mode())
                 if now - last_login > 3000:        # sessions last four hours; renew well before that
                     last_login = now
@@ -1498,13 +1597,7 @@ def now_playing():
 
 # ---------- what the page asks for ----------
 
-def get_state():
-    def read(c):
-        return c.status(c is CONTROLLERS[0])
-
-    results, errors = on_all(read)
-    errors = list(dict.fromkeys(errors))            # each problem once
-    lead = next((results[c.name] for c in CONTROLLERS if c.name in results), None)
+def get_state(redraw_only=False):
     # a design can be edited from the page when its script was sent along with it
     sorted_into = SCENE["categories"]()             # noqa: F821  the categories made in LED Studio, and what is in each
     here = map_mark()
@@ -1514,6 +1607,16 @@ def get_state():
                 "skip": REDRAW["failed"].get(m["id"]) == here,                   # ... and a page could not draw it again (redraw_claim)
                 "cats": sorted_into["effects"].get(m.get("name") or "", [])}
                for m in library_designs()]
+    if redraw_only:
+        # A phone that mapped another scene needs its designs, without polling its controllers.
+        return {"effects": effects, "map": here}
+
+    def read(c):
+        return c.status(c is CONTROLLERS[0])
+
+    results, errors = on_all(read)
+    errors = list(dict.fromkeys(errors))            # each problem once
+    lead = next((results[c.name] for c in CONTROLLERS if c.name in results), None)
     current, is_on, brightness = None, False, 100
     hidden, on_lights = {h for h in recall().get("hidden", []) if isinstance(h, str)}, []
     if lead:
@@ -2289,13 +2392,15 @@ def preview_shape(body):
     return {"changed": changed}
 
 
-def studio_save_layout(raw):
+def studio_save_layout(raw, expected=None):
     """Replaces the tree's 3D mapping (raw is None to go back to the original). The first time, the mapping as it
     was is kept as layout-backups/layout-original.json and never overwritten; every change also keeps a dated
     copy of what it replaced. Only files here are touched: nothing is sent to the controllers."""
     global QUEUES, TREE
     original = os.path.join(LAYOUT_BACKUPS, "layout-original.json")
     with ACTION:
+        if expected is not None and CONTROLLERS is not expected:
+            raise StudioError("The setup changed. Choose the lights again.")
         if raw is None:
             if not os.path.exists(original):
                 raise StudioError("There is no original mapping saved to go back to.")
@@ -2335,8 +2440,7 @@ def studio_save_layout(raw):
 # asks for, each for exactly as long as it says, and keep the map it sends back.
 #
 # A PART is what can be told apart on film: an LED, or, on a light that is sent fewer colors than it has LEDs, the
-# run of LEDs one color goes to. Parts are numbered through every light of the scene in turn, so that one film
-# places them all, each light where it is beside the others.
+# run of LEDs one color goes to. Parts start at zero and span just the chosen device or the whole scene.
 
 MAPPING = {"thread": None, "stop": threading.Event(), "lock": threading.Lock()}
 def map_give_way():
@@ -2345,11 +2449,12 @@ def map_give_way():
     LED Studio is trying a design out, the server is stopping. The lights are handed back before this returns. What
     was playing before the mapping is not brought back by it: whatever is taking over says what plays now.
     Returns what that was (for the server stopping, which wants it remembered), or None."""
+    stop_locator()
     thread = MAPPING.get("thread")
     if not thread or not thread.is_alive() or thread is threading.current_thread():
         return None
     MAPPING["handover"] = True                          # (the mapping is not to bring back what was playing)
-    MAPPING["stopped"] = time.monotonic()               # (and a showing still on its way is not to start)
+    MAPPING["stopped"] = (MAPPING["controllers"], time.monotonic())
     MAPPING["stop"].set()
     thread.join(8)
     note("The mapping screen's use of the lights was ended: something else is using them now")
@@ -2364,30 +2469,55 @@ def map_runs(c):
     return [(j, j + 1) for j in range(c.leds)]
 
 
+def map_key(controllers):
+    """Bind the phone's choice to the scene and the exact order and sizes of its devices."""
+    setup = [(c.ip, c.kind, c.leds, getattr(c, "frame", 0), getattr(c, "channels", None)) for c in controllers]
+    raw = json.dumps([SCENE["id"], setup]).encode("utf-8")  # noqa: F821
+    return hashlib.sha256(raw).hexdigest()[:24]
+
+
+def map_selected(target):
+    controllers = tuple(CONTROLLERS)
+    key = map_key(controllers)
+    if target is None or target == key:  # older phones map the whole scene
+        return controllers
+    for i, c in enumerate(controllers):
+        if target == "%s-%d" % (key, i):
+            return (c,)
+    raise StudioError("The setup changed. Close mapping and choose the lights again.")
+
+
 def map_about():
     """What the mapping screen needs to know before it starts."""
     devices, first = [], 0
-    for c in CONTROLLERS:
+    controllers = tuple(CONTROLLERS)
+    key = map_key(controllers)
+    for i, c in enumerate(controllers):
         parts = len(map_runs(c))
-        devices.append({"name": c.name, "kind": c.kind, "leds": c.leds, "parts": parts, "first": first})
+        devices.append({"name": c.name, "kind": c.kind, "leds": c.leds, "parts": parts, "first": first,
+                        "target": "%s-%d" % (key, i)})
         first += parts
     thread = MAPPING["thread"]
-    return {"parts": first, "leds": sum(c.leds for c in CONTROLLERS), "devices": devices, "busy": bool(thread and thread.is_alive())}
+    return {"scene": SCENE["id"], "name": SCENE["name"](), "target": key,  # noqa: F821
+            "parts": first, "leds": sum(c.leds for c in controllers), "devices": devices, "busy": bool(thread and thread.is_alive())}
 
 
-def map_flash(body):
+def map_flash(body, controllers):
     """Flashes the steps the page asks for: {"steps": [{"seconds", "lit": which parts, a bit each, in base64}],
     "level": how bright, 0.05 to 1}. A step in colors has "r", "g" and "b" in place of "lit": which parts show red,
     which green, which blue (a part in all three is white). Whatever was playing is stopped for it and comes back
     afterwards. Answers once the lights are taken and the first step is about to show, so the page knows how long
     to go on filming: {"seconds", "parts"}."""
     if body.get("stop"):
-        MAPPING["stopped"] = time.monotonic()           # (a showing asked for before now, and still on its way, is not to start)
-        MAPPING["stop"].set()
+        # Cancel even a brightness change still waiting for go_live(), without stopping another device.
+        MAPPING["stopped"] = (controllers, time.monotonic())
+        with MAPPING["lock"]:
+            if controllers == MAPPING.get("controllers"):
+                MAPPING["stop"].set()
         return {"stopped": True}
-    if not CONTROLLERS:
+    if not controllers:
         raise StudioError("The lights have not been set up yet.")
-    total, steps = map_about()["parts"], []
+    total, steps = sum(len(map_runs(c)) for c in controllers), []
     try:
         level, lead = float(body.get("level", 1)), float(body.get("lead", MAP_LEAD))
         if not 0.05 <= level <= 1 or not 0.3 <= lead <= 3:
@@ -2403,21 +2533,28 @@ def map_flash(body):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise StudioError("Bad request.")
-    errors = map_start(steps, level, "flash", lead=lead)
+    errors = map_start(controllers, steps, level, "flash", lead=lead)
     note("Flashing the mapping code: %d parts, %d steps, %.1f s" % (total, len(steps), sum(sec for sec, _ in steps)))
     return {"seconds": round(lead + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
 
 
-def map_start(steps, level, kind, asked=None, lead=None):
+def map_start(controllers, steps, level, kind, asked=None, lead=None):
     """Takes the lights and starts showing `steps` on them: the code ("flash"), or how far the mapping has got
     ("show"). A flash waits for nothing but another flash; a showing gives way to either, and what was playing
     before the first of them is remembered through all of them, to carry on with when the last is over."""
-    called_off = lambda: asked is not None and MAPPING.get("stopped", 0) >= asked       # the mapping screen was closed meanwhile
+    def called_off():
+        target, when = MAPPING.get("stopped", (None, 0))
+        return asked is not None and controllers == target and when >= asked
+
     with MAPPING["lock"]:
+        if any(c not in CONTROLLERS for c in controllers):
+            raise StudioError("The setup changed. Choose the lights again.")
         if called_off():
             return []
         thread = MAPPING["thread"]
         if thread and thread.is_alive():
+            if controllers != MAPPING["controllers"] and not MAPPING["stop"].is_set():
+                raise StudioError("Other lights in this scene are being mapped. Finish that mapping first.")
             if MAPPING.get("kind") != "show":
                 raise StudioError("The lights are flashing already. Wait for them to finish.")
             MAPPING["handover"] = True                  # (it is not to bring back what was playing: this is)
@@ -2437,10 +2574,10 @@ def map_start(steps, level, kind, asked=None, lead=None):
             STREAMER.stop()
         MAPPING["handover"] = False
         with STREAMER.gate:
-            _, errors = on_all(lambda c: c.go_live())
-        if len(errors) == len(CONTROLLERS) or called_off():
+            _, errors = on_all(lambda c: c.go_live(), controllers)
+        if len(errors) == len(controllers) or called_off():
             if called_off():                            # (taking the lights took a moment, and in it the screen was closed)
-                on_all(lambda c: c.end_live())
+                on_all(lambda c: c.end_live(), controllers)
             if was:
                 STREAMER.play(*was)
             if called_off():
@@ -2448,12 +2585,13 @@ def map_start(steps, level, kind, asked=None, lead=None):
             raise StudioError(errors[0])
         stop = MAPPING["stop"] = threading.Event()
         MAPPING["kind"], MAPPING["was"] = kind, was
-        MAPPING["thread"] = threading.Thread(target=map_run, args=(steps, was, stop, level, kind, lead), daemon=True)
+        MAPPING["controllers"] = controllers
+        MAPPING["thread"] = threading.Thread(target=map_run, args=(controllers, steps, was, stop, level, kind, lead), daemon=True)
         MAPPING["thread"].start()
     return errors
 
 
-def map_show(body):
+def map_show(body, controllers):
     """Shows on the lights themselves how far the mapping has got, until the next pass or for `seconds` (four
     minutes if not said): {"r": which parts show red, "g": which green, a bit each in base64, "level"}. A part in
     both is yellow. The mapping screen sends red for a part no pass has found, yellow for one found but not yet
@@ -2461,9 +2599,9 @@ def map_show(body):
     blue) a part in all three is white: the screen shows every light so while the brightness to map at is being
     chosen, and sends again as the slider moves, which changes what is showing without a break."""
     asked = time.monotonic()
-    if not CONTROLLERS:
+    if not controllers:
         raise StudioError("The lights have not been set up yet.")
-    total = map_about()["parts"]
+    total = sum(len(map_runs(c)) for c in controllers)
     try:
         level, seconds = float(body.get("level", 0.5)), float(body.get("seconds", 240))
         masks = [base64.b64decode(str(body[key])) for key in ("r", "g", "b") if key != "b" or "b" in body]
@@ -2474,10 +2612,11 @@ def map_show(body):
     colors = [sum((masks[c][k >> 3] >> (k & 7) & 1) << c for c in range(len(masks))) for k in range(total)]
     with MAPPING["lock"]:
         thread = MAPPING["thread"]
-        if thread and thread.is_alive() and MAPPING.get("kind") == "show" and not MAPPING["stop"].is_set():
-            MAPPING["blocks"], MAPPING["until"] = map_blocks(colors, level), time.monotonic() + seconds
+        if (thread and thread.is_alive() and MAPPING.get("kind") == "show"
+                and controllers == MAPPING["controllers"] and not MAPPING["stop"].is_set()):
+            MAPPING["blocks"], MAPPING["until"] = map_blocks(controllers, colors, level), time.monotonic() + seconds
             return {"shown": True, "seconds": seconds}
-    map_start([(seconds, colors)], level, "show", asked)
+    map_start(controllers, [(seconds, colors)], level, "show", asked)
     return {"shown": True, "seconds": seconds}
 
 
@@ -2487,13 +2626,13 @@ def map_show(body):
 MAP_LEAD = 0.6
 
 
-def map_blocks(lit, level):
+def map_blocks(controllers, lit, level):
     """One picture for the lights, as each controller takes it: lit says each part's color (red 1, green 2, blue 4,
     added up), level how bright."""
     full = max(1, min(255, round(255 * level)))
     shades = [bytes(full if color >> c & 1 else 0 for c in range(3)) for color in range(8)]
     blocks, part = [], 0
-    for c in CONTROLLERS:
+    for c in controllers:
         block = bytearray(c.leds * c.bytes_per_led)
         for first, past in map_runs(c):
             if lit[part]:
@@ -2505,24 +2644,24 @@ def map_blocks(lit, level):
     return blocks
 
 
-def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
+def map_run(controllers, steps, was, stop, level=1.0, kind="flash", lead=None):
     sock, shading = socket.socket(socket.AF_INET, socket.SOCK_DGRAM), []
     try:
-        for c in CONTROLLERS:                           # a Govee light is not to shade one part into the next
+        for c in controllers:                           # a Govee light is not to shade one part into the next
             if c.kind == "govee":
                 shading.append((c, c.blend))
                 c.blend = False
-        pictures = [map_blocks(lit, level) for _, lit in steps]       # every step's colors, ready before the first
-        dark = [bytes(c.leds * c.bytes_per_led) for c in CONTROLLERS]
+        pictures = [map_blocks(controllers, lit, level) for _, lit in steps]       # every step's colors, ready before the first
+        dark = [bytes(c.leds * c.bytes_per_led) for c in controllers]
 
         def show(blocks, until):
             # Sent at once and then again a few times a second (a light leaves the frame-by-frame mode if frames
             # stop coming), but not just before the next step is due: a light takes frames only so fast, and one
             # sent then would make it miss the step's first.
             while not stop.is_set():
-                for c, block in zip(CONTROLLERS, blocks):
+                for c, block in zip(controllers, blocks):
                     if c.ready():
-                        c.send(sock, block)
+                        c.send(sock, output_frame(c, block))
                 left = until - time.monotonic()
                 if left <= 0.22:
                     stop.wait(max(0.0, left))
@@ -2540,9 +2679,9 @@ def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
             # being moved): what to show, and until when, are looked up afresh each time round.
             MAPPING["blocks"], MAPPING["until"] = pictures[0], due + steps[0][0]
             while not stop.is_set() and time.monotonic() < MAPPING["until"]:
-                for c, block in zip(CONTROLLERS, MAPPING["blocks"]):
+                for c, block in zip(controllers, MAPPING["blocks"]):
                     if c.ready():
-                        c.send(sock, block)
+                        c.send(sock, output_frame(c, block))
                 stop.wait(0.2)
         if not stop.is_set():
             show(dark, time.monotonic() + 0.3)
@@ -2560,7 +2699,7 @@ def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
                 note("%s could not be handed back cleanly (%s: %s)" % (c.name, e.__class__.__name__, e))
         with STREAMER.gate:
             if not STREAMER.alive():
-                for waiting in [POOL.submit(hand_back, c) for c in list(CONTROLLERS)]:
+                for waiting in [POOL.submit(hand_back, c) for c in controllers]:
                     waiting.result()
         if kind == "flash":
             note("Flashing the mapping code is over; the lights were handed back")
@@ -2569,39 +2708,90 @@ def map_run(steps, was, stop, level=1.0, kind="flash", lead=None):
             STREAMER.play(*was)
 
 
-def map_save(body):
+def map_fit_device(layout, first, coords, tall):
+    """A camera pass over one device has no scene reference. Keep its old center and fit the new
+    shape inside its previous width and height. A previously flat axis can gain depth or height."""
+    old = layout["coords"][first:first + len(coords)]
+    height = layout.get("tall") or 1
+    centers, scales, limits = [], [1, (tall or height) / height, 1], []
+    for axis in range(3):
+        before, after = old[axis::3], coords[axis::3]
+        centers.append(((min(before) + max(before)) / 2, (min(after) + max(after)) / 2))
+        extent = (max(after) - min(after)) * scales[axis]
+        if extent > 0:
+            room = max(before) - min(before)
+            if room > 0:
+                limits.append(room / extent)
+            limits.append((1 if axis == 1 else 2) / extent)
+    scale = min(limits, default=1)
+    for axis, (center, origin) in enumerate(centers):
+        values = [(v - origin) * scales[axis] * scale for v in coords[axis::3]]
+        # Keep an expanded axis inside the scene's normalized coordinates.
+        center = max((0 if axis == 1 else -1) - min(values), min(center, 1 - max(values)))
+        layout["coords"][first + axis:first + len(coords):3] = [round(center + v, 5) for v in values]
+
+
+def map_save(body, controllers):
     """Keeps the map the page worked out: {"coords": [x, up, z for every LED], "tall"}. The map it replaces is kept,
     as with every change of map (LED Studio's mapping tools can bring it back). Nothing is sent to the lights."""
     with MAPS_LOCK:
+        setup = CONTROLLERS
+        partial = len(controllers) == 1 and len(setup) > 1
         try:
             with open(LAYOUT, encoding="utf-8") as f:
                 layout = json.load(f)
-            total, coords = int(layout["ledCount"]), body["coords"]
-            if len(coords) != 3 * total or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or abs(v) > 50 for v in coords):
+            if not controllers or (not partial and controllers != tuple(setup)):
+                raise ValueError
+            if partial:
+                index = setup.index(controllers[0])
+                first = 3 * sum(c.leds for c in setup[:index])
+                if ([(d["ip"], int(d["leds"])) for d in layout["devices"]] != [(c.ip, c.leds) for c in setup]
+                        or len(layout["coords"]) != 3 * sum(c.leds for c in setup)):
+                    raise ValueError
+            total, coords = sum(c.leds for c in controllers), body["coords"]
+            if (not isinstance(coords, list) or len(coords) != 3 * total
+                    or any(not isinstance(v, (int, float)) or isinstance(v, bool) or not math.isfinite(v) or abs(v) > 50 for v in coords)):
                 raise ValueError
         except (OSError, KeyError, TypeError, ValueError):
             raise StudioError("That map does not match these lights.")
         if map_from(layout) == "controller":                # the controller's map stays to be chosen again (Devices page)
             map_keep(layout)
-        layout["coords"] = [round(float(v), 5) for v in coords]
         tall = body.get("tall")
-        if isinstance(tall, (int, float)) and not isinstance(tall, bool) and 0.02 <= tall <= 6:
-            layout["tall"] = round(float(tall), 4)
+        if not isinstance(tall, (int, float)) or isinstance(tall, bool) or not 0.02 <= tall <= 6:
+            tall = None
+        if partial:
+            map_fit_device(layout, first, coords, tall)
         else:
-            layout.pop("tall", None)
+            layout["coords"] = [round(float(v), 5) for v in coords]
+            if tall:
+                layout["tall"] = round(float(tall), 4)
+            else:
+                layout.pop("tall", None)
         layout.pop("read", None)
         layout["mapped"] = "camera, %s" % time.strftime("%Y-%m-%d %H:%M")
         layout["from"] = "studio"
-        saved = studio_save_layout(json.dumps(layout).encode("utf-8"))
+        saved = studio_save_layout(json.dumps(layout).encode("utf-8"), expected=setup)
+        if partial and os.listdir(PREVIEWS):
+            # The phone has only the selected device's points. Its thumbnails need the merged scene.
+            saved["merged"] = {"coords": layout["coords"], "strings": layout["strings"],
+                               "tall": layout.get("tall"), "mark": map_mark()}
     # (with it, where the lights now are in the designs' small pictures, "shape": the pictures follow the new map at
     # once. What each design shows on the lights is drawn again afterwards, by the page that made the map or by LED
     # Studio.)
-    if isinstance(body.get("shape"), dict):
+    if not partial and isinstance(body.get("shape"), dict):
         try:
             saved["pictures"] = preview_shape(body["shape"])["changed"]
         except StudioError:
             pass
     return saved
+
+
+def map_shape(body, controllers):
+    """Move existing thumbnails only if they still belong to the map just saved."""
+    with MAPS_LOCK:
+        if not controllers or not body.get("mark") or body["mark"] != map_mark():
+            raise StudioError("The map changed.")
+        return preview_shape(body)
 
 
 # ---------- the maps a scene has, by where each came from ----------
@@ -2740,13 +2930,15 @@ def map_refresh():
 MAP_PASSES = os.path.join(DATA, "map-passes")
 
 
-def map_pass(body):
+def map_pass(body, controllers):
     """Keeps what the phone read from one pass: where in its picture it found each part, and how sure. Numbers
     only, a few tens of kilobytes: no picture of any kind is kept (a page from before this was so may still send
     one: it is dropped). The film itself is never sent here, nor kept anywhere: the phone reads it and lets it go.
     With these the map can be worked out again on this computer (tools/mapper/passes.mjs). The sixty newest are
     kept."""
     body.pop("still", None)
+    if len(controllers) == 1 and len(CONTROLLERS) > 1:
+        body["deviceIndex"] = CONTROLLERS.index(controllers[0])
     raw = json.dumps(body, separators=(",", ":")).encode("utf-8")
     if not isinstance(body.get("found"), list) or len(raw) > 2 * 1024 * 1024:
         raise StudioError("Bad request.")
@@ -2763,6 +2955,147 @@ def map_pass(body):
         except OSError:
             pass
     return {"saved": name, "bytes": len(raw)}
+
+
+# ---------- Exclude LEDs (Tools and the mobile scene settings) ----------
+# The selection belongs to one open editor. When a design is playing we replace only this controller's
+# outgoing frame. An idle controller needs its own temporary feed, released if the editor goes away.
+LOCATOR = None
+LOCATOR_SECONDS = 20
+
+
+def locating(c):
+    active = LOCATOR
+    if (active and active["device"] is c and active["until"] > time.monotonic()
+            and not active["stop"].is_set() and (not active["feed"] or STREAMER.feeding())):
+        return active
+    return None
+
+
+def output_frame(c, block):
+    """Last step after fades, wipes and white-channel conversion. Never modify stored frames."""
+    active = locating(c)
+    if active:
+        block = active["block"]
+    spans = getattr(c, "blackouts", ())
+    if not spans:
+        return block
+    out = bytearray(block)
+    for start, end, dark in spans:
+        out[start:end] = dark
+    return bytes(out)
+
+
+def locate_idle(active, was_off):
+    c = active["device"]
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            while locating(c) is active:
+                if c.ready():
+                    c.send(sock, output_frame(c, active["block"]))
+                active["stop"].wait(0.1)
+    finally:
+        active["stop"].set()
+        with STREAMER.gate:
+            try:
+                c.end_live()
+                if was_off:
+                    c.set_mode("off")
+            except ControllerError as err:
+                note("Could not restore %s after selecting LEDs: %s" % (c.name, err))
+
+
+def stop_locator():
+    global LOCATOR
+    active = LOCATOR
+    if active:
+        active["stop"].set()
+        if active.get("thread"):
+            active["thread"].join(8)
+        if LOCATOR is active:
+            LOCATOR = None
+
+
+def start_locator(c, owner, block):
+    global LOCATOR
+    with MAPPING["lock"]:
+        if MAPPING["thread"] and MAPPING["thread"].is_alive():
+            raise StudioError("Finish camera mapping before selecting LEDs.")
+        if LOCATOR:
+            if locating(LOCATOR["device"]) and LOCATOR["owner"] != owner:
+                raise StudioError("Another editor is selecting LEDs in this scene.")
+            stop_locator()
+        active = {"owner": owner, "device": c, "block": block, "stop": threading.Event(), "feed": STREAMER.feeding()}
+        if active["feed"]:
+            if not c.ready() or c.down:
+                raise StudioError("This device is not connected.")
+        else:
+            with STREAMER.gate:
+                was_off = c.kind == "twinkly" and c.mode() == "off"
+                c.go_live()
+            active["thread"] = threading.Thread(target=locate_idle, args=(active, was_off), daemon=True)
+        active["until"] = time.monotonic() + LOCATOR_SECONDS
+        LOCATOR = active
+        if not active["feed"]:
+            active["thread"].start()
+
+
+def exclusion_devices():
+    controllers = tuple(CONTROLLERS)
+    key = map_key(controllers)
+    return [{"scene": SCENE["id"], "group": SCENE["name"](), "name": c.name,  # noqa: F821
+             "target": "%s-%d" % (key, i), "count": selectable_count(c), "excluded": c.excluded,
+             "sections": selectable_count(c) < c.leds or leds_per_section(c) > 1}
+            for i, c in enumerate(controllers) if c.leds > 0]
+
+
+def edit_exclusions(body):
+    """All positions are local to the device. Add or subtract from the current list under the scene lock."""
+    action, owner = body.get("action"), body.get("owner")
+    if not isinstance(owner, str) or not re.fullmatch(r"[a-zA-Z0-9-]{8,64}", owner):
+        raise StudioError("Invalid selection session.")
+    with ACTION:
+        if action == "stop":
+            if LOCATOR and LOCATOR["owner"] == owner:
+                stop_locator()
+            return {"stopped": True}
+        target = body.get("target")
+        if not isinstance(target, str) or "-" not in target:
+            raise StudioError("Choose a device.")
+        c, = map_selected(target)
+        active = locating(c)
+        if action in ("move", "keep") and (not active or active["owner"] != owner):
+            raise StudioError("Live selection ended. Restart it to see the lights.")
+        if action == "keep":
+            active["until"] = time.monotonic() + LOCATOR_SECONDS
+            return {"excluded": c.excluded}
+        first, last = body.get("first"), body.get("last")
+        count = selectable_count(c)
+        if type(first) is not int or type(last) is not int or not 1 <= first <= last <= count:
+            raise StudioError("Choose a valid range on this device.")
+        if action in ("start", "move"):
+            a, b = led_span(c, first, last)
+            width = c.bytes_per_led
+            white = bytes([0, 140, 140, 140] if width == 4 else [140, 140, 140])
+            block = bytes(a * width) + white * (b - a) + bytes((c.leds - b) * width)
+            if action == "start":
+                start_locator(c, owner, block)
+            else:
+                active["block"] = block
+                active["until"] = time.monotonic() + LOCATOR_SECONDS
+        elif action in ("exclude", "restore"):
+            if action == "exclude":
+                ranges = led_ranges((*c.excluded, (first, last)), count)
+            else:
+                # Subtracting a range may split a saved range into two.
+                ranges = tuple(pair for a, b in c.excluded for pair in
+                               ((a, min(b, first - 1)), (max(a, last + 1), b)) if pair[0] <= pair[1])
+            if ranges != c.excluded:
+                rewrite_device(c, excluded=ranges)
+                set_excluded(c, ranges)
+        else:
+            raise StudioError("Unknown LED selection action.")
+        return {"excluded": c.excluded}
 
 
 # ---------- setting up: finding the lights on the network and reading what they are ----------
@@ -2786,10 +3119,10 @@ def setup_controller(ip, name="", leds=0, bytes_per_led=3):
     for c in CONTROLLERS:
         if c.ip == ip:
             return c
-    if ip not in SETUP_SIGNINS:
-        SETUP_SIGNINS[ip] = Controller(name or ip, ip, leds, bytes_per_led)
-    SETUP_SIGNINS[ip].down = False                      # nothing in the background retries these: the wizard does
-    return SETUP_SIGNINS[ip]
+    # Two simultaneous searches must use the same sign-in and request lock.
+    c = SETUP_SIGNINS.setdefault(ip, Controller(name or ip, ip, leds, bytes_per_led))
+    c.down = False                                      # nothing in the background retries these: the wizard does
+    return c
 
 
 def setup_broadcast(seconds=2.5):
@@ -2878,7 +3211,7 @@ def setup_ask_each(hosts):
     return found
 
 
-def setup_describe(ip):
+def setup_describe(ip, test_pro=False):
     """What one device says about itself, or None if nothing Twinkly answers at that address."""
     c = setup_controller(ip)
     try:
@@ -2886,6 +3219,9 @@ def setup_describe(ip):
     except Exception:
         return None
     c.down = False                                          # it has just answered
+    mode = g.get("compatibility_mode")
+    mode = mode if mode in ("enabled", "disabled") else "unknown"
+    note("%s: Compatibility Mode in gestalt: %s" % (ip, mode), detail=True)
     info = {"ip": ip, "name": str(g.get("device_name") or ip)[:60], "product": str(g.get("product_code") or ""),
             "leds": int(g.get("number_of_led") or 0), "bytes": 4 if int(g.get("bytes_per_led") or 3) == 4 else 3,
             "profile": str(g.get("led_profile") or "RGB"), "frameRate": float(g.get("frame_rate") or 12),
@@ -2895,11 +3231,16 @@ def setup_describe(ip):
     if info["leds"] <= 0:
         return None
     try:
-        group = c.call("GET", "summary").get("group") or {}  # which group it belongs to, as set up in the Twinkly app
+        trial = test_pro and info["product"] == "TWPRO500WRLP" and not info["inUse"] and not info["scene"]
+        group = c.call("GET", "summary", test_pro=trial).get("group") or {}
         info["signedIn"] = True
         if group.get("mode") in ("master", "slave") and group.get("uid"):
             info["group"] = {"uid": str(group["uid"]), "leader": group["mode"] == "master",
                              "offset": int(group.get("offset") or 0), "size": int(group.get("size") or 0)}
+    except SignInError as e:
+        info["signInError"] = str(e)
+        info["signInStatus"] = e.status
+        info["compatibilityMode"] = mode
     except (ControllerError, ValueError, TypeError):
         pass
     return info
@@ -2932,19 +3273,110 @@ def setup_find(extra):
     return {"devices": devices, "choices": choices, "inUse": [c.ip for c in CONTROLLERS if c.kind == "twinkly"]}
 
 
-def setup_read(ips):
+PRO_START = "/xled/v2/security/handshake/start"
+
+
+def pro_reply_shape(data):
+    """For a protobuf reply, keep only the sizes of its top-level byte fields, never their contents."""
+    stream = io.BytesIO(data)
+
+    def number():
+        value = 0
+        for shift in range(0, 70, 7):
+            byte = stream.read(1)
+            if not byte:
+                break
+            value |= (byte[0] & 127) << shift
+            if byte[0] < 128:
+                return value
+        raise ValueError
+
+    sizes = []
+    try:
+        while stream.tell() < len(data):
+            field, kind = divmod(number(), 8)
+            if not 1 <= field <= 255 or len(sizes) >= 16:
+                return ""
+            if kind == 0:
+                number()                     # skip a scalar without recording its value
+            elif kind == 2:
+                length = number()
+                if length > len(data) - stream.tell():
+                    return ""
+                sizes.append("%d=%d" % (field, length))
+                stream.seek(length, 1)
+            else:
+                return ""
+    except ValueError:
+        return ""
+    return ", byte field lengths " + ", ".join(sizes) if sizes else ""
+
+
+def setup_pro_test(c, mode):
+    """Test the opening exchange only. Even a 200 is not a verified session."""
+    with c.lock:
+        if c.token:
+            return "A new session is available. Try again."
+        # Ask only the selected controller. No proxies, redirects or v1 credentials.
+        conn = HTTPConnection(c.ip, timeout=RETRY_TIMEOUT)
+        firmware = "unknown"
+        try:
+            conn.request("GET", "/xled/v1/fw/version")
+            with conn.getresponse() as resp:
+                if resp.status == 200:
+                    reply = json.loads(resp.read(1024))
+                    version = reply.get("version") if isinstance(reply, dict) else None
+                    if isinstance(version, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+){1,4}", version):
+                        firmware = version
+        except (ValueError, OSError, HTTPException):
+            pass                            # a missing firmware version should not stop the test
+        finally:
+            conn.close()
+        note("%s TWPRO500WRLP: firmware %s, Compatibility Mode %s. Testing POST %s." %
+             (c.ip, firmware, mode, PRO_START))
+        try:
+            conn.request("POST", PRO_START, secure.twinkly_start(), {"Content-Type": "application/x-protobuf"})
+            with conn.getresponse() as resp:
+                status = resp.status
+                kind = resp.headers.get_content_type()
+                if kind not in ("application/x-protobuf", "application/protobuf", "application/json", "text/plain"):
+                    kind = "other"
+                # Never log controller data, keys, or response headers. Bound even an unexpected reply.
+                data = resp.read(4097)
+                shape = pro_reply_shape(data) if len(data) <= 4096 and kind.endswith("protobuf") else ""
+                note("%s POST %s returned HTTP %d (%s, %s bytes%s). No v2 session was established." %
+                     (c.ip, PRO_START, status, kind, len(data) if len(data) <= 4096 else "over 4096", shape))
+                return "The v2 handshake test returned HTTP %d. Studio is still signed out." % status
+        except (OSError, HTTPException, ValueError) as e:
+            note("%s POST %s did not complete (%s)." % (c.ip, PRO_START, type(e).__name__))
+            return "The v2 handshake test did not complete."
+        finally:
+            conn.close()
+
+
+def setup_read(ips, test_pro=False):
     """Reads everything needed to use these devices, in this order: what each is, its 3D map and how its string is
     split. Read-only. Returns the settings and mapping that setup_save would store, plus a short report."""
     if not ips or len(ips) > 16 or len(set(ips)) != len(ips) or not all(home_address(ip) for ip in ips):
         raise StudioError("Choose the lights to set up first.")
     controllers, devices, strings, coords, report, offset = [], [], [], [], [], 0
     for ip in ips:
-        d = setup_describe(ip)
+        d = setup_describe(ip, test_pro=test_pro and len(ips) == 1)
         if not d:
             raise StudioError("Nothing answered at %s. Check the lights are powered on and connected to WiFi." % ip)
+        # Group information is optional, but a refused sign-in would just be repeated for the map.
+        if d.get("signInError"):
+            message = "%s: %s" % (d["name"], d["signInError"])
+            # Beta only. No test during searches, playback, group reads or map refreshes.
+            if (test_pro and len(ips) == 1 and d["product"] == "TWPRO500WRLP"
+                    and not d["inUse"] and not d["scene"] and d["signInStatus"] in (401, 403)):
+                message += " " + setup_pro_test(setup_controller(ip), d["compatibilityMode"])
+            raise StudioError(message)
         c = setup_controller(ip)
         try:
             layout = c.call("GET", "led/layout/full")
+        except SignInError as e:
+            raise StudioError("%s: %s" % (d["name"], e)) from e
         except ControllerError as e:
             raise StudioError("%s would not give its map (%s)." % (d["name"], e))
         points = layout.get("coordinates") or []
@@ -2961,6 +3393,8 @@ def setup_read(ips):
             parts = [(0, d["leds"])]                        # the device did not say: treat it as one piece
         strings += [[offset + a, n] for a, n in parts]
         controllers.append({"name": d["name"], "ip": ip, "leds": d["leds"], "bytes": d["bytes"]})
+        if c.empty_verify:
+            controllers[-1]["emptyVerify"] = True
         devices.append({"name": d["name"], "ip": ip, "product": d["product"], "leds": d["leds"], "offset": offset,
                         "profile": "RGBW" if d["bytes"] == 4 else "RGB", "frameRate": d["frameRate"], "movieCapacity": d["movieCapacity"]})
         source = str(layout.get("source") or "")
@@ -3533,6 +3967,9 @@ def setup_parts(body):
                     elif item["leds"] > max(govee.MOST, sure):
                         return None                     # every LED its own color: never more than a frame may hold
             known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
+            if (not item.get("kind") and layout["devices"][len(controllers)].get("product") == "TWPRO500WRLP"
+                    and c.get("emptyVerify", getattr(known, "empty_verify", False)) is True):
+                item["emptyVerify"] = True              # only the format, never the session
             if known is not None and getattr(known, "uid", ""):
                 item["uid"] = known.uid                 # the device's own name, found earlier: kept
             spacing = tidy_spacing(c.get("spacing")) or (getattr(known, "spacing", 0) if known is not None else 0)
@@ -3547,7 +3984,7 @@ def setup_parts(body):
               and len(layout["devices"]) == len(controllers)
               and all(d["ip"] == c["ip"] and int(d["leds"]) == c["leds"] for d, c in zip(layout["devices"], controllers))
               and all(len(s) == 2 and 0 <= int(s[0]) and int(s[1]) > 0 and int(s[0]) + int(s[1]) <= total for s in layout["strings"]))
-    except (KeyError, ValueError, TypeError, OverflowError, AttributeError):
+    except (KeyError, IndexError, ValueError, TypeError, OverflowError, AttributeError):
         ok = False
     return (controllers, layout, total) if ok else None
 
@@ -3584,6 +4021,15 @@ def setup_save(body):
             if not os.path.exists(os.path.join(LAYOUT_BACKUPS, "layout-original.json")):
                 shutil.copyfile(LAYOUT, os.path.join(LAYOUT_BACKUPS, "layout-original.json"))
             shutil.copyfile(LAYOUT, os.path.join(LAYOUT_BACKUPS, "layout-%s.json" % stamp))
+        # Keep exclusions on the same device when setup is saved again, even if devices moved
+        # in the list. A change to how its LEDs are addressed needs a new selection.
+        old = {c.ip: c for c in CONTROLLERS}
+        for item in controllers:
+            known = old.get(item["ip"])
+            if (known and known.excluded and known.leds == item["leds"] and known.kind == item.get("kind", "twinkly")
+                    and (getattr(known, "frame", 0) or known.leds) == item.get("frame", item["leds"])
+                    and getattr(known, "channels", None) == item.get("channels")):
+                item["excluded"] = known.excluded
         config = dict(CONFIG)
         config["controllers"] = controllers
         config.setdefault("port", 8080)
@@ -3592,7 +4038,6 @@ def setup_save(body):
                 f.write(content)
             swap_in(path + ".tmp", path)
         CONFIG = config
-        old = {c.ip: c for c in CONTROLLERS}
         old.update({ip: c for ip, c in SETUP_SIGNINS.items() if ip not in old})
         fresh = []
         for c in controllers:                               # keep the sign-in each device already has
@@ -3960,7 +4405,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif sub == "api/setup/find":
                     self._send(200, setup_find(ips))
                 elif sub == "api/setup/read":
-                    self._send(200, setup_read(ips))
+                    self._send(200, setup_read(ips, test_pro=body.get("testPro") is True))
                 elif sub == "api/setup/save":
                     self._send(200, setup_save(body))
                 else:
@@ -4025,6 +4470,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, f.read(), "text/html; charset=utf-8")
         elif self.path == "/api/state":
             self._send(200, get_state())
+        elif self.path == "/api/redraw":
+            self._send(200, get_state(redraw_only=True))
         elif self.path == "/api/map":
             self._send(200, map_about())
         elif self.path == "/api/backup":
@@ -4110,12 +4557,19 @@ class Handler(BaseHTTPRequestHandler):
             except (ValueError, StudioError):
                 self._send(400, {"error": "Bad request."})
             return
-        if self.path in ("/api/map/flash", "/api/map/save", "/api/map/pass", "/api/map/show"):     # mapping the lights with the phone's camera
+        # Mapping the lights with the phone's camera.
+        mapping = {"/api/map/flash": map_flash, "/api/map/pass": map_pass, "/api/map/show": map_show,
+                   "/api/map/save": map_save, "/api/map/shape": map_shape}
+        if self.path in mapping:
             try:
                 body = json.loads(self._upload(4 * 1024 * 1024) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError
-                self._send(200, {"/api/map/flash": map_flash, "/api/map/pass": map_pass, "/api/map/show": map_show, "/api/map/save": map_save}[self.path](body))
+                target = self.headers.get("X-Map-Target")
+                if (target is not None) != ("X-Scene" in self.headers):
+                    raise StudioError("Choose the lights again.")
+                controllers = map_selected(target)
+                self._send(200, mapping[self.path](body, controllers))
             except ValueError:
                 self._send(400, {"error": "Bad request."})
             except (StudioError, ControllerError) as e:
@@ -4149,6 +4603,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/library/"):
             uid, query = self._target("/api/library/")
             raw = self._upload(MAX_DESIGN) if uid else None
+            if "X-Map-Mark" in self.headers and self.headers["X-Map-Mark"] != map_mark():
+                self._send(409, {"error": "The map changed while drawing."})
+                return
             problem = "Bad design" if raw is None else save_design(uid, query, raw)
             if problem:
                 self._send(400, {"error": problem})

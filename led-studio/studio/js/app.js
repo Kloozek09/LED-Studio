@@ -8,6 +8,7 @@ import { ask, tell, askText } from './dialogs.js';
 import { createSolids } from './solid.js';
 import { createShows } from './shows.js';
 import { qrSvg } from './qr.js';
+import { openExclusions } from './exclusions.js';
 
 const VIEW_KEY = 'led-studio-view';       // the view options, remembered between visits
 try {
@@ -1297,7 +1298,7 @@ function renderTools() {
     ico.innerHTML = t.icon;
     const about = Array.isArray(t.about) ? el('ul', {}, ...t.about.map((line) => el('li', { textContent: line }))) : el('p', { textContent: t.about });
     const card = el('button', { type: 'button', className: 'tool-card' }, ico, el('strong', { textContent: t.name }), about, el('span', { className: 'go', textContent: 'Open' }));
-    card.addEventListener('click', () => selectEffect(t));
+    card.addEventListener('click', () => t.open ? t.open() : selectEffect(t));
     grid.append(card);
   }
 }
@@ -1312,6 +1313,9 @@ async function loadMine() {
 // the far end of every strand, one color per controller, so both ends of the same string can be spotted.
 
 const TOOLS = [
+  { id: 'tool:exclude', name: 'Exclude LEDs', kind: 'tool', open: () => openExclusions(),
+    about: 'Keep individual LEDs or a range dark in every LED Studio design. Preview the selection on your lights.',
+    icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="4" cy="12" r="2"/><circle cx="12" cy="12" r="4"/><path d="m9 15 6-6"/><circle cx="20" cy="12" r="2"/></svg>' },
   { id: 'tool:ends', name: 'Find strand ends (Twinkly only for now)', kind: 'tool',
     about: 'Lights the far end of every strand in its own color, so you can see where each string stops. Handy when the lights come down.',
     icon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c3-9 6 3 9-6s4-5 7-6"/><circle cx="4" cy="18" r="1.6"/><circle cx="20" cy="6" r="1.6"/></svg>' },

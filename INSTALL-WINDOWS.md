@@ -1,3 +1,5 @@
+> **Stable installation guide.** To test v1.392 beta4 in a separate folder, use the [beta instructions](README.md#try-beta4).
+
 # Install on Windows
 
 For a Windows 10 or 11 PC that is **on the same network as your lights** (the same WiFi or router) and stays switched on while you want to use them.

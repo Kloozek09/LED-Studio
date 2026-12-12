@@ -1,3 +1,5 @@
+> **Stable installation guide.** To test v1.392 beta4 in a separate folder, use the [beta instructions](README.md#try-beta4).
+
 # Install on Linux (Ubuntu, Debian, Raspberry Pi)
 
 For a computer that is **on the same network as your lights** and stays switched on: a small PC, a home server or a Raspberry Pi. It needs Python 3, which Ubuntu (20.04 or newer), Debian and Raspberry Pi OS already have. Nothing else is needed.

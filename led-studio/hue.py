@@ -29,7 +29,6 @@ except ImportError:                                 # a Python built without it:
 import dtls_psk
 
 # The ports a bridge uses. They can be moved for testing against a pretend bridge on the same machine.
-HTTP_PORT = int(os.environ.get("LED_STUDIO_HUE_HTTP", 80))
 HTTPS_PORT = int(os.environ.get("LED_STUDIO_HUE_HTTPS", 443))
 STREAM_PORT = int(os.environ.get("LED_STUDIO_HUE_STREAM", 2100))
 APP_NAME = "led_studio#server"                      # how this program is listed among the bridge's apps
@@ -69,7 +68,7 @@ class HueError(Exception):
 def bridge_info(ip, timeout=4):
     """What the bridge at an address says about itself, or None if there is no bridge there."""
     try:
-        with _direct().open("http://%s:%d/api/0/config" % (ip, HTTP_PORT), timeout=timeout) as r:
+        with _direct().open("https://%s:%d/api/0/config" % (ip, HTTPS_PORT), timeout=timeout) as r:
             d = json.loads(r.read().decode())
     except (OSError, ValueError, http.client.HTTPException):
         return None
@@ -116,8 +115,11 @@ def find_bridges(seconds=2.5):
 def pair(ip, timeout=6):
     """Asks the bridge to let this program in. Returns {"key", "client_key"} once its button has been pressed in
     the last half minute, or None while it has not."""
+    if ssl is None:
+        raise HueError("This computer's Python cannot make secure connections, which a Hue bridge needs.")
+    # Go directly to HTTPS. Following a bridge's HTTP redirect can turn this POST into a GET.
     ask = json.dumps({"devicetype": APP_NAME, "generateclientkey": True}).encode()
-    req = urllib.request.Request("http://%s:%d/api" % (ip, HTTP_PORT), data=ask, method="POST", headers={"Content-Type": "application/json"})
+    req = urllib.request.Request("https://%s:%d/api" % (ip, HTTPS_PORT), data=ask, method="POST", headers={"Content-Type": "application/json"})
     try:
         with _direct().open(req, timeout=timeout) as r:
             reply = json.loads(r.read().decode())

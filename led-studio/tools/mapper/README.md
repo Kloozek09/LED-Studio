@@ -3,16 +3,19 @@
 `studio/js/mapper.js` works out where the parts of a light are from film of it: the light flashes a short code, a
 camera films it from one place (a flat map) or from several places round it (a 3D map). These tools try it on
 pretend lights filmed by a pretend camera, where the truth is known. None of them talks to a real light or camera,
-and none is part of LED Studio as it runs. They need Node (any recent version) and nothing else.
+and none is part of LED Studio as it runs. The film tests use a recent version of Node. The device selection
+tests use Python 3 with its standard library.
 
 | Tool | What it does |
 | --- | --- |
+| `python tools/mapper/targets.py` | Tests device and scene selection, grouped LEDs, setup changes and saving a device map without moving its neighbors. |
 | `node tools/mapper/bench.mjs all` | Every case; exits 1 if any falls short of its mark. `geometry`, `flat` or `round` runs one group; `seeds=5` tries each case five times; `only=tree` picks cases by name. |
 | `node tools/mapper/stress.mjs` | One difficulty at a time (shake, grain, distance, glare, reflections, slow cameras, a late light), turned up until the reader fails. |
 | `node tools/mapper/look.mjs curtain 100 rough 2` | One film, closely: how each frame was steadied against what the camera really did, and which parts came out wrong. |
 | `node tools/mapper/walk.mjs dome 80 phone 4 90 1` | One walk round a light, closely: each film, the cameras the answer found, the error. |
 | `node tools/mapper/lit.mjs scene=tree parts=200 seeds=10 size=2` | Passes filmed as real ones are: a lit, cluttered room, hand-held, the film cut and the reader told when the code is due, as the phone does it. `reader=tools/mapper/saved/...` reads with another copy of the mapper, to set one against another. |
 | `node tools/mapper/steady.mjs map-passes` | Real passes kept by the server: the 3D map from the first 2, 3, 4... of each session, how well it fits, how long it took, how far lights moved from one map to the next. `solver=tools/mapper/saved/...` for another copy of the mapper. |
+| `node tools/mapper/recording.mjs` | Tests missing recorder events, stalled playback, cleanup and retrying the same film without flashing twice. |
 
 `sim.mjs` holds the pretend lights (a strip round a window, lights along the eaves, a curtain, bulbs over a patio, a
 net over a shrub, a string up a tree, a cone tree of wire, a string round a bush) and the pretend camera, which adds
@@ -183,7 +186,8 @@ and what was changed for each:
   camera can do. The film is now a recording (`recordClip`: MediaRecorder, the phone's own encoder, nothing done
   to each frame while it runs), and its frames are read out afterwards (`clipFrames`: played back, held still on
   each frame wanted, each with its own time in the film). The recording is held in memory only and let go when
-  its frames have been taken. Taking frames live is the fallback, for a browser that cannot record.
+  its frames have been taken. If playback stalls, the phone tries the same film once more. Taking frames live
+  is the fallback for a browser that cannot record, or a choice for one pass after recording or playback fails.
 - **The progress display got into the film.** With the lights showing red, yellow and green between passes, each
   film began with every light lit, where the reader takes whatever is before the code for dark. The page asks
   for a full second of dark before the code (`lead`) and takes no frames from before that dark.

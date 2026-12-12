@@ -1,5 +1,14 @@
 # Changelog
 
+## LED Studio v1.392 beta4
+
+- Switch devices or scenes with one tap in the mobile menu. Each row has a gear for strand tools.
+- Exclude individual LEDs or ranges in Studio Tools or on your phone. Preview the selection, save it and restore it later.
+- Choose a device or a whole scene inside Map lights. The remote keeps its current selection.
+- Retry stalled camera playback with the same recording. Keep normal recording quality and offer frame-by-frame capture as a manual retry.
+- Connect directly over HTTPS when identifying and pairing Hue bridges to keep the pairing request intact.
+- Show which step failed during Twinkly sign-in and try an alternate verification format on eligible TWPRO500WRLP controllers. Pro support is experimental.
+
 ## LED Studio 1.392
 
 - Fixed: changing a preset's settings in mobile view and pressing "Save & Apply" now applies to every device in the sync group, not just the one the phone is showing.
