@@ -83,7 +83,7 @@ function keepHeight() {
 // pictures there move to match without being drawn again. (Nothing changes there if they already match.)
 async function sendShape(sceneId, layout) {
   const coords = Float64Array.from(layout.coords), dots = thumbDots(coords, layout.ledCount, sceneShape(coords, layout.strings, layout.tall));
-  await fetch('api/remote/shape', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': sceneId }, body: JSON.stringify({ count: dots.leds.length, xy: dots.xy }) });
+  await fetch('api/remote/shape', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': sceneId, ...(layout.revision ? { 'X-Map-Mark': layout.revision } : {}) }, body: JSON.stringify({ count: dots.leds.length, xy: dots.xy }) });
 }
 // Puts the main picture into the shape of the scene on screen. Called when the page opens and when the map changes.
 function applyShape() {
@@ -904,8 +904,9 @@ async function drawFor(script, layout, overrides, sceneId, job, edited) {
 
 // Stores one drawn design on a scene's mobile view: its frames, its picture, and its script and settings.
 async function uploadDesign(name, a, layout, script, settings, sceneId) {
-  const to = { 'X-Scene': sceneId };
+  const to = { 'X-Scene': sceneId, 'X-Map-Mark': layout.revision };
   let res = await fetch('api/remote/design?name=' + encodeURIComponent(name) + '&fps=' + a.fps, { method: 'POST', headers: to, body: a.data });
+  if (res.status === 409) { publishing.again = true; throw new Error('Map changed. Refreshing designs.'); }
   if (!res.ok) { throw new Error(await res.text()); }
   const r = await res.json();
   const p = previewOf(a, Float64Array.from(layout.coords), sceneId, layout);
@@ -917,12 +918,18 @@ async function uploadDesign(name, a, layout, script, settings, sceneId) {
   }
   for (const [path, body] of sends) {
     res = await fetch(path, { method: 'POST', headers: to, body });
+    if (res.status === 409) { publishing.again = true; throw new Error('Map changed. Refreshing designs.'); }
     if (!res.ok) { throw new Error(await res.text()); }
   }
   return r;
 }
 
-const sceneLayout = async (s) => (s.id === scenes.current && state.layout ? state.layout : await (await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } })).json());
+// Fetch the revision and coordinates together. A phone may have remapped this scene since Studio opened.
+async function sceneLayout(s) {
+  const res = await fetch('api/remote/layout', { headers: { 'X-Scene': s.id } });
+  if (!res.ok) { throw new Error('Could not read the current map.'); }
+  return res.json();
+}
 
 // Goes through every scene and puts on its mobile view whatever is missing or was made from an older script.
 // force: redraw everything (the lights' mapping has changed, so every design has to be drawn again).
@@ -942,6 +949,7 @@ async function publishAll(force) {
       const todo = status.filter((x) => all || x.state !== 'ok');
       let layout = null;
       try { layout = await sceneLayout(s); } catch (err) { if (todo.length) { failed.push(`${s.name} (its lights have no map yet)`); } continue; }      // the other scenes still get theirs
+      to['X-Map-Mark'] = layout.revision;
       try { await sendShape(s.id, layout); } catch (err) { /* its pictures stay as they were until the next time */ }
       if (!todo.length) { continue; }
       for (const x of todo) {
@@ -949,6 +957,7 @@ async function publishAll(force) {
         // one that is taken is left to whoever has it)
         try {
           const claim = await fetch('/api/redraw', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, to), body: JSON.stringify({ id: x.id, by: publishing.by }) });
+          if (claim.status === 409) { publishing.again = true; break; }
           if (claim.ok && (await claim.json()).ok === false) { continue; }
         } catch (err) { /* an older server, or it did not answer: drawn all the same */ }
         publishNote(`Putting effects on the mobile view… ${++done}`);
@@ -978,7 +987,9 @@ async function publishCurrent() {
     for (const s of scenes.list.filter((x) => x.setup)) {
       const layout = await sceneLayout(s);
       const whole = !!(compositionOf(script) || {}).room;
-      const a = s.id === scenes.current && !whole ? Object.assign({ ledCount: layout.ledCount }, shown) : (await drawFor(script, layout, settings, s.id, job)).anim;
+      const unchanged = s.id === scenes.current && !whole && state.layout &&
+        layout.coords.length === state.layout.coords.length && layout.coords.every((v, i) => v === state.layout.coords[i]);
+      const a = unchanged ? Object.assign({ ledCount: layout.ledCount }, shown) : (await drawFor(script, layout, settings, s.id, job)).anim;
       await uploadDesign(name, a, layout, script, settings, s.id);
     }
     publishNote(`"${name}" updated on the mobile view.`, 'good');
@@ -2607,8 +2618,8 @@ function bindUi() {
     } else {
       const dev = state.layout.devices.find((d) => i >= d.offset && i < d.offset + d.leds), c = state.coords;
       if (!dev || 3 * i + 2 >= c.length) { tip.hidden = true; return; }
-      tip.append(el('b', { textContent: 'LED ' + i }),
-        el('span', { textContent: ` · ${dev.name} #${i - dev.offset} · x ${c[3 * i].toFixed(2)}  y ${c[3 * i + 1].toFixed(2)}  z ${c[3 * i + 2].toFixed(2)}` }));
+      tip.append(el('b', { textContent: 'LED ' + (i + 1) }),
+        el('span', { textContent: ` · ${dev.name} #${i - dev.offset + 1} · x ${c[3 * i].toFixed(2)}  y ${c[3 * i + 1].toFixed(2)}  z ${c[3 * i + 2].toFixed(2)}` }));
     }
     tip.hidden = false;
     const x = Math.min(e.clientX - r.left + 14, r.width - tip.offsetWidth - 8);

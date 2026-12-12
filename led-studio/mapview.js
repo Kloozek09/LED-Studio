@@ -230,13 +230,36 @@ function camNote(m, text, bar) {
 const giveBack = (m) => post(m, 'api/map/flash', { stop: true }).catch(() => {});
 const post = async (m, path, body) => {
   if (!m.alive && !body.stop) { throw new Error('Mapping closed.'); }
-  if (path === 'api/map/show' || path === 'api/map/flash') { m.touched = true; }
+  const lighting = path === 'api/map/show' || path === 'api/map/flash';
+  if (lighting) { m.touched = true; }
   const headers = { 'Content-Type': 'application/json', 'X-Scene': m.about.scene, 'X-Map-Target': m.about.target };
-  const res = await fetch(path, { method: 'POST', headers, body: JSON.stringify(body) });
-  if (res.status === 401) { location.reload(); }                   // the PIN is wanted again
-  const said = await res.json().catch(() => ({}));
-  if (!res.ok) { throw new Error(said.error || 'The server did not answer.'); }
-  return said;
+  const controller = new AbortController();
+  const signal = lighting && !body.stop && m.capture ? m.capture.signal : null;
+  const request = async () => {
+    const res = await fetch(path, { method: 'POST', headers, signal: controller.signal,
+      body: JSON.stringify(lighting ? { ...body, session: m.session } : body) });
+    if (res.status === 401) { location.reload(); }
+    const said = await res.json();
+    if (!res.ok) { throw new Error(said.error || 'The server did not answer.'); }
+    return said;
+  };
+  // Bound the whole lighting command, including a response body that stops arriving.
+  // Never retry a flash automatically. It might already have started on the server.
+  if (!lighting) { return request(); }
+  let timer, cancel;
+  const limit = new Promise((_, reject) => {
+    const fail = (message) => { reject(new Error(message)); controller.abort(); };
+    cancel = () => fail('Mapping closed.');
+    timer = setTimeout(() => fail('The lights did not answer in time. Check the connection and retry.'), 20000);
+    if (signal) { signal.addEventListener('abort', cancel, { once: true }); }
+  });
+  try {
+    if (signal && signal.aborted) { throw new Error('Mapping closed.'); }
+    return await Promise.race([limit, request()]);
+  } finally {
+    clearTimeout(timer);
+    if (signal) { signal.removeEventListener('abort', cancel); }
+  }
 };
 const wait = (seconds) => new Promise((ok) => setTimeout(ok, seconds * 1000));
 
@@ -244,6 +267,12 @@ const wait = (seconds) => new Promise((ok) => setTimeout(ok, seconds * 1000));
 
 function start(m) {
   const a = m.about;
+  const dark = a.devices.find((d) => d.slots && !d.parts);
+  if (dark) {
+    show(m, [el('p', { textContent: 'All LEDs on ' + dark.name + ' are excluded. Restore some LEDs or choose another device.' })],
+      [['Choose lights', () => picker(m), 'primary']]);
+    return;
+  }
   if (!a.parts) {
     show(m, [el('p', { textContent: 'The lights have not been set up yet. Set them up in LED Studio on a computer first.' })]);
     return;
@@ -509,7 +538,15 @@ async function flashAndWait(m) {
   const steps = m.plan.steps.map((s) => (colors
     ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
     : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
-  const said = await post(m, 'api/map/flash', { steps, level: m.level, lead: 1 });
+  let said;
+  try {
+    said = await post(m, 'api/map/flash', { steps, level: m.level, lead: 1 });
+    if (said.away && said.away.length) { throw new Error(said.away.join(' ') + ' Reconnect or map one device.'); }
+    if (!Number.isFinite(said.seconds) || said.seconds <= 0 || said.seconds > 48) { throw new Error('Invalid flash timing. Retry this pass.'); }
+  } catch (err) {
+    if (m.alive) { giveBack(m); }
+    throw err;
+  }
   // (when the first step is due, by this page's clock: the lights have been taken and stay dark this long first)
   m.lead = said.seconds - m.plan.seconds;
   m.codeAt = performance.now() / 1000 + m.lead;
@@ -817,16 +854,22 @@ function result(m, shot, view) {
 // A place for every LED, from a place for every part. A light that is sent fewer colors than it has LEDs has a run
 // of LEDs to each part: they are spread along the line from one part's place to the next, as the wire runs.
 export function ledPlaces(devices, parts) {
-  const filled = fillGaps(parts, parts.length), out = [];
+  const out = [];
   for (const d of devices) {
-    const mine = filled.slice(d.first, d.first + d.parts);
-    if (d.parts === d.leds) { out.push(...mine); continue; }
+    const seen = parts.slice(d.first, d.first + d.parts);
+    const first = seen.find(Boolean);
+    if (!first || (d.parts > 1 && !seen.some((p) => p && p.some((v, i) => v !== first[i])))) { return null; }
+    // Expand intentionally dark slots before estimating gaps. Never borrow a neighbor from another device.
+    const slots = d.indices ? Array(d.slots).fill(null) : seen;
+    if (d.indices) { d.indices.forEach((at, i) => { slots[at] = seen[i]; }); }
+    const mine = fillGaps(slots, slots.length);
+    if (mine.length === d.leds) { out.push(...mine); continue; }
     const gaps = [];
     for (let k = 1; k < mine.length; k++) { if (mine[k] && mine[k - 1]) { gaps.push(Math.hypot(...mine[k].map((v, i) => v - mine[k - 1][i]))); } }
     gaps.sort((a, b) => a - b);
     const usual = gaps[gaps.length >> 1] || 0;
     for (let j = 0; j < d.leds; j++) {
-      const f = Math.min(d.parts - 1, Math.max(0, (j + 0.5) * d.parts / d.leds - 0.5)), k = Math.min(d.parts - 1, Math.floor(f)), a = mine[k], b = mine[Math.min(d.parts - 1, k + 1)];
+      const f = Math.min(mine.length - 1, Math.max(0, (j + 0.5) * mine.length / d.leds - 0.5)), k = Math.min(mine.length - 1, Math.floor(f)), a = mine[k], b = mine[Math.min(mine.length - 1, k + 1)];
       if (!a || !b) { out.push(a || b || null); continue; }
       const apart = Math.hypot(...b.map((v, i) => v - a[i]));
       // (where the wire jumps, from the end of one strand to the start of the next, an LED stays with its own part)
@@ -866,7 +909,9 @@ async function finish(m, round) {
     words = [`${so.seen} of ${m.plan.parts} ${m.word} mapped`, left ? `${left} ${m.word} estimated placement` : '',
       so.loose.length ? `Pass ${so.loose.map((v) => v + 1).join(', ')} left out: did not line up with the others` : ''];
   }
-  if (m.alive) { preview(m, layout, words); }
+  if (!m.alive) { return; }
+  if (!layout) { ready(m, 'Too few points were visible on one device. Film it again or map one device at a time.'); return; }
+  preview(m, layout, words);
 }
 
 async function thumbnail(layout) {

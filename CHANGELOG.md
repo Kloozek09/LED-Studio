@@ -8,6 +8,10 @@
 - Retry stalled camera playback with the same recording. Keep normal recording quality and offer frame-by-frame capture as a manual retry.
 - Connect directly over HTTPS when identifying and pairing Hue bridges to keep the pairing request intact.
 - Show which step failed during Twinkly sign-in and try an alternate verification format on eligible TWPRO500WRLP controllers. Pro support is experimental.
+- Stop mapping when a selected device is unavailable or missing from the camera passes. Skip excluded LEDs when counting lights and estimate gaps within each device.
+- End stalled flash requests and keep a second phone’s mapping session independent. Reject redraws from an older map.
+- Match Studio LED numbers to the exclusion editor, keep exclusions in backups and prevent controller-stored movies from bypassing them in the remote.
+- Show independent connection status for devices with the same name. Restore startup on Python installations without SSL.
 
 ## LED Studio 1.392
 

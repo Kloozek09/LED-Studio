@@ -16,7 +16,6 @@ import json
 import os
 import secrets
 import socket
-import ssl
 import time
 
 DAYS = 397                                  # well inside what phones accept of a certificate (Apple: 825 days at most)
@@ -197,6 +196,7 @@ def context(folder):
         with open(about, "w", encoding="utf-8") as f:
             json.dump(said, f)
         fresh = True
+    import ssl
     made = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     made.minimum_version = ssl.TLSVersion.TLSv1_2
     made.load_cert_chain(cert, key)

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const reader = new URL('../../studio/js/mapper.js', import.meta.url);
 const page = readFileSync(new URL('../../mapview.js', import.meta.url), 'utf8')
   .replace("'./mapper.js'", JSON.stringify(reader.href)) + '\nexport { realFilm };\n//# sourceURL=mapview.js';
-const { realFilm, recordClip, clipFrames } = await import('data:text/javascript;base64,' + Buffer.from(page).toString('base64'));
+const { realFilm, recordClip, clipFrames, ledPlaces } = await import('data:text/javascript;base64,' + Buffer.from(page).toString('base64'));
 if (!globalThis.navigator) { globalThis.navigator = {}; }
 let now = 0, flashes = 0, recordings = 0, stops = 0, missing, videos = [], current;
 const timers = new Set(), urls = new Set();
@@ -133,3 +133,37 @@ for (const attempts of [['ok'], ['load', 'ok'], ['frozen', 'ok'], ['load', 'load
   clean();
 }
 console.log('Recording, playback, stalls, same-film retry and cleanup passed.');
+
+const devices = [0, 2, 4].map((first) => ({ first, parts: 2, leds: 2 }));
+const points = Array.from({ length: 6 }, (_, i) => [i, i, 0]);
+for (const { first } of devices) {
+  const missing = points.slice();
+  missing[first] = missing[first + 1] = null;
+  assert.equal(ledPlaces(devices, missing), null);
+  missing[first] = points[first];
+  assert.equal(ledPlaces(devices, missing), null);
+}
+const gap = ledPlaces([{ first: 0, parts: 2, leds: 3, indices: [0, 2], slots: 3 }], points);
+assert.deepEqual(gap.coords.slice(3, 6), [0, 0.5, 0]);
+
+const success = globalThis.fetch;
+for (const scenario of ['no reply', 'no body', 'closed', 'partial']) {
+  let signal;
+  const hung = new Promise(() => {});
+  m.capture = new AbortController();
+  globalThis.fetch = async (path, options) => {
+    if (JSON.parse(options.body).stop) { return { ok: true, json: async () => ({ stopped: true }) }; }
+    signal = options.signal;
+    if (scenario === 'closed') { m.capture.abort(); }
+    if (scenario === 'partial') { return { ok: true, json: async () => ({ seconds: 2, away: ['Fence offline'] }) }; }
+    return scenario === 'no body' ? { ok: true, json: () => hung } : hung;
+  };
+  await assert.rejects(realFilm(m), scenario === 'partial' ? /Fence offline/ : scenario === 'closed' ? /closed/ : /in time/);
+  if (scenario !== 'partial') { assert(signal.aborted); }
+  clean();
+}
+globalThis.fetch = success;
+videos = ['ok'];
+await realFilm(m);
+clean();
+console.log('Flash timeout, cancellation, recovery, exclusions and missing devices passed.');

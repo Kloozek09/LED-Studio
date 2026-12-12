@@ -30,7 +30,9 @@ If your strand crosses a doorway, choose **Range** and mark the first and last L
   <img src="docs/beta4/restore.png" width="39%" alt="Single LED 4 and range 50 through 74 with separate Restore controls">
 </p>
 
-**Studio → Tools → Exclude LEDs** opens the same controls on your computer. LED Studio saves exclusions per device and applies them to effects it plays.
+**Studio → Tools → Exclude LEDs** opens the same controls on your computer. The first LED on each device is #1. Backups include saved ranges. Restoring adds them to the exclusions on matching devices.
+
+LED Studio keeps excluded LEDs dark while streaming. With exclusions active, choose a Studio effect instead of a movie stored on the Twinkly controller. If no Studio effect was previously selected, choose one to turn the lights on. Other apps and the controller itself can still light the strand when Studio loses control.
 
 <p><img src="docs/beta4/studio.png" width="100%" alt="Studio Tools showing the saved Fence exclusion and the option to restore LEDs 50 through 74"></p>
 

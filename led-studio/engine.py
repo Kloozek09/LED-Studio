@@ -338,7 +338,9 @@ class Controller:
         self.call("POST", "led/mode", {"mode": mode})
 
     def end_live(self):
-        """Called when the feed stops. These devices fall back to their own effect by themselves."""
+        """Prevent automatic fallback to an unmasked movie when we still own the live feed."""
+        if getattr(self, "excluded", ()) and self.ready() and self.mode() == "rt":
+            self.set_mode("off")
 
     def set_brightness(self, value):
         self.call("POST", "led/out/brightness", {"mode": "enabled", "type": "A", "value": value})
@@ -1025,7 +1027,7 @@ def on_all(fn, controllers=None):
     results, errors = {}, []
     for c, fut in futures:
         try:
-            results[c.name] = fut.result()
+            results[c] = fut.result()
         except ControllerError as e:
             errors.append(str(e))
     return results, errors
@@ -1495,6 +1497,16 @@ def adopt_marks():
 REDRAW = {"held": {}, "failed": {}}       # design -> (which page, until when);  design -> the map it could not be drawn for
 
 
+class MapChanged(Exception):
+    pass
+
+
+def check_map(expected):
+    """Call with ACTION held, the same lock used to replace the layout."""
+    if expected is not None and expected != map_mark():
+        raise MapChanged("The map changed while drawing.")
+
+
 def redraw_claim(body):
     """{"id": a design, "by": a page's own mark}: may that page draw the design again now? {"ok": True} if no other
     page has said so within the last minute and a half. With "failed": True, the page could not draw it."""
@@ -1502,15 +1514,20 @@ def redraw_claim(body):
     if not DESIGN_ID.match(uid) or not who:
         raise StudioError("Bad request.")
     now = time.monotonic()
+    here = map_mark()
     with MEMORY_LOCK:
+        held = REDRAW["held"].get(uid)
+        if held and held[2] != here:
+            held = None
         if body.get("failed"):
-            REDRAW["failed"][uid] = map_mark()
+            if not held or held[0] != who:
+                return {"ok": False}
+            REDRAW["failed"][uid] = here
             REDRAW["held"].pop(uid, None)
             return {"ok": True}
-        held = REDRAW["held"].get(uid)
         if held and held[0] != who and held[1] > now:
             return {"ok": False}
-        REDRAW["held"][uid] = (who, now + 100)
+        REDRAW["held"][uid] = (who, now + 100, here)
         return {"ok": True}
 
 
@@ -1529,7 +1546,7 @@ def scene_mark():
 DESIGN_LOCK = threading.Lock()        # one design stored at a time
 
 
-def save_design(uid, query, raw):
+def save_design(uid, query, raw, expected=None):
     name = (query.get("name") or ["Design"])[0][:60]
     try:
         fps, frames = float(query["fps"][0]), int(query["frames"][0])
@@ -1537,12 +1554,12 @@ def save_design(uid, query, raw):
         return "The design is missing its frame rate or frame count."
     if not (0 < fps <= 60) or frames <= 0 or len(raw) != frames * sum(FRAME_SIZES):
         return "The design does not match these lights (expected %d bytes per frame)." % sum(FRAME_SIZES)
-    was_playing = STREAMER.current == uid
     # (Each file is written beside its place and then put there whole, one design at a time. Two pages may send the
     # same design at once: a phone drawing designs again for a new map, and LED Studio doing the same. Written
     # straight into place, the two could be left in pieces of each other, and a design of the wrong length is one
     # the mobile view no longer lists.)
-    with DESIGN_LOCK:
+    with DESIGN_LOCK, ACTION:
+        check_map(expected)
         frames_at, about_at = os.path.join(LIBRARY, uid + ".bin"), os.path.join(LIBRARY, uid + ".json")
         with open(frames_at + ".tmp", "wb") as f:
             f.write(raw)
@@ -1550,8 +1567,9 @@ def save_design(uid, query, raw):
             json.dump({"id": uid, "name": name, "fps": fps, "frames": frames, "map": map_mark(), "scene": scene_mark()}, f)
         swap_in(frames_at + ".tmp", frames_at)
         swap_in(about_at + ".tmp", about_at)
-    if was_playing:
-        with ACTION:                            # pick up the new version straight away
+        REDRAW["failed"].pop(uid, None)
+        REDRAW["held"].pop(uid, None)
+        if STREAMER.current == uid:              # pick up the new version only if still playing
             scenes, seconds = STREAMER.playlist, STREAMER.seconds
             STREAMER.stop()
             STREAMER.play(uid, scenes, seconds)
@@ -1616,7 +1634,7 @@ def get_state(redraw_only=False):
 
     results, errors = on_all(read)
     errors = list(dict.fromkeys(errors))            # each problem once
-    lead = next((results[c.name] for c in CONTROLLERS if c.name in results), None)
+    lead = next((results[c] for c in CONTROLLERS if c in results), None)
     current, is_on, brightness = None, False, 100
     hidden, on_lights = {h for h in recall().get("hidden", []) if isinstance(h, str)}, []
     if lead:
@@ -1637,8 +1655,8 @@ def get_state(redraw_only=False):
     if finding or previewing:
         current = None
     devices = [{"name": d["name"], "product": d["product"], "leds": d["leds"], "kind": d["kind"], "strands": len(d["strands"]),
-                "color": {"name": d["color"][0], "css": d["color"][1]} if d["color"] else None, "online": d["name"] in results}
-               for d in TREE]
+                "color": {"name": d["color"][0], "css": d["color"][1]} if d["color"] else None, "online": c in results}
+               for c, d in zip(CONTROLLERS, TREE)]
     if STREAMER.error:
         errors.append(STREAMER.error)
     designs = library_designs()
@@ -1693,7 +1711,7 @@ def return_tree():
         return STREAMER.play(before["id"], before.get("playlist"), before.get("seconds"))
     STREAMER.stop()
     mode = "off" if before.get("mode") == "off" else "movie"
-    _, errors = on_all(lambda c: c.set_mode(mode))
+    _, errors = on_all(lambda c: fallback_mode(c, mode))
     return errors
 
 
@@ -2000,7 +2018,58 @@ def health():
 
 # ---------- backup and restore: everything this program keeps, in one file ----------
 BACKUP_NAME = re.compile(r"^(library/[0-9A-Fa-f-]{8,40}\.(bin|json|js|settings)|previews/[0-9A-Fa-f-]{8,40}\.json|remote-state\.json"
-                         r"|studio/my-effects/[A-Za-z0-9 _\-()']{1,60}\.js|layout\.json)$")
+                         r"|studio/my-effects/[A-Za-z0-9 _\-()']{1,60}\.js|layout\.json|exclusions\.json)$")
+
+
+def exclusion_key(c, address=False):
+    # A Hue bridge can host several areas. Never copy pairing data into a backup.
+    key = [c.kind, c.ip if address else c.uid, getattr(c, "area", None),
+           c.leds, selectable_count(c), getattr(c, "channels", None)]
+    return hashlib.sha256(json.dumps(key).encode()).hexdigest()
+
+
+def backup_ranges():
+    return [{"device": exclusion_key(c) if c.uid else None, "address": exclusion_key(c, True),
+             "ranges": c.excluded} for c in CONTROLLERS if c.excluded]
+
+
+def read_ranges(content):
+    entries = json.loads(content)
+    if not isinstance(entries, list) or len(entries) > 16:
+        raise ValueError
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("ranges"), list):
+            raise ValueError
+        for key in ("address", "device"):
+            if key == "device" and entry.get(key) is None:
+                continue
+            if not isinstance(entry.get(key), str) or not re.fullmatch("[0-9a-f]{64}", entry[key]):
+                raise ValueError
+        ranges = entry["ranges"]
+        if not ranges or [list(pair) for pair in led_ranges(ranges, 5000)] != ranges:
+            raise ValueError
+    return entries
+
+
+def restore_ranges(entries):
+    def matches_device(c, entry):
+        if c.uid and entry.get("device"):
+            return entry["device"] == exclusion_key(c)
+        return entry["address"] == exclusion_key(c, address=True)
+
+    for entry in entries:
+        matches = [c for c in CONTROLLERS if matches_device(c, entry)]
+        if len(matches) != 1:
+            note("Skipped backup LED exclusions because the device could not be matched.")
+            continue
+        c, ranges = matches[0], entry["ranges"]
+        if ranges[-1][1] > selectable_count(c):
+            continue
+        # Restoring a library must never switch previously dark LEDs back on.
+        merged = led_ranges((*c.excluded, *ranges), selectable_count(c))
+        if merged != c.excluded:
+            rewrite_device(c, excluded=merged)
+            set_excluded(c, merged)
 
 
 def make_backup():
@@ -2011,6 +2080,9 @@ def make_backup():
             for name in sorted(os.listdir(base)):
                 if BACKUP_NAME.match(folder + "/" + name):
                     z.write(os.path.join(base, name), folder + "/" + name)
+        ranges = backup_ranges()
+        if ranges:
+            z.writestr("exclusions.json", json.dumps(ranges))
         if os.path.exists(MEMORY):
             z.write(MEMORY, "remote-state.json")
         # LED Studio's side: the effects made in it, and the tree's mapping
@@ -2030,11 +2102,16 @@ def restore_backup(raw):
         return None
     if not names:
         return None
-    files = []
+    files, ranges = [], []
     try:
         for info in names:
             if info.filename == "layout.json":
                 continue                            # the mapping is kept in the backup, but only LED Studio changes it
+            if info.filename == "exclusions.json":
+                if info.file_size > 1024 * 1024 or ranges:
+                    return None
+                ranges = read_ranges(z.read(info))
+                continue
             content = z.read(info)
             if info.filename == "remote-state.json" and not isinstance(json.loads(content), dict):
                 return None
@@ -2044,6 +2121,7 @@ def restore_backup(raw):
     with ACTION:
         playing, scenes, seconds = STREAMER.current, STREAMER.playlist, STREAMER.seconds
         STREAMER.stop()
+        restore_ranges(ranges)
         for name, content in files:
             base = HERE if name.startswith("studio/") else DATA
             os.makedirs(os.path.dirname(os.path.join(base, *name.split("/"))), exist_ok=True)
@@ -2080,6 +2158,15 @@ def set_favorite(uid, on):
     return []
 
 
+def native_blocked():
+    return any(c.kind == "twinkly" and getattr(c, "excluded", ()) for c in CONTROLLERS)
+
+
+def fallback_mode(c, mode):
+    # A controller-stored movie generates its own frames, beyond the reach of output_frame.
+    c.set_mode("off" if mode == "movie" and c.kind == "twinkly" and c.excluded else mode)
+
+
 def play(uid):
     with ACTION:
         pl = saved_playlist()
@@ -2087,6 +2174,9 @@ def play(uid):
         if os.path.exists(os.path.join(LIBRARY, uid + ".bin")):
             remember(library=uid, playlist=pl)
             return STREAMER.play(uid)
+
+        if native_blocked():
+            return ["Stored Twinkly effects cannot keep excluded LEDs dark. Choose an LED Studio effect."]
 
         def start(c):
             c.play_stored(uid)
@@ -2106,9 +2196,11 @@ def power(turn_on):
             return STREAMER.play(pl["ids"][0], pl["ids"], pl["seconds"])
         if turn_on and last and os.path.exists(os.path.join(LIBRARY, last + ".bin")):
             return STREAMER.play(last)
+        if turn_on and native_blocked():
+            return ["Choose an LED Studio effect to turn on the lights with excluded LEDs kept dark."]
         STREAMER.stop()
         mode = "movie" if turn_on else "off"
-        _, errors = on_all(lambda c: c.set_mode(mode))
+        _, errors = on_all(lambda c: fallback_mode(c, mode))
         return errors
 
 
@@ -2282,7 +2374,7 @@ def studio_remove_design(name):
     return {"removed": uid}
 
 
-def studio_send_design(raw, name, fps):
+def studio_send_design(raw, name, fps, expected=None):
     """Adds a design from the studio to the remote's library. The same name always gets the same id, so sending
     a design again replaces the earlier version. Nothing is written to the controllers."""
     name = name.strip()[:60]
@@ -2292,7 +2384,7 @@ def studio_send_design(raw, name, fps):
         raise StudioError("The lights have not been set up yet.")
     blocks, frames = split_frames(raw)
     uid = design_id(name)
-    problem = save_design(uid, {"name": [name], "fps": [repr(float(fps))], "frames": [str(frames)]}, b"".join(blocks))
+    problem = save_design(uid, {"name": [name], "fps": [repr(float(fps))], "frames": [str(frames)]}, b"".join(blocks), expected)
     if problem:
         raise StudioError(problem)
     return {"id": uid, "name": name, "frames": frames}
@@ -2454,31 +2546,35 @@ def map_give_way():
     if not thread or not thread.is_alive() or thread is threading.current_thread():
         return None
     MAPPING["handover"] = True                          # (the mapping is not to bring back what was playing)
-    MAPPING["stopped"] = (MAPPING["controllers"], time.monotonic())
+    MAPPING["stopped"] = (MAPPING["controllers"], MAPPING.get("owner"), time.monotonic())
     MAPPING["stop"].set()
     thread.join(8)
     note("The mapping screen's use of the lights was ended: something else is using them now")
     return MAPPING.get("was")
 
 
+def map_indices(c):
+    """Only address parts which can actually light up during a pass."""
+    hidden = {i for first, last in c.excluded for i in range(first - 1, last)}
+    return [i for i in range(selectable_count(c)) if i not in hidden]
+
+
 def map_runs(c):
-    """Which of a controller's LEDs each of its parts is: [(first, past the last)]."""
-    frame = getattr(c, "frame", 0) or c.leds
-    if c.kind == "govee" and 0 < frame < c.leds:
-        return [(j * c.leds // frame, (j + 1) * c.leds // frame) for j in range(frame)]
-    return [(j, j + 1) for j in range(c.leds)]
+    return [led_span(c, i + 1, i + 1) for i in map_indices(c)]
 
 
-def map_key(controllers):
+def map_key(controllers, camera=True):
     """Bind the phone's choice to the scene and the exact order and sizes of its devices."""
     setup = [(c.ip, c.kind, c.leds, getattr(c, "frame", 0), getattr(c, "channels", None)) for c in controllers]
+    if camera and any(c.excluded for c in controllers):
+        setup.append([c.excluded for c in controllers])
     raw = json.dumps([SCENE["id"], setup]).encode("utf-8")  # noqa: F821
     return hashlib.sha256(raw).hexdigest()[:24]
 
 
-def map_selected(target):
+def map_selected(target, camera=True):
     controllers = tuple(CONTROLLERS)
-    key = map_key(controllers)
+    key = map_key(controllers, camera)
     if target is None or target == key:  # older phones map the whole scene
         return controllers
     for i, c in enumerate(controllers):
@@ -2496,10 +2592,19 @@ def map_about():
         parts = len(map_runs(c))
         devices.append({"name": c.name, "kind": c.kind, "leds": c.leds, "parts": parts, "first": first,
                         "target": "%s-%d" % (key, i)})
+        if c.excluded:
+            devices[-1].update(indices=map_indices(c), slots=selectable_count(c))
         first += parts
     thread = MAPPING["thread"]
     return {"scene": SCENE["id"], "name": SCENE["name"](), "target": key,  # noqa: F821
             "parts": first, "leds": sum(c.leds for c in controllers), "devices": devices, "busy": bool(thread and thread.is_alive())}
+
+
+def map_owner(body):
+    owner = body.get("session", "")
+    if not isinstance(owner, str) or not re.fullmatch("[a-zA-Z0-9-]{0,64}", owner):
+        raise StudioError("Invalid mapping session.")
+    return owner
 
 
 def map_flash(body, controllers):
@@ -2508,11 +2613,12 @@ def map_flash(body, controllers):
     which green, which blue (a part in all three is white). Whatever was playing is stopped for it and comes back
     afterwards. Answers once the lights are taken and the first step is about to show, so the page knows how long
     to go on filming: {"seconds", "parts"}."""
+    owner = map_owner(body)
     if body.get("stop"):
         # Cancel even a brightness change still waiting for go_live(), without stopping another device.
-        MAPPING["stopped"] = (controllers, time.monotonic())
+        MAPPING["stopped"] = (controllers, owner, time.monotonic())
         with MAPPING["lock"]:
-            if controllers == MAPPING.get("controllers"):
+            if controllers == MAPPING.get("controllers") and owner == MAPPING.get("owner"):
                 MAPPING["stop"].set()
         return {"stopped": True}
     if not controllers:
@@ -2533,26 +2639,30 @@ def map_flash(body, controllers):
             raise ValueError
     except (KeyError, TypeError, ValueError):
         raise StudioError("Bad request.")
-    errors = map_start(controllers, steps, level, "flash", lead=lead)
+    errors = map_start(controllers, steps, level, "flash", asked=time.monotonic(), lead=lead, owner=owner)
     note("Flashing the mapping code: %d parts, %d steps, %.1f s" % (total, len(steps), sum(sec for sec, _ in steps)))
     return {"seconds": round(lead + sum(sec for sec, _ in steps), 2), "parts": total, "away": errors}
 
 
-def map_start(controllers, steps, level, kind, asked=None, lead=None):
+def map_start(controllers, steps, level, kind, asked=None, lead=None, owner=""):
     """Takes the lights and starts showing `steps` on them: the code ("flash"), or how far the mapping has got
     ("show"). A flash waits for nothing but another flash; a showing gives way to either, and what was playing
     before the first of them is remembered through all of them, to carry on with when the last is over."""
     def called_off():
-        target, when = MAPPING.get("stopped", (None, 0))
-        return asked is not None and controllers == target and when >= asked
+        target, session, when = MAPPING.get("stopped", (None, None, 0))
+        return asked is not None and controllers == target and session == owner and when >= asked
 
     with MAPPING["lock"]:
         if any(c not in CONTROLLERS for c in controllers):
             raise StudioError("The setup changed. Choose the lights again.")
+        if any(not map_indices(c) for c in controllers):
+            raise StudioError("A device has all its LEDs excluded. Restore LEDs or choose another device.")
         if called_off():
             return []
         thread = MAPPING["thread"]
         if thread and thread.is_alive():
+            if owner != MAPPING.get("owner") and not MAPPING["stop"].is_set():
+                raise StudioError("Another mapping session is using these lights. Finish it first.")
             if controllers != MAPPING["controllers"] and not MAPPING["stop"].is_set():
                 raise StudioError("Other lights in this scene are being mapped. Finish that mapping first.")
             if MAPPING.get("kind") != "show":
@@ -2574,15 +2684,19 @@ def map_start(controllers, steps, level, kind, asked=None, lead=None):
             STREAMER.stop()
         MAPPING["handover"] = False
         with STREAMER.gate:
-            _, errors = on_all(lambda c: c.go_live(), controllers)
-        if len(errors) == len(controllers) or called_off():
-            if called_off():                            # (taking the lights took a moment, and in it the screen was closed)
-                on_all(lambda c: c.end_live(), controllers)
+            live, errors = on_all(lambda c: c.go_live(), controllers)
+            cancelled = called_off()
+            if errors or cancelled:
+                on_all(lambda c: c.end_live(), list(live))
+        if errors or cancelled:
             if was:
                 STREAMER.play(*was)
-            if called_off():
+            if cancelled:
                 return []
-            raise StudioError(errors[0])
+            missing = ", ".join(c.name for c in controllers if c not in live)
+            raise StudioError("Could not start mapping %s. %s Check the connection or choose a single device." %
+                              (missing, errors[0]))
+        MAPPING["owner"] = owner
         stop = MAPPING["stop"] = threading.Event()
         MAPPING["kind"], MAPPING["was"] = kind, was
         MAPPING["controllers"] = controllers
@@ -2598,7 +2712,7 @@ def map_show(body, controllers):
     agreed on by two passes, green for one that is: a progress bar to walk along. With "b" as well (which show
     blue) a part in all three is white: the screen shows every light so while the brightness to map at is being
     chosen, and sends again as the slider moves, which changes what is showing without a break."""
-    asked = time.monotonic()
+    asked, owner = time.monotonic(), map_owner(body)
     if not controllers:
         raise StudioError("The lights have not been set up yet.")
     total = sum(len(map_runs(c)) for c in controllers)
@@ -2613,10 +2727,10 @@ def map_show(body, controllers):
     with MAPPING["lock"]:
         thread = MAPPING["thread"]
         if (thread and thread.is_alive() and MAPPING.get("kind") == "show"
-                and controllers == MAPPING["controllers"] and not MAPPING["stop"].is_set()):
+                and owner == MAPPING.get("owner") and controllers == MAPPING["controllers"] and not MAPPING["stop"].is_set()):
             MAPPING["blocks"], MAPPING["until"] = map_blocks(controllers, colors, level), time.monotonic() + seconds
             return {"shown": True, "seconds": seconds}
-    map_start(controllers, [(seconds, colors)], level, "show", asked)
+    map_start(controllers, [(seconds, colors)], level, "show", asked, owner=owner)
     return {"shown": True, "seconds": seconds}
 
 
@@ -2775,20 +2889,18 @@ def map_save(body, controllers):
             # The phone has only the selected device's points. Its thumbnails need the merged scene.
             saved["merged"] = {"coords": layout["coords"], "strings": layout["strings"],
                                "tall": layout.get("tall"), "mark": map_mark()}
-    # (with it, where the lights now are in the designs' small pictures, "shape": the pictures follow the new map at
-    # once. What each design shows on the lights is drawn again afterwards, by the page that made the map or by LED
-    # Studio.)
-    if not partial and isinstance(body.get("shape"), dict):
-        try:
-            saved["pictures"] = preview_shape(body["shape"])["changed"]
-        except StudioError:
-            pass
+        # Keep this update in the same map transaction as the save.
+        if not partial and isinstance(body.get("shape"), dict):
+            try:
+                saved["pictures"] = preview_shape(body["shape"])["changed"]
+            except StudioError:
+                pass
     return saved
 
 
 def map_shape(body, controllers):
     """Move existing thumbnails only if they still belong to the map just saved."""
-    with MAPS_LOCK:
+    with MAPS_LOCK, ACTION:
         if not controllers or not body.get("mark") or body["mark"] != map_mark():
             raise StudioError("The map changed.")
         return preview_shape(body)
@@ -2999,7 +3111,7 @@ def locate_idle(active, was_off):
         with STREAMER.gate:
             try:
                 c.end_live()
-                if was_off:
+                if was_off or (c.kind == "twinkly" and c.excluded):
                     c.set_mode("off")
             except ControllerError as err:
                 note("Could not restore %s after selecting LEDs: %s" % (c.name, err))
@@ -3042,7 +3154,7 @@ def start_locator(c, owner, block):
 
 def exclusion_devices():
     controllers = tuple(CONTROLLERS)
-    key = map_key(controllers)
+    key = map_key(controllers, camera=False)
     return [{"scene": SCENE["id"], "group": SCENE["name"](), "name": c.name,  # noqa: F821
              "target": "%s-%d" % (key, i), "count": selectable_count(c), "excluded": c.excluded,
              "sections": selectable_count(c) < c.leds or leds_per_section(c) > 1}
@@ -3062,7 +3174,7 @@ def edit_exclusions(body):
         target = body.get("target")
         if not isinstance(target, str) or "-" not in target:
             raise StudioError("Choose a device.")
-        c, = map_selected(target)
+        c, = map_selected(target, camera=False)
         active = locating(c)
         if action in ("move", "keep") and (not active or active["owner"] != owner):
             raise StudioError("Live selection ended. Restart it to see the lights.")
@@ -4298,6 +4410,13 @@ class Handler(BaseHTTPRequestHandler):
             if sub == "api/my-effects":
                 names = [n[:-3] for n in os.listdir(MY_EFFECTS) if n.endswith(".js")] if os.path.isdir(MY_EFFECTS) else []
                 self._send(200, sorted(names, key=str.lower))
+            elif sub == "api/remote/layout":
+                with ACTION:
+                    layout = map_now()
+                    if layout is None:
+                        raise StudioError("This scene has no map yet.")
+                    layout["revision"] = map_mark()
+                self._send(200, layout)
             elif sub == "api/remote/status":
                 self._send(200, studio_publish_status())
             elif sub == "api/tree/layout":
@@ -4357,7 +4476,7 @@ class Handler(BaseHTTPRequestHandler):
             elif sub == "api/tree/stop":
                 self._send(200, studio_stop())
             elif sub == "api/remote/design":
-                self._send(200, studio_send_design(self._upload(MAX_FRAMES), first("name"), fps))
+                self._send(200, studio_send_design(self._upload(MAX_FRAMES), first("name"), fps, self.headers.get("X-Map-Mark")))
             elif sub == "api/remote/remove":
                 self._send(200, studio_remove_design(first("name")))
             elif sub == "api/remote/put":
@@ -4370,12 +4489,14 @@ class Handler(BaseHTTPRequestHandler):
                         ok = False
                 if not ok:
                     raise StudioError("Bad request.")
-                with open(os.path.join(LIBRARY, uid + (".js" if kind == "script" else ".settings")), "wb") as f:
-                    f.write(raw)
+                with ACTION:
+                    check_map(self.headers.get("X-Map-Mark"))
+                    with open(os.path.join(LIBRARY, uid + (".js" if kind == "script" else ".settings")), "wb") as f:
+                        f.write(raw)
                 self._send(200, {"saved": uid})
             elif sub == "api/remote/preview":
                 uid = first("uid").upper()
-                if not DESIGN_ID.match(uid) or not store_preview(uid, self._upload(MAX_PREVIEW)):
+                if not DESIGN_ID.match(uid) or not self._on_map(store_preview, uid, self._upload(MAX_PREVIEW)):
                     raise StudioError("That is not a valid effect id or picture.")
                 self._send(200, {"saved": uid})
             elif sub.startswith("api/setup/"):
@@ -4433,7 +4554,7 @@ class Handler(BaseHTTPRequestHandler):
                     body = None
                 if not isinstance(body, dict):
                     raise StudioError("Bad request.")
-                self._send(200, layout_tall(body) if sub == "api/layout/tall" else preview_shape(body))
+                self._send(200, layout_tall(body) if sub == "api/layout/tall" else self._on_map(preview_shape, body))
             elif sub in ("api/maps/use", "api/maps/refresh"):
                 try:
                     body = json.loads((self._upload(400) or b"{}").decode("utf-8"))
@@ -4533,7 +4654,19 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return self.rfile.read(length)
 
+    def _on_map(self, write, *args):
+        # Read the request before taking the scene lock. A slow upload must not block remapping.
+        with ACTION:
+            check_map(self.headers.get("X-Map-Mark"))
+            return write(*args)
+
     def do_POST(self):
+        try:
+            self._post()
+        except MapChanged as err:
+            self._send(409, {"error": str(err)})
+
+    def _post(self):
         if self.path.startswith("/studio/"):
             self.studio_write()
             return
@@ -4543,7 +4676,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/api/preview/"):
             uid, _ = self._target("/api/preview/")
-            if not uid or not store_preview(uid, self._upload(MAX_PREVIEW)):
+            if not uid or not self._on_map(store_preview, uid, self._upload(MAX_PREVIEW)):
                 self._send(400, {"error": "Bad preview"})
                 return
             self._send(200, {"saved": uid})
@@ -4553,7 +4686,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self._upload(2000) or b"{}")
                 if not isinstance(body, dict):
                     raise ValueError
-                self._send(200, redraw_claim(body))
+                self._send(200, self._on_map(redraw_claim, body))
             except (ValueError, StudioError):
                 self._send(400, {"error": "Bad request."})
             return
@@ -4603,10 +4736,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/library/"):
             uid, query = self._target("/api/library/")
             raw = self._upload(MAX_DESIGN) if uid else None
-            if "X-Map-Mark" in self.headers and self.headers["X-Map-Mark"] != map_mark():
-                self._send(409, {"error": "The map changed while drawing."})
-                return
-            problem = "Bad design" if raw is None else save_design(uid, query, raw)
+            problem = "Bad design" if raw is None else save_design(uid, query, raw, self.headers.get("X-Map-Mark"))
             if problem:
                 self._send(400, {"error": problem})
             else:
@@ -4822,7 +4952,7 @@ def stop():
         map_give_way()
         if STREAMER.alive():
             STREAMER.stop()
-            on_all(lambda c: c.set_mode("movie"))
+            on_all(lambda c: fallback_mode(c, "movie"))
 
 
 # ---------- the detailed log: each of these functions is written down as it starts and as it ends ----------
