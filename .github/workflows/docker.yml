@@ -42,7 +42,7 @@ jobs:
         with:
           context: .
           load: true
-          tags: led-studio:test
+          tags: led-studio-beta:test-BETA5
 
       # The container is started for real: its pages must answer, the effects that come with it must be in the
       # data folder, an effect saved in it must land there too, and it must stop promptly when asked.
@@ -50,7 +50,7 @@ jobs:
         run: |
           set -eu
           mkdir data
-          docker run -d --name trial -p 8080:8080 -e TZ=Europe/London -v "$PWD/data:/data" led-studio:test
+          docker run -d --name trial -p 8080:8080 -e TZ=Europe/London -v "$PWD/data:/data" led-studio-beta:test-BETA5
           for i in $(seq 1 30); do
             if curl -fs http://127.0.0.1:8080/studio/ >/dev/null; then break; fi
             sleep 1

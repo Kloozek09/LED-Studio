@@ -1,6 +1,6 @@
 // LED Studio for Windows: the setup program, and the small program the Start menu runs afterwards.
 //
-// It is one file that does both jobs. Run as "LED-Studio-Windows-Setup.exe" (what is in the download) it is the installer: a window that walks
+// It is one file that does both jobs. Run as "LED-Studio-v1.392-BETA5-Windows-Setup.exe" (what is in the download) it is the installer: a window that walks
 // through finding Python, choosing a folder, copying the program and starting it. The installer puts a copy of
 // itself in the install folder as "LED Studio.exe", and that copy is what the shortcuts run:
 //   LED Studio.exe                 start the server if it is not running, then open LED Studio in the browser
@@ -28,9 +28,9 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("LED Studio")]
+[assembly: AssemblyTitle("LED Studio BETA5")]
 [assembly: AssemblyDescription("LED Studio and Remote: make light effects on a computer, play them from a phone")]
-[assembly: AssemblyProduct("LED Studio")]
+[assembly: AssemblyProduct("LED Studio BETA5")]
 [assembly: AssemblyCompany("LED Studio")]
 [assembly: AssemblyCopyright("LED Studio")]
 [assembly: AssemblyVersion("1.0.0.0")]
@@ -47,7 +47,7 @@ static class Core
 {
     public const string Name = "LED Studio";
     public const string Version = "1.392";               // the same number as VERSION in led-studio/server.py
-    public const string Beta = "beta5";           // the same as BETA in led-studio/server.py
+    public const string Beta = "BETA5";           // the same as BETA in led-studio/server.py
     public static string Shown { get { return Version + (Beta.Length > 0 ? " " + Beta : ""); } }
     public const string InstalledExe = "LED Studio.exe";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -766,7 +766,7 @@ class Wizard : Form
 
     public Wizard()
     {
-        Text = Core.Name + " Setup";
+        Text = Core.Name + " " + Core.Shown + " Setup";
         Font = new Font("Segoe UI", 9F);
         AutoScaleMode = AutoScaleMode.None;             // sizes are worked out here instead (Place), for any screen scaling
         using (Graphics g = CreateGraphics()) { scale = g.DpiX / 96F; }
@@ -841,7 +841,7 @@ class Wizard : Form
         if (which == Welcome)
         {
             int newer = Core.CompareVersions(Core.Version, was);
-            title.Text = existing == null ? "Welcome to LED Studio" : newer > 0 ? "Update LED Studio" : newer < 0 ? "An older version of LED Studio" : "LED Studio is already installed";
+            title.Text = existing == null ? "Welcome to LED Studio " + Core.Beta : newer > 0 ? "Update LED Studio" : newer < 0 ? "An older version of LED Studio" : "LED Studio is already installed";
             subtitle.Text = "Make light effects on this PC, play them from a phone.";
             if (existing != null)
             {
@@ -914,7 +914,7 @@ class Wizard : Form
         else
         {
             int[] ports = Core.Ports(options.Dir);
-            title.Text = existing != null && Core.CompareVersions(Core.Version, was) >= 0 ? "LED Studio " + Core.Shown + " is installed" + (options.Clean ? ", afresh" : "") : "LED Studio is installed";
+            title.Text = "LED Studio " + Core.Shown + " is installed" + (options.Clean ? ", afresh" : "");
             subtitle.Text = "You will find it in the Start menu.";
             string home = Core.HomeAddress();
             Words("LED Studio is at:", 4, 20);

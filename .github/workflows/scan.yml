@@ -31,7 +31,7 @@ permissions:
 
 jobs:
   scan:
-    if: github.repository == 'Kloozek09/LED-Studio' || github.repository == 'Kloozek09/LED-Studio-Beta'
+    if: github.repository == 'Kloozek09/LED-Studio' || github.repository == 'Kloozek09/LED-Studio-BETA'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -48,12 +48,12 @@ jobs:
           set -eu
           if [ "$PUBLISHED" = true ]; then
             docker pull ghcr.io/kloozek09/led-studio:latest
-            docker tag ghcr.io/kloozek09/led-studio:latest led-studio:scan
+            docker tag ghcr.io/kloozek09/led-studio:latest led-studio-beta:scan-BETA5
           else
-            docker build --pull -t led-studio:scan .
+            docker build --pull -t led-studio-beta:scan-BETA5 .
           fi
           mkdir scan
-          docker save -o scan/image.tar led-studio:scan
+          docker save -o scan/image.tar led-studio-beta:scan-BETA5
 
       - name: Check it
         run: |

@@ -1,4 +1,4 @@
-# Builds the Windows setup program, dist\LED-Studio-Windows-Setup.exe, from setup\Setup.cs, with the program from
+# Builds the Windows setup program, dist\LED-Studio-v<version>-BETA<number>-Windows-Setup.exe, from setup\Setup.cs, with the program from
 # ..\led-studio packed inside it. The download people get is this file inside a zip.
 # It uses the C# compiler that comes with Windows, and git to list the files that go in:
 #   powershell -ExecutionPolicy Bypass -File build.ps1
@@ -14,6 +14,10 @@ if (-not (Test-Path $csc)) { throw 'The C# compiler that comes with Windows was 
 $inServer = [regex]::Match((Get-Content (Join-Path $source 'server.py') -Raw), 'VERSION = "([0-9.]+)"').Groups[1].Value
 $inSetup = [regex]::Match((Get-Content (Join-Path $here 'setup\Setup.cs') -Raw), 'Version = "([0-9.]+)"').Groups[1].Value
 if (-not $inServer -or $inServer -ne $inSetup) { throw "The version is $inServer in server.py but $inSetup in Setup.cs. Make them the same." }
+
+$beta = [regex]::Match((Get-Content (Join-Path $source 'server.py') -Raw), 'BETA = "(BETA[0-9]+)"').Groups[1].Value
+$setupBeta = [regex]::Match((Get-Content (Join-Path $here 'setup\Setup.cs') -Raw), 'Beta = "(BETA[0-9]+)"').Groups[1].Value
+if (-not $beta -or $beta -cne $setupBeta) { throw 'Set the same BETA number in server.py and Setup.cs.' }
 
 # The program, packed: only what an installation needs (no settings, no map, nothing of anyone's own).
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -35,7 +39,7 @@ try {
 
 $dist = Join-Path (Split-Path $here -Parent) 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
-$out = Join-Path $dist 'LED-Studio-Windows-Setup.exe'
+$out = Join-Path $dist "LED-Studio-v$inServer-$beta-Windows-Setup.exe"
 & $csc /nologo /target:winexe /optimize+ /platform:anycpu "/out:$out" `
   "/win32icon:$(Join-Path $here 'setup\icon.ico')" "/win32manifest:$(Join-Path $here 'setup\app.manifest')" `
   "/resource:$payload,payload.zip" `

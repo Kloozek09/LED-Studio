@@ -514,7 +514,7 @@ def change_scenes(body):
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
 VERSION = "1.392"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
-BETA = "beta5"            # empty for a finished version
+BETA = "BETA5"            # empty for a finished version
 VERSION_SHOWN = VERSION + (" " + BETA if BETA else "")
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")

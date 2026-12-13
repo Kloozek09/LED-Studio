@@ -3,6 +3,7 @@
 services:
   led-studio:
     build: .
+    image: led-studio-beta:v1.392-BETA5
     container_name: led-studio-beta
     restart: unless-stopped
     # On the host's own network, so that it can find your lights and send to them. This is for a Linux host.

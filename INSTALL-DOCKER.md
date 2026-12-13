@@ -1,4 +1,4 @@
-# Test LED Studio Beta with Docker
+# Test LED Studio v1.392 BETA5 with Docker
 
 Use a fresh copy of this repository. Open the folder containing `compose.yaml` and set the time zone in that file. The beta builds from the source in this folder and stores its settings and effects in `led-studio-beta-data`.
 

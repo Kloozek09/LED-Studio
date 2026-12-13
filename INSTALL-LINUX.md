@@ -1,4 +1,4 @@
-> **Stable installation guide.** To test v1.392 beta5 in a separate folder, use the [beta instructions](README.md#try-beta5).
+> **LED Studio v1.392 BETA5** shares the normal installation. Back up your setup first. You can also [test in a separate folder](README.md#try-beta5).
 
 # Install on Linux (Ubuntu, Debian, Raspberry Pi)
 
@@ -10,8 +10,8 @@ Run these on that computer, in a terminal:
 
 ```bash
 cd ~
-wget -O LED-Studio-Linux.tar.gz https://github.com/Kloozek09/LED-Studio/releases/latest/download/LED-Studio-Linux.tar.gz
-tar -xzf LED-Studio-Linux.tar.gz
+wget -O LED-Studio-v1.392-BETA5-Linux.tar.gz https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Linux.tar.gz
+tar -xzf LED-Studio-v1.392-BETA5-Linux.tar.gz
 cd led-studio
 bash install.sh
 ```
@@ -31,7 +31,7 @@ sudo ufw allow 8443/tcp
 
 (8443 is the mobile view's secure address, which a phone's camera needs for mapping the lights.)
 
-You can also get `LED-Studio-Linux.tar.gz` from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/latest) in a browser and copy it into your home folder, instead of the `wget` line.
+You can also get `LED-Studio-v1.392-BETA5-Linux.tar.gz` from the [downloads page](https://github.com/Kloozek09/LED-Studio-BETA/releases/tag/v1.392-BETA5) in a browser and copy it into your home folder, instead of the `wget` line.
 
 ## On a Raspberry Pi
 
@@ -70,9 +70,9 @@ journalctl -u led-studio -n 100 --no-pager
 
 ```bash
 cd ~
-wget -O LED-Studio-Linux.tar.gz https://github.com/Kloozek09/LED-Studio/releases/latest/download/LED-Studio-Linux.tar.gz
-tar -xzf LED-Studio-Linux.tar.gz --exclude='led-studio/studio/my-effects'
-tar -xzf LED-Studio-Linux.tar.gz --skip-old-files
+wget -O LED-Studio-v1.392-BETA5-Linux.tar.gz https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Linux.tar.gz
+tar -xzf LED-Studio-v1.392-BETA5-Linux.tar.gz --exclude='led-studio/studio/my-effects'
+tar -xzf LED-Studio-v1.392-BETA5-Linux.tar.gz --skip-old-files
 sudo systemctl restart led-studio
 ```
 

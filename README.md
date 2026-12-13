@@ -1,28 +1,57 @@
-# LED Studio Beta · v1.392 beta5
+# LED Studio v1.392 BETA5
 
-Design effects on your computer and play them from your phone. This build is for testing. [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest) · [Report a beta issue](https://github.com/Kloozek09/LED-Studio-Beta/issues)
+Design effects on your computer and play them from your phone. This build is for testing. [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest) · [Report a beta issue](https://github.com/Kloozek09/LED-Studio-BETA/issues)
 
-## New in beta5 · Twinkly Gen 1
+## BETA5 downloads
 
-Choose **Setup Wizard → Add Twinkly Lights**. LED Studio identifies Gen 1 controllers and selects the streaming format for each device. Gen 1 support is experimental. Thanks to [DhKDc](https://github.com/DhKDc) for [the original implementation and hardware testing](https://github.com/Kloozek09/LED-Studio/pull/5).
+**Back up your setup before installing.** The Windows installer and the Linux and macOS update commands use your existing installation. To try BETA5 separately, [run from source](#try-beta5).
 
-If a Gen 1 controller has no stored map, first-time setup shows a temporary cone. Choose **Map with LED Studio** to map the lights with your phone or **Map later** to try an effect first. Refreshing an existing map never substitutes a cone for a missing controller map.
+| Platform | Download | Instructions |
+| --- | --- | --- |
+| Windows | [LED-Studio-v1.392-BETA5-Windows-Setup.zip](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Windows-Setup.zip) | [Guide](INSTALL-WINDOWS.md) |
+| Linux | [LED-Studio-v1.392-BETA5-Linux.tar.gz](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Linux.tar.gz) | [Guide](INSTALL-LINUX.md) |
+| macOS | [LED-Studio-v1.392-BETA5-macOS.tar.gz](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz) | [Guide](INSTALL-MAC.md) |
+| Source | [LED-Studio-v1.392-BETA5-Source.zip](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) | [Guide](#try-beta5) |
+
+[Release notes](https://github.com/Kloozek09/LED-Studio-BETA/releases/tag/v1.392-BETA5) · [SHA-256 checksums](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-SHA256SUMS.txt)
+
+## What’s changed since v1.392
+
+### New features
+
+- **Twinkly Gen 1 support is experimental.** BETA5 detects older controllers and selects the streaming format for each device.
+- **Map now or later.** If a Gen 1 controller has no stored map, try effects on a temporary cone or map your lights with your phone.
+- **Exclude LEDs.** Keep individual LEDs or entire ranges dark during Studio playback. Backups now include saved exclusions.
+- **Twinkly Pro diagnostics.** See which sign-in step failed and try an alternate verification method on the TWPRO500WRLP. Support is experimental.
+
+### Interface changes
+
+- Tap a device or scene in the mobile menu to control it immediately.
+- Open the gear beside a name for **Find strand ends** and **Exclude LEDs**.
+- Choose **Devices** or **Scenes** in **Map lights** without changing the active remote selection.
+- Preview a single LED or a range. Adjust either endpoint by 1, 10 or 50 LEDs and restore exclusions individually.
+
+### Fixes
+
+- Retry stalled camera playback using the same recording at its original quality. Stop recording if the lights fail to respond.
+- Protect existing maps when devices are offline, missing from a pass or unable to return a valid map.
+- Keep one phone from interrupting another’s mapping session. Reject effect updates drawn for an older map.
+- Skip excluded LEDs when counting camera detections. Block stored Twinkly movies that would bypass exclusions.
+- Start LED numbering at 1 in Studio and show separate connection states for devices with identical names.
+- Use HTTPS for [Hue Bridge Pro pairing](https://github.com/Kloozek09/LED-Studio/issues/7) to prevent the unexpected GET error.
+- Space out Gen 1 requests, report failed sign-ins and warn when a UDP v1 controller exceeds 255 LEDs.
+- Restore startup on Python installations without SSL when HTTPS is disabled.
+
+## Twinkly Gen 1 setup
+
+Choose **Setup Wizard → Add Twinkly Lights**. These screenshots show a simulated 210-LED tree.
 
 <p align="center">
   <img src="docs/beta5/gen1.png" width="47%" alt="The setup wizard recognizes a 210-LED Twinkly Gen 1 tree">
   <img src="docs/beta5/layout.png" width="47%" alt="Temporary cone with options to map now or later">
 </p>
 
-The screenshots use a simulated controller. The contributor tested a PT600W01P09 running firmware 2.3.8. Older devices using UDP v1 support up to 255 LEDs per controller. If your model behaves differently, include its model, firmware and the last message shown when reporting an issue.
-
-## Also included from beta4
-
-- **Switch lights in one tap.** Open the mobile menu and tap a device or scene to control it. The gear opens **Find strand ends** and **Exclude LEDs**.
-- **Choose what to map.** Pick a device or a whole scene in **Map lights**. Your remote stays on the lights you were controlling.
-- **Keep part of a strand dark.** Preview and exclude one LED or a range from Studio or your phone. Restore any of them later.
-- **Recover stalled camera mapping.** Playback retries the same recording once without flashing the lights again. Phones that can record keep their normal capture quality.
-- **Pair Hue bridges over HTTPS.** This addresses the [Bridge Pro pairing error](https://github.com/Kloozek09/LED-Studio/issues/7) where the bridge reported an unexpected GET request.
-- **Troubleshoot Twinkly Pro setup.** The wizard reports which sign-in step failed and can try another verification format on the TWPRO500WRLP. Support is experimental.
+Thanks to [DhKDc](https://github.com/DhKDc) for [the original Gen 1 implementation](https://github.com/Kloozek09/LED-Studio/pull/5) and testing it on a PT600W01P09 running firmware 2.3.8.
 
 ## Mobile controls and mapping
 
@@ -49,9 +78,9 @@ LED Studio keeps excluded LEDs dark while streaming. With exclusions active, cho
 
 <p><img src="docs/beta4/studio.png" width="100%" alt="Studio Tools showing the saved Fence exclusion and the option to restore LEDs 50 through 74"></p>
 
-## Try beta5
+## Try BETA5
 
-Download this repository with **Code → Download ZIP** and extract it into a new folder. Open a terminal in that folder. You need Python 3 with no extra packages.
+Download the [BETA5 source ZIP](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) and extract it into a new folder. Open a terminal in that folder. You need Python 3 with no extra packages.
 
 ```sh
 python3 led-studio/server.py --port 18080 --secure-port 18443
@@ -65,6 +94,6 @@ On Windows, use `py -3` in place of `python3`. Keep the terminal open. You can a
 
 ## What to test
 
-Hue Bridge Pro pairing and Twinkly Pro sign-in still need real hardware feedback. For a controller issue, include the model, firmware and exact message. For camera mapping, include the phone, browser and the last message you saw. Check reports for personal or network details before posting.
+We’d like feedback on Twinkly Gen 1 playback, Twinkly Pro sign-in and Hue Bridge Pro pairing. For a controller issue, include the model, firmware and exact message. For camera mapping, include the phone, browser and the last message you saw. Check reports for personal or network details before posting.
 
 [Changelog](CHANGELOG.md) · [Community](https://www.reddit.com/r/LEDstudio/) · [Support the project](https://ko-fi.com/kloozek09) · [License](LICENSE)
