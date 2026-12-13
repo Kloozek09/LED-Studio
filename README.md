@@ -12,7 +12,7 @@
 # Check the beta! **https://github.com/Kloozek09/LED-Studio/tree/beta#readme**
 
 - Experimental twinkly gen1 support
-- Expanded twinkly pro support with more comprehensive logging to get it working
+- Twinkly pro controller support reported as working - Must enable compatibility mode on the controller in the twinkly pro app.
 - Exclude LED's feature to disable leds on a strand if for example you run one strand across windows and don't want the in-between leds to be included.
 
 **Compatibility**
