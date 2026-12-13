@@ -9,9 +9,11 @@
 
 # Join on reddit! Share your effects, make requests, point out any bugs or features that could be altered to make life easier  - https://www.reddit.com/r/LEDstudio/
 
-# Check the beta! 
-**https://github.com/Kloozek09/LED-Studio/tree/beta#readme**
-Experimental twinkly gen1 support, expanded twinkly pro support with more comprehensive logging to get it working, exclude LED's feature to disable leds on a strand if for example you run one strand across windows and don't want the in-between leds to be included.
+# Check the beta! **https://github.com/Kloozek09/LED-Studio/tree/beta#readme**
+
+- Experimental twinkly gen1 support
+- Expanded twinkly pro support with more comprehensive logging to get it working
+- Exclude LED's feature to disable leds on a strand if for example you run one strand across windows and don't want the in-between leds to be included.
 
 **Compatibility**
 - Twinkly Gen2 controllers (includes 3d mapping)
