@@ -17,7 +17,7 @@
 
 **Compatibility**
 - Twinkly Gen2 controllers (includes 3d mapping)
-- Twinkly controller-plus (added but experimental, someone let me know!) 
+- Twinkly pro controllers (must enable compatibility mode for the controller in the twinkly pro app.
 - Philips Hue, through a Hue bridge
 - Govee lights that are LAN control capable.
 
