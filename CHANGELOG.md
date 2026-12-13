@@ -1,5 +1,12 @@
 # Changelog
 
+## LED Studio v1.392 beta5
+
+- Add experimental Twinkly Gen 1 support, adapted from [DhKDc’s PR #5](https://github.com/Kloozek09/LED-Studio/pull/5). Select UDP v1, v2 or v3 per device and preserve the selection after a restart.
+- Space out requests to Gen 1 controllers and skip unsupported requests during setup and playback.
+- Offer a temporary cone on first setup when a signed-in Gen 1 controller reports no stored map. Keep existing maps intact on failed refreshes.
+- Reject oversized UDP v1 frames before playing and keep the current streaming protocol during discovery.
+
 ## LED Studio v1.392 beta4
 
 - Switch devices or scenes with one tap in the mobile menu. Each row has a gear for strand tools.

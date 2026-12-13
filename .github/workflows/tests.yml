@@ -28,6 +28,7 @@ jobs:
         run: |
           python tools/test_hue.py
           python tools/test_twinkly.py
+          python tools/test_gen1.py
           python tools/test_exclusions.py
           python tools/mapper/targets.py
           node tools/mapper/recording.mjs

@@ -184,12 +184,77 @@ class SignInError(ControllerError):
         self.step = step
 
 
+class LayoutUnavailable(ControllerError):
+    """The controller answered the authenticated layout request with HTTP 404."""
+
+
+# Gen 1 support adapted from DhKDc's LED Studio PR #5.
+def parse_fw_version(text):
+    match = re.match(r"^\s*[vV]?(\d{1,5})(?:\.(\d{1,5}))?(?:\.(\d{1,5}))?(?![\d.])", str(text or ""))
+    return tuple(int(part or 0) for part in match.groups()) if match else ()
+
+
+def twinkly_pro(g):
+    return (str(g.get("product_code") or "").strip().upper().startswith(("TWPRO", "TWPLUS"))
+            or str(g.get("fw_family") or "").strip().upper() in ("P", "AL"))
+
+
+def is_gen1_gestalt(g):
+    if twinkly_pro(g):
+        return False
+    family = str(g.get("fw_family") or "").strip().upper()
+    if family:
+        return family == "D"
+    try:
+        return 0 < int(str(g.get("hardware_version") or "")) < 100
+    except ValueError:
+        return False
+
+
+def twinkly_rt_version(g, fw_version="", previous=None):
+    """A missing firmware answer must never change a confirmed protocol."""
+    if twinkly_pro(g):
+        return 3
+    gen1 = is_gen1_gestalt(g)
+    version = parse_fw_version(fw_version)
+    if not version:
+        if previous is not None and previous.gen1 == gen1:
+            return previous.rt_version
+        return 2 if gen1 else 3
+    if gen1:
+        return 1 if version < (2, 0, 0) else 2
+    return 2 if version < (2, 4, 14) else 3
+
+
+def default_cone_coords(n):
+    """A default 3D cone spiral for a controller that does not expose a stored 3D map (such as Gen 1)."""
+    if n <= 0:
+        return []
+    turns = max(4.0, round(n / 25.0))
+    coords = []
+    denom = max(1, n - 1)
+    for i in range(n):
+        t = i / denom
+        a = t * math.pi * 2.0 * turns
+        r = 0.96 * (1.0 - t) + 0.03
+        coords += [round(r * math.cos(a), 5), round(t, 5), round(r * math.sin(a), 5)]
+    return coords
+
+
 class Controller:
-    def __init__(self, name, ip, leds=0, bytes_per_led=3):
+    GEN1_HTTP_GAP = 0.15
+    GEN1_STATUS_TTL = 4.0
+
+    def __init__(self, name, ip, leds=0, bytes_per_led=3, rt_version=3, gen1=False):
         self.name, self.ip, self.leds, self.bytes_per_led = name, ip, leds, bytes_per_led
         self.token = None
+        self.gen1 = gen1
+        self.rt_version = rt_version
+        self._protocol_known = False
+        self._last_http = self._token_at = None
+        self._status_cache = None
         self.empty_verify = False
-        self.lock = threading.Lock()
+        self.lock = threading.RLock()
         self.down = False           # it did not answer last time; health() keeps trying it in the background
         self.wait = TIMEOUT
 
@@ -201,10 +266,20 @@ class Controller:
         # Public requests (including the wizard's gestalt) never need an old session.
         if token:
             req.add_header("X-Auth-Token", token)
-        with OPENER.open(req, timeout=self.wait) as resp:
-            reply = json.loads(resp.read().decode() or "{}")
+        if self.gen1 and self._last_http is not None:
+            gap = self.GEN1_HTTP_GAP - (time.monotonic() - self._last_http)
+            if gap > 0:
+                time.sleep(gap)
+        try:
+            with OPENER.open(req, timeout=self.wait) as resp:
+                reply = json.loads(resp.read().decode() or "{}")
+        finally:
+            # Record even the initial gestalt, before the generation is known.
+            self._last_http = time.monotonic()
         if not isinstance(reply, dict):
             raise ValueError("Expected a controller reply")
+        if path == "fw/version" and "code" not in reply and parse_fw_version(reply.get("version")):
+            return reply
         if reply.get("code") != 1000:
             code = reply.get("code")
             note("%s (%s) answered %s %s with code %s" % (self.name, self.ip, method, path, code if isinstance(code, int) else "unknown"))
@@ -223,7 +298,7 @@ class Controller:
             self._sign_in(not self.empty_verify)
 
     def _sign_in(self, empty_verify):
-        self.token = None
+        self.token = self._token_at = self._status_cache = None
         challenge = base64.b64encode(secrets.token_bytes(32)).decode()
         step = "login"
         try:
@@ -252,6 +327,7 @@ class Controller:
         except OSError as e:
             note("%s (%s) could not complete POST %s (%s)" % (self.name, self.ip, step, type(e).__name__))
             raise
+        self._token_at = time.monotonic()
         self.token = pending
         self.empty_verify = empty_verify
         note("%s (%s) signed in with POST login and POST verify (%s)" %
@@ -284,6 +360,8 @@ class Controller:
                 if self.down:
                     note("%s (%s) is answering again" % (self.name, self.ip))
                 self.down = False
+                if self.gen1 and method == "POST":
+                    self._status_cache = None
                 note("%s (%s): %s %s%s took %d ms and said %s" % (self.name, self.ip, method, path, "" if body is None else " " + logbook.safe(body), (time.monotonic() - began) * 1000,
                                                                  logbook.safe(reply, 300)), detail=True)
                 return reply
@@ -293,11 +371,13 @@ class Controller:
             except urllib.error.HTTPError as e:
                 self.down = False
                 if e.code == 401:
-                    self.token = None                     # even the renewed session was refused
+                    self.token = self._token_at = self._status_cache = None
                 note("%s (%s) answered %s %s with HTTP %s" % (self.name, self.ip, method, path, e.code))
+                if e.code == 404 and path == "led/layout/full":
+                    raise LayoutUnavailable("%s has no stored map (HTTP 404)" % self.name) from e
                 raise ControllerError("%s refused %s (HTTP %d)" % (self.name, path, e.code))
             except Exception as e:      # unreachable, timed out, bad reply
-                self.token = None
+                self.token = self._token_at = self._status_cache = None
                 if not self.down:       # said once, not every time it is tried again
                     note("%s (%s) has stopped answering: %s %s failed after %d ms with %s: %s" % (
                         self.name, self.ip, method, path, (time.monotonic() - began) * 1000, e.__class__.__name__, e))
@@ -313,7 +393,10 @@ class Controller:
 
     def go_live(self):
         """Puts it in the mode where it shows the frames it is sent."""
-        self.call("POST", "led/mode", {"mode": "rt"}, fresh=True)
+        if self.rt_version == 1 and self.leds > 255:
+            raise ControllerError("%s has more than the 255 LEDs supported by UDP v1." % self.name)
+        recent = self.gen1 and self.token and self._token_at is not None and time.monotonic() - self._token_at < 600
+        self.call("POST", "led/mode", {"mode": "rt"}, fresh=not recent)
 
     def send(self, sock, block):
         """One frame: its LEDs' bytes, cut into the pieces the device takes."""
@@ -321,8 +404,16 @@ class Controller:
         if not signed_in:
             return
         token = base64.b64decode(signed_in)[:8]
-        # realtime packet: 0x03, session token, two zero bytes, fragment number, up to 900 bytes
         try:
+            if self.rt_version == 1:
+                count, remainder = divmod(len(block), self.bytes_per_led)
+                if remainder or count > 255:
+                    raise ControllerError("%s needs a complete UDP v1 frame of at most 255 LEDs." % self.name)
+                sock.sendto(b"\x01" + token + bytes([count]) + block, (self.ip, 7777))
+                return
+            if self.rt_version == 2:
+                sock.sendto(b"\x02" + token + b"\x00" + block, (self.ip, 7777))
+                return
             for frag, off in enumerate(range(0, len(block), 900)):
                 sock.sendto(b"\x03" + token + b"\x00\x00" + bytes([frag]) + block[off:off + 900], (self.ip, 7777))
         except OSError:
@@ -347,14 +438,39 @@ class Controller:
 
     def status(self, lead):
         """Its mode and the effects stored on it; the leader of a group also says how bright the group is."""
+        if not self.gen1:
+            return self._read_status(lead)
+        # Coalesce simultaneous polls. A flash must not wait for HTTP, even on a cold cache.
+        with self.lock:
+            if self.down:
+                raise ControllerError("%s is not answering" % self.name)
+            if self._flashing():
+                cached = self._status_cache[2] if self._status_cache else {"movies": []}
+                return dict(cached, mode={"mode": "rt"})
+            ttl = 15 if STREAMER.feeding() else self.GEN1_STATUS_TTL
+            if self._status_cache:
+                at, was_lead, info = self._status_cache
+                if (not lead or was_lead) and time.monotonic() - at < ttl:
+                    return dict(info)
+            info = self._read_status(lead)
+            self._status_cache = (time.monotonic(), lead, dict(info))
+            return info
+
+    def _flashing(self):
+        thread = MAPPING.get("thread")
+        return (thread and thread.is_alive() and MAPPING.get("kind") == "flash"
+                and self in MAPPING.get("controllers", ()))
+
+    def _read_status(self, lead):
         info = {"mode": self.call("GET", "led/mode"), "movies": []}
         # Not every model of controller keeps effects of its own or reports a brightness. One that answers but
         # refuses either question is still a working device; only one that has stopped answering is a problem.
-        try:
-            info["movies"] = self.call("GET", "movies").get("movies", [])
-        except ControllerError:
-            if self.down:
-                raise
+        if not self.gen1:
+            try:
+                info["movies"] = self.call("GET", "movies").get("movies", [])
+            except ControllerError:
+                if self.down:
+                    raise
         if lead:
             try:
                 info["brightness"] = self.call("GET", "led/out/brightness")
@@ -369,10 +485,14 @@ class Controller:
 
     def check(self):
         """Asked now and then while nothing plays: is it still there? One that is not gets marked as away."""
+        if self.gen1 and (self._flashing() or (self._last_http is not None and time.monotonic() - self._last_http < 10)):
+            return
         self.call("GET", "led/mode")
 
     def play_stored(self, uid):
         """Plays an effect that the lights' own app stored on the device."""
+        if self.gen1:
+            raise ControllerError("%s (Gen 1) cannot list stored effects. Choose a Studio effect." % self.name)
         movies = self.call("GET", "movies").get("movies", [])
         match = next((m for m in movies if m.get("unique_id") == uid), None)
         if match is None:
@@ -385,10 +505,12 @@ class Controller:
         if self.down:
             return "NOT answering"
         try:
-            g = Controller(self.name, self.ip)._http("GET", "gestalt")
+            with self.lock:
+                g = self._http("GET", "gestalt")
         except Exception as e:
             return "did not say what it is (%s: %s)" % (e.__class__.__name__, e)
-        return ("answering. It says: product %s, family %s, hardware %s, %s lights, %s, %s bytes a light, %s frames a second, room for %s frames"
+        protocol = ("Gen 1, " if self.gen1 else "") + "UDP v%d" % self.rt_version
+        return ("answering (" + protocol + "). It says: product %s, family %s, hardware %s, %s lights, %s, %s bytes a light, %s frames a second, room for %s frames"
                 % tuple(str(g.get(k, "?"))[:40] for k in ("product_code", "fw_family", "hardware_version", "number_of_led", "led_profile",
                                                            "bytes_per_led", "frame_rate", "movie_capacity")))
 
@@ -935,6 +1057,9 @@ def make_controller(entry):
     else:
         device = Controller(str(entry["name"]), str(entry["ip"]), int(entry.get("leds", 0)), 4 if int(entry.get("bytes", 3)) == 4 else 3)
         device.empty_verify = entry.get("emptyVerify") is True
+        device.gen1 = entry.get("gen1") is True
+        protocol = entry.get("rt_version")
+        device.rt_version = protocol if type(protocol) is int and protocol in (1, 2) else (2 if device.gen1 else 3)
     device.spacing = tidy_spacing(entry.get("spacing")) or 0        # the distance between its lights, where it was told
     device.uid = str(entry.get("uid") or "")[:80]                   # what the device calls itself, wherever on the network it is
     set_excluded(device, led_ranges(entry.get("excluded"), selectable_count(device)))
@@ -1373,9 +1498,10 @@ class Streamer:
                     except ControllerError as e:
                         note("The leader could not be asked whether it is still in live mode: %s" % e, detail=True)
                     check = None
-                if check is None and now - last_check > 5:
+                lead = CONTROLLERS[0]
+                interval = 30 if getattr(lead, "gen1", False) and lead.ready() else 5
+                if check is None and now - last_check > interval:
                     last_check = now
-                    lead = CONTROLLERS[0]
                     # A rejected renewal clears the Twinkly session. This check can sign
                     # in again, even when there is no session left to send frames with.
                     if not lead.down and (lead.ready() or lead.kind == "twinkly"):
@@ -1846,7 +1972,8 @@ def device_uid(c):
             return str(govee.search(1.2, also=[c.ip]).get(c.ip, {}).get("id") or "")
         if c.kind == "hue":
             return str((hue.bridge_info(c.bridge_ip) or {}).get("id") or "")
-        g = Controller(c.name, c.ip)._http("GET", "gestalt")
+        with c.lock:
+            g = c._http("GET", "gestalt")
         return str(g.get("mac") or g.get("uuid") or "")
     except Exception:
         return ""
@@ -1972,6 +2099,8 @@ def health():
         turn += 1
         try:
             for c in list(CONTROLLERS):
+                if getattr(c, "gen1", False) and c._flashing():
+                    continue  # UID lookups and reconnect attempts must also wait for the camera pass.
                 streaming = STREAMER.feeding()
                 if not streaming:
                     again.clear()
@@ -2300,6 +2429,23 @@ def studio_watch():
                 PREVIEW["design"] = None
 
 
+def controller_coords(layout, name, count):
+    points = layout.get("coordinates") or []
+    if not isinstance(points, list) or len(points) != count:
+        raise StudioError("%s gave an incomplete map. Expected %d lights." % (name, count))
+    coords = []
+    try:
+        for point in points:
+            if not isinstance(point, dict) or not any(axis in point for axis in ("x", "y", "z")):
+                raise ValueError
+            coords.extend(round(float(point.get(axis, 0)), 5) for axis in ("x", "y", "z"))
+        if not all(math.isfinite(v) for v in coords):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError):
+        raise StudioError("%s returned invalid map coordinates." % name)
+    return coords
+
+
 def studio_read_layout():
     """The 3D map each controller keeps (the Twinkly app stores it there when the tree is mapped). Read-only:
     nothing on the controllers changes. All of them must answer, or nothing is returned."""
@@ -2307,12 +2453,11 @@ def studio_read_layout():
     if any(c.kind != "twinkly" for c in CONTROLLERS):
         raise StudioError("Some of these lights keep no map of their own to read. Run the Setup Wizard to read them again.")
     for c in CONTROLLERS:
-        reply = c.call("GET", "led/layout/full")
-        points = reply.get("coordinates") or []
-        if len(points) != c.leds:
-            raise StudioError("%s gave a map for %d lights, but it has %d." % (c.name, len(points), c.leds))
-        for p in points:
-            coords += [round(float(p["x"]), 5), round(float(p["y"]), 5), round(float(p["z"]), 5)]
+        try:
+            reply = c.call("GET", "led/layout/full")
+        except LayoutUnavailable as err:
+            raise StudioError("%s has no stored map. Use Map lights on the phone." % c.name) from err
+        coords += controller_coords(reply, c.name, c.leds)
         rows.append({"name": c.name, "leds": c.leds, "offset": offset, "source": str(reply.get("source") or "")})
         offset += c.leds
     return {"ledCount": offset, "devices": rows, "coords": coords}
@@ -3019,7 +3164,7 @@ def map_refresh():
     that is the map in use, else waiting to be chosen. Only reads from the lights. {"changed": is it in use}."""
     if not CONTROLLERS or any(c.kind != "twinkly" for c in CONTROLLERS):
         raise StudioError("These lights keep no map of their own to read.")
-    read = setup_read([c.ip for c in CONTROLLERS])["layout"]
+    read = setup_read([c.ip for c in CONTROLLERS], allow_default=False)["layout"]
     with MAPS_LOCK:
         layout = map_now()
         if layout is None or not map_fits(read, layout):
@@ -3327,24 +3472,53 @@ def setup_describe(ip, test_pro=False):
     """What one device says about itself, or None if nothing Twinkly answers at that address."""
     c = setup_controller(ip)
     try:
-        g = c._http("GET", "gestalt")                       # needs no sign-in
+        with c.lock:
+            g = c._http("GET", "gestalt")                  # public, no session header
+            c.down = False
+            gen1 = is_gen1_gestalt(g)
+            # Searches can run while an effect plays. Only configure a wizard-owned
+            # connection here. The live sender changes protocol only on setup_save.
+            active = c in CONTROLLERS
+            previous = c if (active or c._protocol_known) and c.gen1 == gen1 else None
+            if not active:
+                c.gen1 = gen1
+            firmware = g.get("fw_version", "")
+            if not twinkly_pro(g) and not parse_fw_version(firmware) and (
+                    gen1 or g.get("fw_family") or g.get("hardware_version")):
+                try:
+                    firmware = c._http("GET", "fw/version").get("version", "")
+                except (OSError, ValueError, ControllerError, HTTPException):
+                    firmware = ""
+            protocol = twinkly_rt_version(g, firmware, previous)
+            if not active:
+                c.rt_version = protocol
+                c._protocol_known = bool(parse_fw_version(firmware)) or previous is not None
+        profile = str(g.get("led_profile") or "RGB")
+        width = int(g.get("bytes_per_led") or (4 if "W" in profile.upper() else 3))
+        leds = int(g.get("number_of_led") or 0)
+        rate = float(g.get("frame_rate") or 12)
+        capacity = int(g.get("movie_capacity") or 0)
     except Exception:
         return None
-    c.down = False                                          # it has just answered
     mode = g.get("compatibility_mode")
     mode = mode if mode in ("enabled", "disabled") else "unknown"
     note("%s: Compatibility Mode in gestalt: %s" % (ip, mode), detail=True)
     info = {"ip": ip, "name": str(g.get("device_name") or ip)[:60], "product": str(g.get("product_code") or ""),
-            "leds": int(g.get("number_of_led") or 0), "bytes": 4 if int(g.get("bytes_per_led") or 3) == 4 else 3,
-            "profile": str(g.get("led_profile") or "RGB"), "frameRate": float(g.get("frame_rate") or 12),
-            "movieCapacity": int(g.get("movie_capacity") or 0), "inUse": any(k.ip == ip for k in CONTROLLERS),
+            "leds": leds, "bytes": 4 if width == 4 else 3, "profile": profile, "frameRate": rate,
+            "movieCapacity": capacity, "inUse": active, "gen1": gen1, "rtVersion": protocol,
             "scene": SCENE["name"]() if any(k.ip == ip for k in CONTROLLERS) else SCENE["used_by"](ip),      # noqa: F821
             "group": None, "signedIn": False}
     if info["leds"] <= 0:
         return None
     try:
         trial = test_pro and info["product"] == "TWPRO500WRLP" and not info["inUse"] and not info["scene"]
-        group = c.call("GET", "summary", test_pro=trial).get("group") or {}
+        if gen1:
+            # Some Gen 1 firmware hangs on /summary. Require an authenticated
+            # request before considering a missing map to be a supported case.
+            c.call("GET", "led/mode")
+            group = {}
+        else:
+            group = c.call("GET", "summary", test_pro=trial).get("group") or {}
         info["signedIn"] = True
         if group.get("mode") in ("master", "slave") and group.get("uid"):
             info["group"] = {"uid": str(group["uid"]), "leader": group["mode"] == "master",
@@ -3466,7 +3640,7 @@ def setup_pro_test(c, mode):
             conn.close()
 
 
-def setup_read(ips, test_pro=False):
+def setup_read(ips, test_pro=False, allow_default=True):
     """Reads everything needed to use these devices, in this order: what each is, its 3D map and how its string is
     split. Read-only. Returns the settings and mapping that setup_save would store, plus a short report."""
     if not ips or len(ips) > 16 or len(set(ips)) != len(ips) or not all(home_address(ip) for ip in ips):
@@ -3484,33 +3658,52 @@ def setup_read(ips, test_pro=False):
                     and not d["inUse"] and not d["scene"] and d["signInStatus"] in (401, 403)):
                 message += " " + setup_pro_test(setup_controller(ip), d["compatibilityMode"])
             raise StudioError(message)
+        if d["gen1"] and not d["signedIn"]:
+            raise StudioError("%s could not confirm access to its lighting mode. Check its connection and retry." % d["name"])
+        if d["rtVersion"] == 1 and d["leds"] > 255:
+            raise StudioError("%s reports %d LEDs. UDP v1 supports at most 255 per controller." % (d["name"], d["leds"]))
         c = setup_controller(ip)
+        placeholder = False
         try:
             layout = c.call("GET", "led/layout/full")
+        except LayoutUnavailable as e:
+            if not d["gen1"] or not allow_default or d["inUse"] or d["scene"]:
+                raise StudioError("%s has no stored map. The existing map is unchanged. Use Map lights on the phone." % d["name"]) from e
+            placeholder = True
+            layout = {"source": "default"}
+            note("%s: Gen 1 layout unavailable (HTTP 404). Using a temporary cone for first setup." % d["name"])
         except SignInError as e:
             raise StudioError("%s: %s" % (d["name"], e)) from e
         except ControllerError as e:
             raise StudioError("%s would not give its map (%s)." % (d["name"], e))
-        points = layout.get("coordinates") or []
-        if len(points) != d["leds"]:
-            raise StudioError("%s gave a map for %d lights, but it has %d." % (d["name"], len(points), d["leds"]))
-        for p in points:
-            coords += [round(float(p.get("x", 0)), 5), round(float(p.get("y", 0)), 5), round(float(p.get("z", 0)), 5)]
+        if placeholder:
+            coords += default_cone_coords(d["leds"])
+        else:
+            coords += controller_coords(layout, d["name"], d["leds"])
         try:
             parts = [(int(s["first_led_id"]), int(s["length"])) for s in c.call("GET", "led/config").get("strings", [])]
             parts = [(a, n) for a, n in parts if n > 0 and 0 <= a and a + n <= d["leds"]]
-        except (ControllerError, KeyError, ValueError, TypeError):
+        except (ControllerError, KeyError, ValueError, TypeError) as e:
+            if d["gen1"] and isinstance(e, SignInError):
+                raise StudioError("%s: %s" % (d["name"], e)) from e
+            if d["gen1"] and not c.token:
+                raise StudioError("%s lost its connection while reading strand details. Retry setup." % d["name"])
             parts = []
         if sum(n for _, n in parts) != d["leds"]:
             parts = [(0, d["leds"])]                        # the device did not say: treat it as one piece
         strings += [[offset + a, n] for a, n in parts]
         controllers.append({"name": d["name"], "ip": ip, "leds": d["leds"], "bytes": d["bytes"]})
+        if d["gen1"] or c.gen1:
+            controllers[-1]["gen1"] = d["gen1"]
+        if d["rtVersion"] != 3 or c.rt_version != 3:
+            controllers[-1]["rt_version"] = d["rtVersion"]
         if c.empty_verify:
             controllers[-1]["emptyVerify"] = True
         devices.append({"name": d["name"], "ip": ip, "product": d["product"], "leds": d["leds"], "offset": offset,
                         "profile": "RGBW" if d["bytes"] == 4 else "RGB", "frameRate": d["frameRate"], "movieCapacity": d["movieCapacity"]})
         source = str(layout.get("source") or "")
         report.append({"name": d["name"], "leds": d["leds"], "strands": len(parts), "source": source,
+                       "gen1": d["gen1"], "placeholder": placeholder,
                        "mapped3d": source == "3d" and not layout.get("synthesized")})
         offset += d["leds"]
     return {"controllers": controllers, "report": report,
@@ -4079,6 +4272,17 @@ def setup_parts(body):
                     elif item["leds"] > max(govee.MOST, sure):
                         return None                     # every LED its own color: never more than a frame may hold
             known = next((k for k in CONTROLLERS if k.ip == c["ip"]), None)
+            if not item.get("kind"):
+                gen1 = c.get("gen1", getattr(known, "gen1", False))
+                protocol = c.get("rt_version", getattr(known, "rt_version", 2 if gen1 else 3))
+                if (type(gen1) is not bool or type(protocol) is not int
+                        or protocol not in ((1, 2) if gen1 else (2, 3))
+                        or (protocol == 1 and item["leds"] > 255)):
+                    return None
+                if gen1:
+                    item["gen1"] = True
+                if protocol != 3:
+                    item["rt_version"] = protocol
             if (not item.get("kind") and layout["devices"][len(controllers)].get("product") == "TWPRO500WRLP"
                     and c.get("emptyVerify", getattr(known, "empty_verify", False)) is True):
                 item["emptyVerify"] = True              # only the format, never the session
@@ -4155,7 +4359,10 @@ def setup_save(body):
         for c in controllers:                               # keep the sign-in each device already has
             k = make_controller(c)
             if c["ip"] in old and k.kind == "twinkly":
-                k.token = old[c["ip"]].token
+                source = old[c["ip"]]
+                k.token = source.token
+                if k.gen1 and getattr(source, "gen1", False):
+                    k._token_at, k._last_http = source._token_at, source._last_http
             fresh.append(k)
         CONTROLLERS = fresh
         FRAME_SIZES = [c.leds * c.bytes_per_led for c in CONTROLLERS]

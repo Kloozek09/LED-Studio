@@ -168,7 +168,8 @@ function choose(w, problem) {
     for (const d of members) {
       const what = [lights(d.leds), d.profile, d.product, d.ip];
       if (choice.kind === 'group' && d.group.leader) { what.unshift('leads the group'); }
-      if (choice.kind === 'single' && d.signedIn) { what.unshift('not in a group'); }
+      if (d.gen1) { what.unshift('Twinkly Gen 1'); }
+      else if (choice.kind === 'single' && d.signedIn) { what.unshift('not in a group'); }
       card.append(el('span', { className: 'setup-device' }, choice.kind === 'group' ? el('b', { textContent: d.name }) : null, (choice.kind === 'group' ? ' · ' : '') + what.filter(Boolean).join(' · ')));
     }
     if (!choice.complete) {
@@ -179,7 +180,7 @@ function choose(w, problem) {
     }
     const unchecked = members.find((d) => !d.signedIn);
     if (unchecked) {
-      card.append(el('span', { className: 'setup-warn', textContent: unchecked.signInError || 'Could not check the group. You can still try to read the map.' }));
+      card.append(el('span', { className: 'setup-warn', textContent: unchecked.signInError || (unchecked.gen1 ? 'Could not confirm access to this controller. Check its connection and try again.' : 'Could not check the group. You can still try to read the map.') }));
       if (members.length === 1 && proTestDevice(unchecked) && [401, 403].includes(unchecked.signInStatus)) {
         card.append(el('span', { className: 'setup-device', textContent: 'Choose Read these lights to test the v2 handshake if sign-in fails again.' }));
       }
@@ -1035,25 +1036,27 @@ function check(w, problem) {
   };
   where.addEventListener('change', () => { w.into = where.value; showWhere(); });
   showWhere();
+  const placeholder = r.report.some((x) => x.placeholder);
   const unmapped = r.report.some((x) => !x.mapped3d);
   const strings = isStrings(r);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
     el('p', { textContent: `${strings ? Number(n).toLocaleString() + (n === 1 ? ' LED' : ' LEDs') : lights(n)} ${holders(r.controllers, L.devices.length)}.` }),
     stage, legend,
-    unmapped ? el('p', { className: 'setup-warn', textContent: 'Device/Scene not mapped. Default view shown.' }) : null,
+    placeholder ? el('p', { className: 'setup-hint', textContent: 'This Twinkly Gen 1 controller has no stored map. The cone is a temporary layout. Map with LED Studio using your phone camera, or keep the cone and map later.' })
+      : unmapped ? el('p', { className: 'setup-warn', textContent: 'Device/Scene not mapped. Default view shown.' }) : null,
     whereRow, nameRow,
     adding ? whereHint : null,
     changing && !adding && w.status.designs ? el('p', { className: 'setup-hint', textContent: `This replaces the current setup. The ${w.status.designs} design${w.status.designs === 1 ? '' : 's'} on the mobile view were made for the lights as they are set up now: if the lights are different, those designs drop off it until they are sent again from here.` }) : null,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', w.back || (() => choose(w)), 'quiet'],
-    [strings ? 'Read map from controller' : 'Read again', w.again || (() => { w.reread = true; read(w); })],
+    placeholder ? ['Map later', () => save(w, true)] : [strings ? 'Read map from controller' : 'Read again', w.again || (() => { w.reread = true; read(w); })],
     // (once the controller's map has been read again there is a way on with that map, as well as mapping here)
     // (a Govee light can be mapped with the phone's camera too: its own way on is beside the usual one)
     !strings && canMap(r) ? ['Map with LED Studio', () => save(w)] : null,
-    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w, !strings), strings && w.reread ? '' : 'primary'],
-    strings && w.reread ? ['Continue', () => save(w, true), 'primary'] : null
+    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w, !strings), strings && w.reread && !placeholder ? '' : 'primary'],
+    strings && w.reread && !placeholder ? ['Continue', () => save(w, true), 'primary'] : null
   ]);
   w.viewer = new TreeViewer(canvas);
   // The lights in the shape every other picture of the scene will have (shape.js), flat if they are to be saved flat.

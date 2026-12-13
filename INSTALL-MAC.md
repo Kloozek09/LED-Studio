@@ -1,4 +1,4 @@
-> **Stable installation guide.** To test v1.392 beta4 in a separate folder, use the [beta instructions](README.md#try-beta4).
+> **Stable installation guide.** To test v1.392 beta5 in a separate folder, use the [beta instructions](README.md#try-beta5).
 
 # Install on a Mac
 
