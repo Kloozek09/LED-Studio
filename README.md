@@ -1,6 +1,6 @@
 # LED Studio v1.392 BETA5
 
-Design effects on your computer and play them from your phone. This build is for testing. [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest) · [Report a beta issue](https://github.com/Kloozek09/LED-Studio-BETA/issues)
+**Public beta** · Test the changes since v1.392 and tell us what worked with your lights. [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest) · [Report a beta issue](https://github.com/Kloozek09/LED-Studio/issues)
 
 ## BETA5 downloads
 
@@ -8,12 +8,12 @@ Design effects on your computer and play them from your phone. This build is for
 
 | Platform | Download | Instructions |
 | --- | --- | --- |
-| Windows | [LED-Studio-v1.392-BETA5-Windows-Setup.zip](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Windows-Setup.zip) | [Guide](INSTALL-WINDOWS.md) |
-| Linux | [LED-Studio-v1.392-BETA5-Linux.tar.gz](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Linux.tar.gz) | [Guide](INSTALL-LINUX.md) |
-| macOS | [LED-Studio-v1.392-BETA5-macOS.tar.gz](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz) | [Guide](INSTALL-MAC.md) |
-| Source | [LED-Studio-v1.392-BETA5-Source.zip](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) | [Guide](#try-beta5) |
+| Windows | [LED-Studio-v1.392-BETA5-Windows-Setup.zip](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Windows-Setup.zip) | [Guide](INSTALL-WINDOWS.md) |
+| Linux | [LED-Studio-v1.392-BETA5-Linux.tar.gz](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Linux.tar.gz) | [Guide](INSTALL-LINUX.md) |
+| macOS | [LED-Studio-v1.392-BETA5-macOS.tar.gz](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz) | [Guide](INSTALL-MAC.md) |
+| Source | [LED-Studio-v1.392-BETA5-Source.zip](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) | [Guide](#try-beta5) |
 
-[Release notes](https://github.com/Kloozek09/LED-Studio-BETA/releases/tag/v1.392-BETA5) · [SHA-256 checksums](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-SHA256SUMS.txt)
+[Release notes](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA5) · [SHA-256 checksums](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-SHA256SUMS.txt)
 
 ## What’s changed since v1.392
 
@@ -80,7 +80,7 @@ LED Studio keeps excluded LEDs dark while streaming. With exclusions active, cho
 
 ## Try BETA5
 
-Download the [BETA5 source ZIP](https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) and extract it into a new folder. Open a terminal in that folder. You need Python 3 with no extra packages.
+Download the [BETA5 source ZIP](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) and extract it into a new folder. Open a terminal in that folder. You need Python 3 with no extra packages.
 
 ```sh
 python3 led-studio/server.py --port 18080 --secure-port 18443
@@ -91,6 +91,12 @@ On Windows, use `py -3` in place of `python3`. Keep the terminal open. You can a
 - Open Studio at `http://localhost:18080/studio/` on the computer running it.
 - Open `https://<server-address>:18443/` on your phone for camera mapping. Use the server’s local address.
 - Keep beta data separate from your regular installation. Use only one server to control a given light at a time.
+
+## Known limitations
+
+- Twinkly Gen 1 and Pro support is experimental. Gen 1 controllers using UDP v1 can stream up to 255 LEDs.
+- Exclusions apply while LED Studio streams to your lights. A controller or another app can still light excluded LEDs.
+- Installing the Windows beta updates your existing copy. Use the source ZIP above to test it separately.
 
 ## What to test
 

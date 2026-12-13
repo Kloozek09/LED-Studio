@@ -6,7 +6,7 @@ For a Windows 10 or 11 PC that is **on the same network as your lights** (the sa
 
 ## Install
 
-1. Download `LED-Studio-v1.392-BETA5-Windows-Setup.zip` from the [downloads page](https://github.com/Kloozek09/LED-Studio-BETA/releases/tag/v1.392-BETA5). It is the only file you need.
+1. Download `LED-Studio-v1.392-BETA5-Windows-Setup.zip` from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA5). It is the only file you need.
 2. Open the zip, run `LED-Studio-v1.392-BETA5-Windows-Setup.exe` inside it, and follow the steps. If Python is not on the PC yet, Setup offers to add it.
 3. Windows asks once for permission. Choose **Yes**: that is what lets it start with the PC and lets phones reach it.
 

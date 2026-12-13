@@ -10,7 +10,7 @@ Open **Terminal** (in Applications > Utilities) and run these:
 
 ```bash
 cd ~
-curl -fL -o LED-Studio-v1.392-BETA5-macOS.tar.gz https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz
+curl -fL -o LED-Studio-v1.392-BETA5-macOS.tar.gz https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz
 tar -xzf LED-Studio-v1.392-BETA5-macOS.tar.gz
 cd led-studio
 bash install.sh
@@ -56,7 +56,7 @@ The server starts when you log in. For a Mac that should come back by itself aft
 
 ```bash
 cd ~
-curl -fL -o LED-Studio-v1.392-BETA5-macOS.tar.gz https://github.com/Kloozek09/LED-Studio-BETA/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz
+curl -fL -o LED-Studio-v1.392-BETA5-macOS.tar.gz https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz
 tar -xzf LED-Studio-v1.392-BETA5-macOS.tar.gz --exclude='led-studio/studio/my-effects'
 tar -xzkf LED-Studio-v1.392-BETA5-macOS.tar.gz
 launchctl kickstart -k gui/$(id -u)/com.led-studio.server

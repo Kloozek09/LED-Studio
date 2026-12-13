@@ -31,13 +31,13 @@ permissions:
 
 jobs:
   scan:
-    if: github.repository == 'Kloozek09/LED-Studio' || github.repository == 'Kloozek09/LED-Studio-BETA'
+    if: github.repository == 'Kloozek09/LED-Studio'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       # Version 0.77.0, held to exactly that copy by its fingerprint, so that nobody can swap it for another.
       TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-      PUBLISHED: ${{ github.repository == 'Kloozek09/LED-Studio' && (github.event_name == 'schedule' || inputs.published) }}
+      PUBLISHED: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.published) }}
     steps:
       - uses: actions/checkout@v4
         with:
