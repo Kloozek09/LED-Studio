@@ -1,3 +1,7 @@
+❤️If you enjoy this consider chipping in so i can buy more lights to test! https://ko-fi.com/kloozek09 ❤️
+
+# Join on reddit! Share your effects, make requests, point out any bugs or features that could be altered to make life easier  - https://www.reddit.com/r/LEDstudio/
+
 # LED Studio v1.392 BETA5
 
 **Public beta** · Test the changes since v1.392 and tell us what worked with your lights. [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest) · [Report a beta issue](https://github.com/Kloozek09/LED-Studio/issues)
