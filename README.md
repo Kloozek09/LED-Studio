@@ -72,7 +72,7 @@ Install LED Studio on a computer, home server or Raspberry Pi connected to the s
    - **Mac** — Unpack [LED-Studio-v1.392-BETA8-macOS.tar.gz][mac] in your home folder and run `bash install.sh` in the `led-studio` folder. [Mac guide](INSTALL-MAC.md)
    - **Linux (Ubuntu, Debian, Raspberry Pi)** — Unpack [LED-Studio-v1.392-BETA8-Linux.tar.gz][linux] and run `bash install.sh` in the `led-studio` folder. [Linux guide](INSTALL-LINUX.md)
    - **Docker** — Download [compose.yaml](https://raw.githubusercontent.com/Kloozek09/LED-Studio/main/compose.yaml), set your time zone and run `docker compose up -d`. [Docker guide](INSTALL-DOCKER.md)
-   - **Apple container (Apple silicon)** — Use `ghcr.io/kloozek09/led-studio:v1.392-BETA8-apple`. [Apple container guide](INSTALL-APPLE-CONTAINER.md)
+   - **Apple container (Apple silicon)** — Use `ghcr.io/kloozek09/led-studio:v1.392-BETA8-apple`. [Apple container guide](INSTALL-APPLE-CONTAINER.md) - I have no way of testing Mac/Apple builds myself, please let me know if you have issues.
 2. Open LED Studio. The Setup Wizard walks you through the steps in your lights' own app, finds the controllers and reads their maps where available.
 
 Already installed? Follow the update section in your platform's guide, then refresh any open Studio and Remote tabs. Look for **v1.392 BETA8** at the bottom left in Studio and beside the power button on your phone.
