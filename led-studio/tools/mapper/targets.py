@@ -66,7 +66,8 @@ class MappingTargets(unittest.TestCase):
             e.map_save({"coords": [0] * 36}, whole)
         with self.assertRaises(e.StudioError):
             e.map_save({"coords": [0] * 66}, self.selected)
-        self.assertEqual(e.map_now(), self.original)
+        self.assertEqual(json.loads(Path(e.LAYOUT).read_text(encoding="utf-8")), self.original)
+        self.assertEqual([d["member"] for d in e.map_now()["devices"]], [e.member_key(c) for c in e.CONTROLLERS])
         e.map_save({"coords": [0, 1, 0] * 22, "tall": 2}, whole)
         saved = e.map_now()
         self.assertEqual(saved["coords"], [0, 1, 0] * 22)

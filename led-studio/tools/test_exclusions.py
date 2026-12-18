@@ -21,10 +21,18 @@ class Exclusions(unittest.TestCase):
         root = Path(tmp.name)
         spec = importlib.util.spec_from_file_location("exclusion_scene", STUDIO / "engine.py")
         e = self.e = importlib.util.module_from_spec(spec)
-        e.SCENE = {"id": "garden", "name": lambda: "Garden", "data": str(root),
+        e.SCENE = {"id": "garden", "name": lambda: "Garden", "data": str(root), "synced": lambda: False,
                    "config": str(root / "config.json"), "layout": str(root / "layout.json")}
         with patch.object(sys, "path", [str(STUDIO), *sys.path]):
             spec.loader.exec_module(e)
+        # Backup restores program-relative files too. Never point it at the checkout.
+        e.HERE = str(root)
+        e.STUDIO = str(root / "studio")
+        effects = root / "studio" / "my-effects"
+        effects.mkdir(parents=True)
+        e.MY_EFFECTS, e.DELETED = str(effects), str(effects / ".deleted")
+        self.script = effects / "Fixture.js"
+        self.script.write_text("// Test", encoding="utf-8")
         self.addCleanup(e.POOL.shutdown)
         self.addCleanup(e.stop_locator)
         self.devices = [{"name": "Arch", "ip": "127.0.0.2", "leds": 12, "bytes": 3, "offset": 0},
@@ -65,10 +73,15 @@ class Exclusions(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             self.assertNotIn("config.json", archive.namelist())
             self.assertNotIn(b"strand-a", archive.read("exclusions.json"))
+            self.assertEqual([n for n in archive.namelist() if n.endswith(".js")], ["studio/my-effects/Fixture.js"])
+        self.script.write_text("// Changed", encoding="utf-8")
+        e.note_deleted("Fixture")
         self.edit("restore")
         self.edit("exclude", 5, 6)
         self.c.uid = "another-controller"
         self.assertEqual(e.restore_backup(raw), 0)
+        self.assertEqual(self.script.read_text(encoding="utf-8"), "// Test")
+        self.assertNotIn("Fixture", e.deleted_effects())
         self.assertEqual(self.c.excluded, ((5, 6),))
         self.c.uid = "strand-a"
         self.assertEqual(e.restore_backup(raw), 0)
@@ -143,7 +156,7 @@ class Exclusions(unittest.TestCase):
         h = object.__new__(e.Handler)
         old = e.map_mark()
         def post(path, data):
-            h.path, h.headers = path, {"X-Map-Mark": old}
+            h.path, h.headers = path, {"X-Map-Mark": old, "X-Scene": e.SCENE["id"]}
             h._upload = lambda size: data
             h._send = Mock()
             h.do_POST()

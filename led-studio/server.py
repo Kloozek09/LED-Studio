@@ -46,6 +46,7 @@ import threading
 import time
 import traceback
 import urllib.parse
+from contextlib import ExitStack
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -76,10 +77,34 @@ BUILDER = os.path.join(MAIN_DATA, "scene-builder.json")       # where each scene
 CATEGORIES = os.path.join(MAIN_DATA, "categories.json")       # the categories effects are sorted into
 CATEGORY_DEFAULTS = os.path.join(HERE, "studio", "categories-default.json")   # what a new install starts with
 LOCK = threading.RLock()
+SETUP_LOCK = threading.RLock()     # choose the owning scene and save as one operation, including address changes
+EFFECTS_LOCK = threading.RLock()   # all scenes use the same script folder and deletion list
 SCENES = []                 # [{"id", "name", "engine"}]: "engine" is that scene's own copy of engine.py
 SCENE_ID = re.compile(r"^[a-z0-9]{1,16}$")
 SYNC = {}                   # scene id -> its sync group (1, 2, 3...). Scenes with the same number play in step.
 SYNCED_ACTIONS = ("/api/play", "/api/power", "/api/brightness", "/api/speed", "/api/playlist", "/api/transition", "/api/sleep")
+SYNC_ORDER = threading.Lock()      # order requests before their background work, never across I/O
+
+
+class RecoveryError(OSError):
+    """Do not create an empty replacement for an installation we could not read."""
+
+    def __init__(self, path):
+        super().__init__("Could not read %s. Check permissions or restore it from a backup." % os.path.basename(path))
+
+
+def installed_data(path):
+    """Only a missing file permits first-run defaults or migration from a previous format."""
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError):
+        raise RecoveryError(path) from None
+    if not isinstance(data, dict):
+        raise RecoveryError(path)
+    return data
 
 
 def read_json(path):
@@ -145,67 +170,153 @@ def used_by(ip, apart_from):
     return None
 
 
-def load_engine(scene):
+def load_engine(scene, start=True):
     """Gives a scene its own copy of engine.py and starts it."""
     config, layout, data = scene_files(scene["id"])
     spec = importlib.util.spec_from_file_location("engine_" + scene["id"], os.path.join(HERE, "engine.py"))
     engine = importlib.util.module_from_spec(spec)
+    scene["syncMark"] = secrets.token_hex(8)
     engine.SCENE = {"id": scene["id"], "config": config, "layout": layout, "data": data, "alive": True,
+                    "version": VERSION_SHOWN,
                     "name": lambda: scene["name"],
                     "scenes": lambda: [{"id": s["id"], "name": s["name"], "synced": in_sync(s), "group": group_of(s),
+                                        "syncMark": s["syncMark"],
                                         "devices": len(s["engine"].CONTROLLERS), "away": sum(1 for c in s["engine"].CONTROLLERS if c.down)} for s in SCENES],
-                    "used_by": lambda ip: used_by(ip, scene["id"]),
+                    "sync_matches": lambda expected: sync_matches(scene, expected),
+                    "used_by": lambda ip: used_by(ip, scene["id"]), "setup_lock": SETUP_LOCK,
                     "synced": lambda: in_sync(scene),
                     "categories": categories,
+                    "effects_lock": EFFECTS_LOCK,
+                    "engines": lambda: [s["engine"] for s in list(SCENES) if "engine" in s],
                     "playlist": playlist_named,
                     "playlists": playlists_shown,
+                    "schedule_mark": lambda entries: schedule_mark(scene, entries),
                     "log": log,
                     "hue_keys": hue_keys,
                     "scene_mark": scene_mark,
+                    "room_fps": room_fps,
+                    "in_room": lambda: in_room(scene["id"]),
                     "hue_keep": hue_keep,
-                    "mirror": lambda path, body: mirror(scene, path, body)}
+                    "mirror": lambda path, body: mirror(scene, path, body),
+                    "sleep": lambda **args: sleep_timer(scene, **args),
+                    "timer_mirror": lambda: timer_mirror(scene)}
     spec.loader.exec_module(engine)
     scene["engine"] = engine
     log('Scene "%s" (%s) loaded: %s' % (scene["name"], scene["id"], "; ".join(
         "%s at %s, %s, %d lights%s" % (c.name, c.ip, c.kind, c.leds, (" (%s)" % c.sku) if getattr(c, "sku", "") else "") for c in engine.CONTROLLERS) or "no lights set up yet"))
-    engine.start()
+    if start:
+        engine.start()
 
 
-def save_scenes():
-    write_json(REGISTRY, {"scenes": [{"id": s["id"], "name": s["name"]} for s in SCENES], "sync": SYNC})
+def save_scenes(scenes=None, sync=None):
+    rows = SCENES if scenes is None else scenes
+    write_json(REGISTRY, {"scenes": [{"id": s["id"], "name": s["name"]} for s in rows],
+                          "sync": SYNC if sync is None else sync})
 
 
 def load_scenes():
-    listed = read_dict(REGISTRY).get("scenes")
-    listed = listed if isinstance(listed, list) else []
-    wanted = [{"id": s["id"], "name": str(s.get("name") or "My lights")[:40]} for s in listed or []
-              if isinstance(s, dict) and isinstance(s.get("id"), str) and SCENE_ID.match(s["id"])]
-    if not wanted:
+    registry = installed_data(REGISTRY)
+    if registry is None:
         # Before there were scenes there was one set of lights, in the server's own folder: that is the first scene.
         old = read_dict(os.path.join(MAIN_DATA, "remote-state.json"))
         title = old.get("title") if isinstance(old.get("title"), str) and old["title"].strip() else None
         wanted = [{"id": "main", "name": (title or "My lights").strip()[:40]}]
+        saved = {}
+    else:
+        # A removed main scene still has files. Never run its timers as a fallback
+        # for a damaged registry, or start only part of a saved sync group.
+        listed = registry.get("scenes")
+        if (not isinstance(listed, list) or not listed
+                or any(not isinstance(s, dict) or not isinstance(s.get("id"), str)
+                       or not SCENE_ID.fullmatch(s["id"]) for s in listed)
+                or len({s["id"] for s in listed}) != len(listed)):
+            raise RecoveryError(REGISTRY)
+        wanted = [{"id": s["id"], "name": str(s.get("name") or "My lights")[:40]} for s in listed]
+        saved = registry.get("sync", {})
+        if isinstance(saved, list):                     # how it was kept when there was only one group
+            saved = {i: 1 for i in saved if isinstance(i, str)}
+        if not isinstance(saved, dict) or any(type(g) is not int or not 1 <= g <= 9 for g in saved.values()):
+            raise RecoveryError(REGISTRY)
+    added = []
     for scene in wanted:
         if not any(s["id"] == scene["id"] for s in SCENES):
-            load_engine(scene)
+            load_engine(scene, start=False)
             SCENES.append(scene)
-    saved = read_dict(REGISTRY).get("sync") or {}
-    if isinstance(saved, list):                         # how it was kept when there was only one group
-        saved = {i: 1 for i in saved if isinstance(i, str)}
+            added.append(scene)
     SYNC.clear()
-    SYNC.update({i: g for i, g in saved.items() if scene_named(i) and isinstance(g, int) and not isinstance(g, bool) and 1 <= g <= 9}
-                if isinstance(saved, dict) else {})
+    SYNC.update({i: g for i, g in saved.items() if scene_named(i)})
+    clocks = {}
+    for scene in SCENES:
+        group = group_of(scene)
+        if group and scene["engine"].CONTROLLERS:
+            stream = scene["engine"].STREAMER
+            stream.clock = clocks.setdefault(group, stream.clock)
     KEPT["ready"] = True
-    playlists()
+    try:
+        playlists()
+    except RecoveryError as err:
+        log(str(err))               # leave the cache empty so the next read can retry
+    for scene in added:                # even a fast resume must see the entire group and its clock
+        scene["engine"].start()
 
 
-def add_scene(name):
-    with LOCK:
-        scene = {"id": secrets.token_hex(4), "name": name}
-        load_engine(scene)
-        SCENES.append(scene)
-        save_scenes()
-        return scene
+def save_setup(current, body):
+    """Only a complete refresh or adding new devices may change an existing scene."""
+    with SETUP_LOCK:
+        if not current or scene_named(current["id"]) is not current:
+            raise ValueError("The scene changed. Choose the lights again.")
+        requested = body.get("controllers") if isinstance(body, dict) else None
+        if (not isinstance(requested, list) or not requested or
+                not all(isinstance(c, dict) and isinstance(c.get("ip"), str) for c in requested)):
+            raise ValueError("That setup is not complete. Read the lights again.")
+        ips = {c["ip"] for c in requested}
+        owners = [s for s in SCENES if any(c.ip in ips for c in s["engine"].CONTROLLERS)]
+        if len(owners) > 1:
+            raise ValueError("These lights already belong to different scenes. Keep them separate or use Sync.")
+        # Joining a scene preserves its own channel, spacing and section information.
+        # The scene selected in a browser cookie may have entirely different devices.
+        target = owners[0] if owners else current
+        if target["engine"].setup_parts(body) is None:
+            raise ValueError("That setup is not complete. Read the lights again.")
+        if body.get("addTo") and (not owners or owners[0]["id"] != body["addTo"]):
+            raise ValueError("The destination scene changed. Choose it again.")
+        for s in SCENES:
+            e = s["engine"]
+            if e.STEPPING["ip"] in ips:
+                raise ValueError("Finish testing the Govee light before saving.")
+            for item in body["controllers"]:
+                for c in e.CONTROLLERS:
+                    if item.get("hardware") and e.hardware_key(c) == item["hardware"] and c.ip != item["ip"]:
+                        raise ValueError("This controller is already set up at another address. Refresh its connection first.")
+        name = str(body.get("name") or "").strip()[:40]
+        new = not owners and bool(target["engine"].CONTROLLERS)
+        if new:
+            target = {"id": secrets.token_hex(4), "name": name or "My lights"}
+            load_engine(target, start=False)
+        engine = target["engine"]
+        register = new or (name and target["name"] != name and not body.get("addTo"))
+
+        def register_scene():
+            proposed = SCENES + [target] if new else SCENES
+            save_scenes([dict(s, name=name) if s is target and name else s for s in proposed])
+
+        try:
+            saved = engine.setup_save(body, register_scene if register else None)
+        except engine.StudioError as err:
+            raise ValueError(str(err)) from err
+        with LOCK:
+            if register:
+                if name:
+                    target["name"] = name
+                if new:
+                    SCENES.append(target)
+            others = partners(target)
+            if others and engine.STREAMER.clock is not others[0]["engine"].STREAMER.clock:
+                engine.STREAMER.clock = others[0]["engine"].STREAMER.clock
+                save_group_speed(target, target)
+        if new:
+            engine.start()
+        return dict(saved, name=target["name"])
 
 
 def scene_named(sid):
@@ -222,16 +333,18 @@ def scene_list(current):
                     "away": sum(1 for c in controllers if c.down),          # how many of its devices are not answering
                     "playing": s["engine"].now_playing(),                   # what its feed is showing, for the Sync and Playlists pages
                     "maps": s["engine"].map_choices(),                      # the maps it can use, for the Devices page
-                    "devices": [{"name": c.name, "ip": c.ip, "leds": c.leds, "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "per": s["engine"].leds_per_section(c), "shaped": s["engine"].has_shape(c), "online": not c.down}
+                    "frameRates": s["engine"].frame_rates(),
+                    "devices": [{"name": c.name, "ip": c.ip, "target": s["engine"].member_key(c), "leds": c.leds,
+                                 "kind": "RGBW" if c.bytes_per_led == 4 else "RGB", "type": c.kind, "model": getattr(c, "sku", "") or "", "spacing": s["engine"].spacing_of(c), "per": s["engine"].leds_per_section(c), "shaped": s["engine"].has_shape(c), "online": not c.down}
                                 for c in controllers]})
-    return {"scenes": out, "current": current}
+    return {"scenes": out, "current": current, "version": VERSION_SHOWN}
 
 
 # ---------- the Scene Builder: where each scene's lights stand in the room ----------
 # Only a picture for LED Studio: nothing here is sent to the lights or changes how an effect plays.
 
 PLACE_LIMITS = {"x": (-50, 50), "y": (-50, 50), "z": (-50, 50), "rx": (-360, 360), "ry": (-360, 360), "rz": (-360, 360),
-                "size": (0.05, 20), "tall": (0.2, 6)}
+                "size": (0.05, 20), "tall": (0.02, 6)}
 GRID_STEPS = (0.1, 0.25, 0.5, 1)
 
 
@@ -277,8 +390,30 @@ def builder_bends(source):
     return out
 
 
-def builder():
-    saved = read_dict(BUILDER)
+def builder_data():
+    """A new installation has no file. A failed read must not re-add removed devices."""
+    try:
+        with open(BUILDER, encoding="utf-8-sig") as f:
+            saved = json.load(f)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError):
+        return None
+    if (not isinstance(saved, dict) or not isinstance(saved.get("out", []), list)
+            or not all(isinstance(sid, str) for sid in saved.get("out", []))
+            or not isinstance(saved.get("objects", {}), dict) or not isinstance(saved.get("bends", {}), dict)):
+        return None
+    return saved
+
+
+def in_room(sid):
+    saved = builder_data()
+    return saved is not None and sid not in saved.get("out", [])
+
+
+def builder(saved=None):
+    if saved is None:
+        saved = builder_data() or {}
     places = saved.get("objects") if isinstance(saved.get("objects"), dict) else {}
     objects = {}
     for s in SCENES:
@@ -365,25 +500,65 @@ def builder_action(body):
     return ""
 
 
+def room_fps(saved=None):
+    if saved is None:
+        saved = builder_data() or {}
+    rates = [s["engine"].render_fps() for s in SCENES if s["id"] not in saved.get("out", [])]
+    return max((rate for rate in rates if rate), default=None)
+
+
 def scene_mark():
     """A fingerprint of the whole scene: every scene's 3D map, and where the Scene Builder has each. A design drawn
     for the whole scene remembers it, so that LED Studio can tell when the design has to be drawn again."""
     mark = hashlib.sha1()
     for s in SCENES:
         mark.update(s["id"].encode("utf-8"))
+        engine = s.get("engine")
+        if engine:
+            # Spacing and the order of equally sized devices also affect the room's geometry.
+            mark.update(json.dumps([(engine.member_key(c), engine.spacing_of(c)) for c in engine.CONTROLLERS]).encode())
         try:
             with open(scene_files(s["id"])[1], "rb") as f:
                 mark.update(f.read())
         except OSError:
             pass
-    built = builder()
+    saved = builder_data()
+    if saved is None:
+        return ""
+    built = builder(saved)
+    rate = room_fps(built)
+    if rate:
+        mark.update(("live:%d" % rate).encode())
     mark.update(json.dumps([built["objects"], built["out"], built["bends"]], sort_keys=True).encode("utf-8"))
     return mark.hexdigest()[:16]
+
+
+def room_snapshot(current):
+    """The drawing and its revision must describe the same room, even during a remap."""
+    before = scene_mark()
+    data = builder_data()
+    if not before or data is None:
+        return None
+    result = scene_list(current)
+    saved = builder(data)
+    layouts = {}
+    for row in result["scenes"]:
+        if row["setup"] and row["id"] not in saved["out"]:
+            scene = scene_named(row["id"])
+            layout = scene["engine"].layout_snapshot() if scene else None
+            if not layout or layout["ledCount"] != row["leds"]:
+                return None
+            layouts[row["id"]] = layout
+    if before != scene_mark():
+        return None
+    return dict(result, builder=saved, layouts=layouts, revision=before)
 
 
 def save_builder(body):
     """Keeps what the Scene Builder sent: the places of the scenes it names (the others stay as they were, so two
     open pages do not undo each other's work). Says what is wrong with it, or nothing if it was kept."""
+    if builder_data() is None:
+        return "The saved scene could not be read. Check the file before saving."
     done = builder_action(body)
     if done is not None:
         return done or None
@@ -438,41 +613,226 @@ def in_sync(scene):
     return bool(scene["engine"].CONTROLLERS and partners(scene))
 
 
-def mirror(scene, path, body):
+def sync_matches(target, expected):
+    """Check both ends of a phone save under SETUP_LOCK, including leave-and-rejoin."""
+    if not isinstance(expected, dict):
+        return False
+    source = scene_named(expected.get("from"))
+    return bool(source and source is not target and scene_named(target["id"]) is target
+                and source["engine"].CONTROLLERS and target["engine"].CONTROLLERS
+                and group_of(source) and group_of(source) == group_of(target) == expected.get("group")
+                and source["syncMark"] == expected.get("source") and target["syncMark"] == expected.get("target"))
+
+
+def sync_problem(scene, member, message):
+    # A follower can answer after the initiating request. Keep the warning through the next few phone polls.
+    problem = "%s: %s" % (member["name"], message)
+    scene["engine"].SCENE["sync_problem"] = (time.monotonic() + 20, problem)
+    log("Sync action skipped on " + problem)
+
+
+def save_group_speed(scene, other):
+    # Called with SETUP_LOCK held. Save before a member can leave the group.
+    # Replaying slider changes on background threads could rewind a newer change.
+    engine = other["engine"]
+    try:
+        engine.remember(speed=engine.STREAMER.speed)
+    except OSError:
+        sync_problem(scene, other, "Could not save this change.")
+
+
+def reserve_action(scene, path, source=None, observe=False, stop=False):
+    """Called under SYNC_ORDER. Recheck under the scene's ACTION after potentially slow lookups.
+    Playback commands supersede one another. A brightness change must not cancel a pending play."""
+    key = "playback" if path in ("/api/play", "/api/power", "/api/playlist") else path
+    commands = scene.setdefault("commands", {})
+    if not observe:
+        commands[key] = object()
+    ticket = commands.get(key)
+    if stop:
+        commands["off"] = ticket
+    pending_off = commands.get("off")
+    source_commands = source.setdefault("commands", {}) if source else None
+    group = group_of(scene)
+    lights = scene["engine"].CONTROLLERS
+
+    def current(*, started=False):
+        # A later selection can fail (deleted design, broken recording, empty list).
+        # Only a successful start, still under ACTION, retires an earlier stop.
+        if started:
+            if pending_off is not None:
+                with SYNC_ORDER:
+                    if commands.get("off") is pending_off:
+                        commands.pop("off")
+            return
+        # No registry lock here: the server can be waiting for this scene to stop.
+        return (scene.get("commands") is commands and commands.get("off" if stop else key) is ticket
+                and scene_named(scene["id"]) is scene and group_of(scene) == group
+                and scene["engine"].CONTROLLERS is lights and scene["engine"].SCENE.get("alive")
+                and (not source or (source.get("commands") is source_commands and group_of(source) == group
+                                    and scene_named(source["id"]) is source and bool(source["engine"].CONTROLLERS))))
+    return current
+
+
+def timer_mirror(scene):
+    # A timer may spend time looking up a playlist or checking the library. Observe
+    # the existing order first, without cancelling a valid command for a missing item.
+    with SYNC_ORDER:
+        waiting = [reserve_action(scene, "/api/play", observe=True)]
+        waiting += [reserve_action(s, "/api/play", scene, observe=True) for s in partners(scene)]
+    return lambda path, body: mirror(scene, path, body, waiting)
+
+
+def mirror(scene, path, body, waiting=None):
     """Repeats on the other scenes of this one's sync group what was just asked of this one."""
     if path not in SYNCED_ACTIONS or not scene["engine"].CONTROLLERS:
         return
-    for other in partners(scene):
+    if path == "/api/speed":
+        for other in partners(scene):
+            save_group_speed(scene, other)
+        return
+    with SYNC_ORDER:
+        if waiting and (len(waiting) != 1 + len(partners(scene)) or not all(check() for check in waiting)):
+            return
+        stop = path == "/api/power" and body.get("on") is False
+        local = reserve_action(scene, path, stop=stop)
+        followers = [(s, reserve_action(s, path, scene, stop=stop)) for s in partners(scene)]
+        if path == "/api/sleep":
+            # One write for the whole group, including cancellation. A later
+            # sleep command on any member supersedes this one.
+            return lambda: local() and all(check() for _, check in followers)
+    if path == "/api/play" and "library" not in body and isinstance(body.get("id"), str):
+        # Older pages didn't distinguish a design missing on a follower from a controller movie.
+        engine = scene["engine"]
+        if engine.DESIGN_ID.fullmatch(body["id"]):
+            body = dict(body, library=os.path.isfile(os.path.join(engine.LIBRARY, body["id"] + ".bin")))
+
+    def repeat(other, current):
+        if not current():
+            return
+        try:
+            problems = other["engine"].apply_action(path, body, current=current)
+            if problems and current():
+                sync_problem(scene, other, problems[0])
+        except OSError:
+            sync_problem(scene, other, "Could not save this change.")
+
+    for other, current in followers:
         log('In sync: "%s" repeats %s %s from "%s"' % (other["name"], path, logbook.safe(body), scene["name"]), True)
-        threading.Thread(target=other["engine"].apply_action, args=(path, body), daemon=True).start()
+        threading.Thread(target=repeat, args=(other, current), daemon=True).start()
+    return local
+
+
+def sleep_timer(scene, *, minutes=None, current=None, expired=None):
+    """A mirrored sleep has one deadline. Only the first clock to claim it sends Off."""
+    with SETUP_LOCK, LOCK, ExitStack() as locks:
+        if (scene_named(scene["id"]) is not scene or not scene["engine"].SCENE["alive"]
+                or (current and not current())):
+            return
+        engines = [scene["engine"]] + [s["engine"] for s in partners(scene)]
+        changes = []
+        claims = []
+        if expired is None:
+            deadline = time.time() + minutes * 60 if minutes else 0
+            token = secrets.token_hex(8) if minutes else None
+        else:
+            deadline, token = 0, None
+        for engine in engines:
+            locks.enter_context(engine.MEMORY_LOCK)
+            try:
+                old = installed_data(engine.MEMORY) or {}
+            except RecoveryError as err:
+                if expired is None or engine is engines[0]:
+                    raise
+                log(str(err))
+                continue
+            if expired is not None:
+                when, ident = expired
+                # Before shared deadlines, each follower set its own clock a
+                # fraction later. Only coalesce old timers in the same clock tick.
+                due = old.get("sleep_at", 0)
+                if engine is engines[0] and (due, old.get("sleep_id")) != expired:
+                    return                      # cancelled or replaced since the poll
+                if (old.get("sleep_id") != ident or not isinstance(due, (float, int))
+                        or (due != when and (ident or abs(due - when) > 5))):
+                    continue
+                claims.append((engine, (due, ident)))
+            changes.append((engine.MEMORY, old, dict(old, sleep_at=deadline, sleep_id=token)))
+        consumed = expired is not None and any(e.SCENE.get("spent_sleep") == event for e, event in claims)
+        try:
+            write_changes(changes)
+        except OSError:
+            if expired is None:
+                raise
+            # A full disk must not keep the lights on. Retry persistence on
+            # later clock ticks without sending a second Off in this process.
+            for engine, event in claims:
+                engine.SCENE["spent_sleep"] = event
+            if not consumed:
+                log("Could not clear the sleep timer on disk. Check disk space and permissions.")
+        else:
+            for engine in engines:
+                engine.SCENE.pop("spent_sleep", None)
+        if expired is not None and not consumed:
+            return mirror(scene, "/api/power", {"on": False})
 
 
 def set_sync(scene_id, group):
     """Puts a scene in a sync group (1 to 9), or in none (0). Scenes with the same number play in step; a scene
     that joins a group falls in with what the group is already playing."""
-    with LOCK:
+    with SETUP_LOCK, LOCK:
         scene = scene_named(scene_id)
         if not scene or not isinstance(group, int) or isinstance(group, bool) or not 0 <= group <= 9:
             return "Bad request."
+        proposed = dict(SYNC)
         if group:
-            SYNC[scene["id"]] = group
+            proposed[scene_id] = group
         else:
-            SYNC.pop(scene["id"], None)
-        save_scenes()
-        others = partners(scene)
+            proposed.pop(scene_id, None)
+        save_scenes(sync=proposed)
+        with SYNC_ORDER:
+            if group:
+                SYNC[scene_id] = group
+            else:
+                SYNC.pop(scene_id, None)
+            scene["commands"] = {}   # leaving and then rejoining also cancels earlier requests
+            scene["syncMark"] = secrets.token_hex(8)
+            others = partners(scene)
+            if others:
+                transition = reserve_action(scene, "/api/transition", others[0])
+                playback = reserve_action(scene, "/api/play", others[0])
+        stream = scene["engine"].STREAMER
         if not others or not scene["engine"].CONTROLLERS:
+            stream.leave_group()
             return None
         lead, follow = others[0]["engine"], scene["engine"].apply_action
-        steps = [("/api/speed", {"value": round(lead.STREAMER.speed * 100)}), ("/api/transition", {"type": lead.STREAMER.transition})]
+        stream.clock = lead.STREAMER.clock
+        save_group_speed(scene, scene)
+        steps = [("/api/transition", {"type": lead.STREAMER.transition}, transition)]
         playing = lead.STREAMER.current if lead.STREAMER.alive() else None
         if playing and lead.STREAMER.playlist:
-            steps.append(("/api/playlist", {"ids": list(lead.STREAMER.playlist), "seconds": int(lead.STREAMER.seconds), "on": True}))
+            which = lead.saved_playlist()["list"]
+            named = playlist_named(which) if which else None
+            if named:
+                if list(dict.fromkeys(named["ids"])) != lead.STREAMER.playlist:
+                    # A solo player could have omitted unavailable effects before this group formed.
+                    replay(lambda uid: uid == which, [others[0]])
+                steps.append(("/api/playlist", {"list": which, "on": True}, playback))
+            else:
+                steps.append(("/api/playlist", {"ids": list(lead.STREAMER.playlist), "seconds": int(lead.STREAMER.seconds), "on": True}, playback))
         elif playing and lead.DESIGN_ID.match(playing):
-            steps.append(("/api/play", {"id": playing}))
+            steps.append(("/api/play", {"id": playing, "library": True}, playback))
 
         def fall_in():
-            for path, body in steps:
-                follow(path, body)
+            for path, body, current in steps:
+                if not current():
+                    continue
+                try:
+                    problems = follow(path, body, current=current)
+                except OSError:
+                    problems = ["Could not save this change."]
+                if problems and current():
+                    sync_problem(scene, scene, problems[0])
         threading.Thread(target=fall_in, daemon=True).start()
     return None
 
@@ -480,28 +840,34 @@ def set_sync(scene_id, group):
 def change_scenes(body):
     """Renames or removes a scene. A removed scene's files stay on disk; it just stops being used. When the last
     scene is removed an empty one takes its place, with no lights: that is how to start over."""
-    with LOCK:
+    with SETUP_LOCK, LOCK:
         if isinstance(body.get("rename"), str):
             scene, name = scene_named(body["rename"]), str(body.get("name") or "").strip()[:40]
             if not scene or not name:
                 return "Give the scene a name."
+            save_scenes([dict(s, name=name) if s is scene else s for s in SCENES])
             scene["name"] = name
         elif isinstance(body.get("remove"), str):
             scene = scene_named(body["remove"])
             if not scene:
                 return "That scene is not there any more."
-            if len(SCENES) == 1:
+            remaining = [s for s in SCENES if s is not scene]
+            if not remaining:
                 if not scene["engine"].CONTROLLERS:
                     return "This scene has no lights yet, so there is nothing to remove."
                 fresh = {"id": secrets.token_hex(4), "name": "My lights"}
-                load_engine(fresh)
-                SCENES.append(fresh)
-            scene["engine"].stop()
-            SCENES.remove(scene)
+                load_engine(fresh, start=False)
+                remaining.append(fresh)
+            save_scenes(remaining, {key: g for key, g in SYNC.items() if key != scene["id"]})
+            replacing = len(SCENES) == 1
+            scene["engine"].STREAMER.leave_group()
+            SCENES[:] = remaining
             SYNC.pop(scene["id"], None)
+            scene["engine"].stop()
+            if replacing:
+                fresh["engine"].start()
         else:
             return "Bad request."
-        save_scenes()
     return None
 
 
@@ -514,7 +880,7 @@ def change_scenes(body):
 # It never holds a PIN: a request is noted by its address, never by what was sent with it.
 
 VERSION = "1.392"                # of LED Studio as a whole. windows/setup/Setup.cs carries the same number.
-BETA = "BETA5"            # empty for a finished version
+BETA = "BETA8"            # empty for a finished version
 VERSION_SHOWN = VERSION + (" " + BETA if BETA else "")
 LOG_DIR = os.path.join(os.path.abspath(MAIN_DATA), "logs")
 LOG_FILE = os.path.join(LOG_DIR, "led-studio.log")
@@ -700,7 +1066,9 @@ def report():
     for name in (".log", ".1.log", ".2.log"):           # newest file first, until there is enough
         part = tail(LOG_FILE[:-4] + name, room)
         if part:
-            kept.insert(0, part.rstrip())
+            # Older versions included the current PIN on mobile settings changes.
+            # A report can include rotated files created before this fix.
+            kept.insert(0, re.sub(r"(?im)^.*?/api/mobile\b.*? with .*$", "[mobile settings omitted]", part.rstrip()))
             room -= len(part)
         if room <= 0:
             break
@@ -735,6 +1103,8 @@ def report_builder():
 
 def report_machine():
     out = ["Python: %s at %s" % (sys.version.replace("\n", " "), sys.executable)]
+    clock = time.get_clock_info("perf_counter")
+    out.append("Playback clock: %s, resolution %.3g ms" % (clock.implementation, clock.resolution * 1000))
     try:
         import ssl
         out.append("Secure connections: %s" % ssl.OPENSSL_VERSION)
@@ -861,14 +1231,52 @@ def offered(value, key="later"):
     return [n for n in names if isinstance(n, str)] if isinstance(names, list) else []
 
 
-def save_categories(wanted):
+def write_changes(changes):
+    """Callers hold the settings locks until all related files are installed or restored."""
+    written = []
+    try:
+        for path, old, new in changes:
+            write_json(path, new)
+            written.append((path, old))
+    except OSError:
+        for path, old in reversed(written):
+            try:
+                write_json(path, old)
+            except OSError:
+                log("A settings rollback failed for " + os.path.basename(path))
+        raise
+
+
+def category_page(value):
+    revision = hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+    return dict(value, revision=revision)
+
+
+def save_categories(wanted, rename=None, revision=None):
     """Saves what the page sent, keeping the note of which later presets have already been offered."""
-    categories()                                        # so that anything new is offered before it is marked as seen
     with LOCK:
+        current = categories()
+        if revision is not None and revision != category_page(current)["revision"]:
+            return "The categories changed. Check the latest list and try again."
+        changes, updated = [], None
+        if rename is not None:
+            if not isinstance(rename, dict) or not KEPT["ready"]:
+                return "Reload the categories and try again."
+            old, new = rename.get("from"), rename.get("to")
+            if (old not in current["categories"] or new in current["categories"]
+                    or [new if c == old else c for c in current["categories"]] != wanted["categories"]):
+                return "The categories changed. Reload and try again."
+            kept = playlists()
+            updated = [dict(p, category=new) if p["category"] == old else p for p in kept]
+            if updated != kept:
+                changes.append((PLAYLISTS, {"playlists": kept}, {"playlists": updated}))
         seen = set(offered(read_json(CATEGORIES), "seeded")) | set(offered(read_json(CATEGORY_DEFAULTS)))
         gone = set(offered(read_json(CATEGORIES), "retired")) | set(RETIRED_CATEGORIES)
         cats = set(offered(read_json(CATEGORIES), "seeded_categories")) | set(offered(read_json(CATEGORY_DEFAULTS), "later_categories"))
-        write_json(CATEGORIES, dict(wanted, seeded=sorted(seen), retired=sorted(gone), seeded_categories=sorted(cats)))
+        changes.append((CATEGORIES, current, dict(wanted, seeded=sorted(seen), retired=sorted(gone), seeded_categories=sorted(cats))))
+        write_changes(changes)
+        if updated is not None:
+            KEPT["lists"] = updated
     following = {p["id"] for p in playlists() if p["category"]}
     if following:
         replay(lambda playing: playing in following)
@@ -876,7 +1284,7 @@ def save_categories(wanted):
 
 # ---------- playlists: named lists of effects that play in turn ----------
 # One set for the whole server, as the categories are: any of them can be started on any scene or sync group. A
-# playlist is a list of effect names in the order they play, or it follows a category and holds whatever is in that
+# playlist keeps names and their design IDs in order, or follows a category and holds whatever is in that
 # category at the time. A scene is told which playlist to play by its id, and asks here what is in it.
 
 PLAYLISTS = os.path.join(MAIN_DATA, "playlists.json")
@@ -888,19 +1296,31 @@ def design_id(name):
     return SCENES[0]["engine"].design_id(name)
 
 
-def tidy_playlist(value):
+def tidy_playlist(value, legacy=None):
     """One playlist as it is kept, or None if what was read or sent is not one."""
     try:
         name, which, seconds, category = str(value["name"]).strip()[:40], str(value["id"]), value.get("seconds", 300), value.get("category")
-        effects = [str(n).strip()[:60] for n in value.get("effects", []) if isinstance(n, str) and n.strip()]
+        effects, ids = value.get("effects", []), value.get("ids", [])
     except (KeyError, TypeError, AttributeError):
         return None
-    if not name or not LIST_ID.match(which):
+    if not name or not LIST_ID.match(which) or not isinstance(effects, list) or not isinstance(ids, list):
         return None
+    # A phone copy has an independent ID. Keep the ID with its name through reordering and restarts.
+    pairs = {}
+    for i, label in enumerate(effects):
+        if not isinstance(label, str) or not label.strip():
+            continue
+        label = label.strip()[:60]
+        uid = ids[i] if i < len(ids) else (legacy or {}).get(label)
+        if uid is not None and (not isinstance(uid, str) or not SCENES[0]["engine"].DESIGN_ID.fullmatch(uid)):
+            return None
+        pairs.setdefault(uid.upper() if uid else design_id(label), label)
+        if len(pairs) >= 200:
+            break
     return {"id": which, "name": name,
             "seconds": seconds if isinstance(seconds, int) and not isinstance(seconds, bool) and 10 <= seconds <= 86400 else 300,
             "category": category.strip()[:24] if isinstance(category, str) and category.strip() else None,
-            "effects": list(dict.fromkeys(effects))[:200]}
+            "effects": list(pairs.values()), "ids": list(pairs)}
 
 
 def first_playlists():
@@ -911,14 +1331,15 @@ def first_playlists():
         engine = scene["engine"]
         memory = engine.recall()
         old = memory.get("playlist") if isinstance(memory.get("playlist"), dict) else {}
-        names = {m["id"]: m.get("name") for m in engine.library_designs()}
-        effects = [names[i] for i in old.get("ids", []) if isinstance(i, str) and isinstance(names.get(i), str)]
+        names = {m["id"]: m.get("name") for m in engine.library_designs(include_stale=True)}
+        ids = [i for i in old.get("ids", []) if isinstance(i, str) and isinstance(names.get(i), str)]
+        effects = [names[i] for i in ids]
         if not effects:
             continue
-        same = next((p for p in made if p["effects"] == effects), None)
+        same = next((p for p in made if p["ids"] == ids), None)
         if same is None:
             same = tidy_playlist({"id": secrets.token_hex(4), "name": "My playlist" if not made else (scene["name"] + " playlist")[:40],
-                                  "seconds": old.get("seconds", 300), "effects": effects})
+                                  "seconds": old.get("seconds", 300), "effects": effects, "ids": ids})
             made.append(same)
         timers = [dict(e, what="list:" + same["id"]) if isinstance(e, dict) and e.get("what") == "playlist" else e
                   for e in memory.get("schedule", []) if isinstance(memory.get("schedule"), list)]
@@ -933,12 +1354,30 @@ def playlists():
         if KEPT["lists"] is None:
             if not KEPT["ready"]:
                 return []                               # asked while the scenes are still being loaded
-            raw = read_json(PLAYLISTS)
-            if isinstance(raw, dict) and isinstance(raw.get("playlists"), list):
-                KEPT["lists"] = [p for p in (tidy_playlist(v) for v in raw["playlists"][:50]) if p]
+            raw = installed_data(PLAYLISTS)
+            if raw is not None:
+                rows = raw.get("playlists")
+                if not isinstance(rows, list) or len(rows) > 50:
+                    raise RecoveryError(PLAYLISTS)
+                legacy = {}
+                if any(isinstance(row, dict) and "ids" not in row and row.get("effects") for row in rows):
+                    # Recover older, name-only phone copies only when all scenes agree on one ID.
+                    for scene in SCENES:
+                        # Multi-controller recordings have not been bound to their
+                        # devices yet. Use validated names and IDs only, never their frames.
+                        for item in scene["engine"].library_designs(include_stale=True):
+                            name, uid = item.get("name"), item.get("id")
+                            if isinstance(name, str) and isinstance(uid, str) and scene["engine"].DESIGN_ID.fullmatch(uid):
+                                if legacy.setdefault(name, uid) != uid:
+                                    legacy[name] = None
+                parsed = [tidy_playlist(v, legacy) for v in rows]
+                if None in parsed:
+                    raise RecoveryError(PLAYLISTS)
+                KEPT["lists"] = parsed
             else:
-                KEPT["lists"] = first_playlists()
-                write_json(PLAYLISTS, {"playlists": KEPT["lists"]})
+                initial = first_playlists()
+                write_json(PLAYLISTS, {"playlists": initial})
+                KEPT["lists"] = initial
         return KEPT["lists"]
 
 
@@ -950,10 +1389,18 @@ def playlist_effects(p):
     return p["effects"]
 
 
+def playlist_ids(p, names):
+    return [design_id(n) for n in names] if p["category"] else list(p["ids"])
+
+
 def playlist_named(which):
     """What a scene needs to play a playlist: {"ids", "seconds"}, or None if there is none of that id."""
     p = next((p for p in playlists() if p["id"] == which), None)
-    return {"ids": [design_id(n) for n in playlist_effects(p)], "seconds": p["seconds"]} if p else None
+    return {"ids": playlist_ids(p, playlist_effects(p)), "seconds": p["seconds"]} if p else None
+
+
+def playlist_revision(playlist):
+    return hashlib.sha256(json.dumps(playlist, sort_keys=True).encode()).hexdigest()[:20]
 
 
 def playlists_shown():
@@ -962,7 +1409,7 @@ def playlists_shown():
     for p in playlists():
         names = playlist_effects(p)
         out.append({"id": p["id"], "name": p["name"], "seconds": p["seconds"], "category": p["category"],
-                    "effects": names, "ids": [design_id(n) for n in names]})
+                    "effects": names, "ids": playlist_ids(p, names), "revision": playlist_revision(p)})
     return out
 
 
@@ -982,71 +1429,155 @@ def play_targets():
 
 
 def playlists_page():
-    return {"playlists": playlists_shown(), "targets": play_targets(), "categories": categories()["categories"]}
+    shown = playlists_shown()
+    for playlist in shown:
+        playlist["copies"] = [uid != design_id(n) for uid, n in zip(playlist["ids"], playlist["effects"])]
+    return {"playlists": shown, "targets": play_targets(), "categories": categories()["categories"]}
+
+
+def schedule_mark(scene, entries):
+    return hashlib.sha256(json.dumps([group_of(scene), entries], sort_keys=True).encode()).hexdigest()[:20]
 
 
 def schedule_page():
     """Every scene's timers in one list, for LED Studio's Schedule page: each says which scene keeps it."""
-    timers = []
+    timers, revisions = [], {}
     for s in SCENES:
         engine = s["engine"]
         if not engine.CONTROLLERS:
             continue
-        for e in engine.saved_schedule():
+        entries = engine.saved_schedule()
+        revisions[s["id"]] = schedule_mark(s, entries)
+        for e in entries:
             named = e["what"] and e["what"] != "playlist" and not e["what"].startswith("list:")
             timers.append(dict(e, scene=s["id"], target=("g%d" % group_of(s)) if group_of(s) else "s" + s["id"],
                                effect=engine.design_name(e["what"]) if named else ""))
-    return {"timers": timers, "targets": play_targets(), "playlists": [{"id": p["id"], "name": p["name"]} for p in playlists()],
+    return {"timers": timers, "revisions": revisions, "targets": play_targets(), "playlists": [{"id": p["id"], "name": p["name"]} for p in playlists()],
             "clock": time.strftime("%H:%M"), "day": time.localtime().tm_wday}
 
 
 def save_schedule(body):
-    """Keeps one scene's timers as the Schedule page sent them. An effect is named there, and kept here by its id."""
-    scene = scene_named(body.get("scene")) if isinstance(body.get("scene"), str) else None
-    entries = body.get("entries")
-    if not scene or not scene["engine"].CONTROLLERS or not isinstance(entries, list) or len(entries) > 20:
-        return "Bad request." if scene else "That scene is not there any more."
-    wanted = []
-    for e in entries:
-        if not isinstance(e, dict):
-            return "Bad request."
-        e = dict(e)
-        if isinstance(e.get("effect"), str) and e["effect"].strip():
-            e["what"] = design_id(e["effect"])
-        wanted.append(e)
-    return None if scene["engine"].apply_action("/api/schedule", {"entries": wanted}) is not None else "Bad request."
+    """Check both ends of a move before changing either. Hold the same memory locks used by the phone."""
+    changes = body.get("changes", [body])          # older pages sent one scene directly
+    if not isinstance(changes, list) or not 1 <= len(changes) <= 2:
+        return "Bad request."
+    with LOCK, ExitStack() as locks:
+        updates, seen = [], set()
+        for change in changes:
+            if not isinstance(change, dict):
+                return "Bad request."
+            scene = scene_named(change.get("scene"))
+            if not scene or not scene["engine"].CONTROLLERS:
+                return "That scene is not there any more."
+            entries, engine = change.get("entries"), scene["engine"]
+            if scene["id"] in seen or not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+                return "Bad request."
+            seen.add(scene["id"])
+            if len(entries) > 20:
+                return "One scene holds up to 20 events."
+            locks.enter_context(engine.MEMORY_LOCK)
+            old = read_json(engine.MEMORY)
+            if not isinstance(old, dict):
+                if os.path.exists(engine.MEMORY):
+                    return "This scene's settings could not be read."
+                old = {}
+            if not isinstance(old.get("schedule", []), list):
+                return "This scene's events could not be read."
+            previous = engine.saved_schedule(old.get("schedule", []))
+            if "changes" in body and change.get("revision") != schedule_mark(scene, previous):
+                return "The schedule changed. Check the events and try again."
+            wanted = []
+            for entry in entries:
+                entry = dict(entry)
+                # Existing events already know their ID, including copies made on the phone.
+                if not entry.get("what") and isinstance(entry.get("effect"), str) and entry["effect"].strip():
+                    entry["what"] = design_id(entry["effect"])
+                wanted.append(entry)
+            saved = engine.saved_schedule(wanted)
+            if len(saved) != len(wanted):
+                return "Check the event times."
+            updates.append((len(saved) - len(previous), engine, old, saved, previous))
+
+        # Write the destination first, so even a power loss between file replacements cannot lose a timer.
+        updates.sort(key=lambda step: step[0], reverse=True)
+        if len(updates) == 2:
+            if [step[0] for step in updates] != [1, -1]:
+                return "Bad request."
+            _, destination, _, after, before = updates[0]
+            _, _, _, left, original = updates[1]
+            added, removed = list(after), list(original)
+            try:
+                for event in before:
+                    added.remove(event)
+                for event in left:
+                    removed.remove(event)
+            except ValueError:
+                return "The schedule changed. Check the events and try again."
+            if added != removed:
+                return "The schedule changed. Check the events and try again."
+            uid = added[0]["what"]
+            if destination.DESIGN_ID.fullmatch(uid) and not any(d["id"] == uid for d in destination.library_designs()):
+                return "That effect is not on the destination lights yet."
+        written = []
+        try:
+            for _, engine, old, saved, _ in updates:
+                write_json(engine.MEMORY, dict(old, schedule=saved))
+                written.append((engine, old))
+        except OSError:
+            for engine, old in written:
+                try:
+                    write_json(engine.MEMORY, old)
+                except OSError:
+                    return "The event may be on both scenes. Check the schedule."
+            return "The schedule could not be saved. Check the data folder and try again."
+    return None
 
 
-def replay(match):
+def replay(match, scenes=None):
     """Scenes that are playing a playlist which has just changed take up the change (the one showing carries on)."""
-    for scene in SCENES:
+    for scene in SCENES if scenes is None else scenes:
         engine = scene["engine"]
         which = engine.now_playing()["list"] if engine.CONTROLLERS else None
         if which and match(which):
-            threading.Thread(target=engine.apply_action, args=("/api/playlist", {"list": which, "on": True}), daemon=True).start()
+            with SYNC_ORDER:
+                current = reserve_action(scene, "refresh")
+            threading.Thread(target=engine.refresh_playlist, args=(which, current), daemon=True).start()
 
 
-def change_playlists(body):
+PLAYLIST_CHANGED = "This playlist changed elsewhere. Check the latest version and try again."
+
+
+def change_playlists(body, receipt=None):
     """Saves a playlist ({"save": {...}}; one with no id is new) or takes one away ({"remove": id}). Returns
     (problem, the saved playlist's id)."""
-    with LOCK:
+    with LOCK, ExitStack() as locks:
+        changes = []
         if not KEPT["ready"]:
             return "LED Studio is still starting. Try again in a moment.", None
         kept = list(playlists())
+        sent = body.get("save") if isinstance(body.get("save"), dict) else {}
+        existing = body["remove"] if isinstance(body.get("remove"), str) else sent.get("id")
+        previous = next((p for p in kept if p["id"] == existing), None)
+        if existing and (receipt is not None or "revision" in body):
+            if not previous or body.get("revision") != playlist_revision(previous):
+                return PLAYLIST_CHANGED, None
         if isinstance(body.get("remove"), str):
             gone = body["remove"]
             if not any(p["id"] == gone for p in kept):
                 return "That playlist is not there any more.", None
             kept = [p for p in kept if p["id"] != gone]
             for scene in SCENES:                        # a scene playing it carries on with the effects it had
-                old = scene["engine"].recall().get("playlist")
+                engine = scene["engine"]
+                locks.enter_context(engine.MEMORY_LOCK)
+                memory = engine.recall()
+                old = memory.get("playlist")
                 if isinstance(old, dict) and old.get("list") == gone:
-                    scene["engine"].remember(playlist=dict(old, list=None))
+                    changes.append((engine.MEMORY, memory, dict(memory, playlist=dict(old, list=None))))
             which = None
         else:
-            sent = body.get("save") if isinstance(body.get("save"), dict) else {}
             fresh = not sent.get("id")
-            wanted = tidy_playlist(dict(sent, id=secrets.token_hex(4) if fresh else sent.get("id")))
+            legacy = dict(zip(previous["effects"], previous["ids"])) if previous and "ids" not in sent else None
+            wanted = tidy_playlist(dict(sent, id=secrets.token_hex(4) if fresh else sent.get("id")), legacy)
             if wanted is None:
                 return "A playlist needs a name.", None
             if not fresh and not any(p["id"] == wanted["id"] for p in kept):
@@ -1057,12 +1588,18 @@ def change_playlists(body):
                 return "That category is not there any more.", None
             if wanted["category"]:
                 wanted["effects"] = []                  # it holds whatever is in the category
+                wanted["ids"] = []
             if fresh and len(kept) >= 50:
                 return "There is room for 50 playlists. Delete one first.", None
             kept = [wanted if p["id"] == wanted["id"] else p for p in kept] if not fresh else kept + [wanted]
             which = wanted["id"]
+        changes.append((PLAYLISTS, {"playlists": KEPT["lists"]}, {"playlists": kept}))
+        write_changes(changes)
         KEPT["lists"] = kept
-        write_json(PLAYLISTS, {"playlists": kept})
+        # A second page could edit this playlist while replay is running. The next queued
+        # edit must be based on our own successful write, never on that other page's version.
+        if receipt is not None and which:
+            receipt["committed"] = playlist_revision(wanted)
     if which:
         replay(lambda playing: playing == which)
     return None, which
@@ -1072,40 +1609,54 @@ def play_on(body):
     """Plays something on one scene (and the scenes in sync with it) or on a sync group: a playlist ("list"), one
     effect by name ("effect"), or the lights on or off ("power"). Returns what went wrong, or None."""
     group, on = body.get("group"), body.get("on", True)
-    if isinstance(group, int) and not isinstance(group, bool) and 1 <= group <= 9:
-        targets = [s for s in SCENES if group_of(s) == group and s["engine"].CONTROLLERS]
-    else:
-        scene = scene_named(body.get("scene")) if isinstance(body.get("scene"), str) else None
-        targets = ([scene] + partners(scene)) if scene and scene["engine"].CONTROLLERS else []
-    if not targets:
-        return "There are no lights there to play on."
     if isinstance(body.get("list"), str) and isinstance(on, bool):
-        if playlist_named(body["list"]) is None:
-            return "That playlist is not there any more."
         act = ("/api/playlist", {"list": body["list"], "on": on})
     elif isinstance(body.get("effect"), str) and body["effect"].strip():
-        act = ("/api/play", {"id": design_id(body["effect"])})
+        act = ("/api/play", {"id": design_id(body["effect"]), "library": True})
     elif isinstance(body.get("power"), bool):
         act = ("/api/power", {"on": body["power"]})
     else:
         return "Bad request."
+    with SYNC_ORDER:
+        source = None
+        if isinstance(group, int) and not isinstance(group, bool) and 1 <= group <= 9:
+            targets = [s for s in SCENES if group_of(s) == group and s["engine"].CONTROLLERS]
+        else:
+            source = scene_named(body.get("scene")) if isinstance(body.get("scene"), str) else None
+            targets = ([source] + partners(source)) if source and source["engine"].CONTROLLERS else []
+        stop = act[0] == "/api/power" and act[1]["on"] is False
+        commands = [(s, reserve_action(s, act[0], source if s is not source else None, observe=act[0] == "/api/playlist", stop=stop))
+                    for s in targets]
+    if not targets:
+        return "There are no lights there to play on."
+    if act[0] == "/api/playlist":
+        # A deleted list must not cancel a pending stop. Equally, a slow lookup
+        # must not start this list after a later stop has already taken effect.
+        if playlist_named(act[1]["list"]) is None:
+            return "That playlist is not there any more."
+        with SYNC_ORDER:
+            if not all(check() for _, check in commands):
+                return None
+            commands = [(s, reserve_action(s, act[0], source if s is not source else None)) for s in targets]
     problems = []
 
-    def run(scene):
+    def run(scene, current):
         try:
+            if not current():
+                return
             # An effect is only played where it has been drawn for those lights: asking for one that is not there
             # would stop what they are playing and show nothing.
             if act[0] == "/api/play" and not scene["engine"].design_name(act[1]["id"]):
                 problems.append("%s: that effect is not on these lights yet" % scene["name"])
                 return
-            found = scene["engine"].apply_action(*act)
+            found = scene["engine"].apply_action(*act, current=current)
             if found:
                 problems.extend('%s: %s' % (scene["name"], p) for p in found)
         except Exception as e:
             problems.append("%s: %s" % (scene["name"], e))
             log("Playing on %s failed:\n%s" % (scene["name"], traceback.format_exc()))
     log("Play on %s: %s %s" % (", ".join(s["name"] for s in targets), act[0], logbook.safe(act[1])), True)
-    threads = [threading.Thread(target=run, args=(s,), daemon=True) for s in targets]
+    threads = [threading.Thread(target=run, args=command, daemon=True) for command in commands]
     for t in threads:
         t.start()
     for t in threads:
@@ -1124,24 +1675,30 @@ ATTEMPT_LOCK = threading.Lock()
 PAGES = ("/", "/index.html", "/studio", "/studio/", "/studio/index.html")
 
 
-def settings():
-    stored = read_json(SETTINGS)
+def settings(*, clearing_pins=False):
+    stored = installed_data(SETTINGS)
     if stored is None:
         # The PIN used to be kept with the first scene's settings: carry it over once.
-        old = read_dict(os.path.join(MAIN_DATA, "remote-state.json"))
+        old = installed_data(os.path.join(MAIN_DATA, "remote-state.json")) or {}
         stored = {"pin": old.get("pin"), "sessions": old.get("sessions") or {}}
-    return stored if isinstance(stored, dict) else {}
+    # A malformed record is not consent to disable protection. An explicit
+    # --clear-pin may still clear bad PIN fields in an otherwise readable file.
+    if not clearing_pins:
+        for key in ("pin", "protect"):
+            record = stored.get(key)
+            if record is not None and (not isinstance(record, dict)
+                                       or any(not isinstance(record.get(k), str) or not record[k] for k in ("salt", "hash"))
+                                       or ("studio" in record and type(record["studio"]) is not bool)):
+                raise RecoveryError(SETTINGS)
+    return stored
 
 
 def keep_settings(**changes):
-    log("Server settings changed: %s" % ", ".join(sorted(changes)), True)        # which, never what
     with LOCK:
         stored = settings()
         stored.update(changes)
-        try:
-            write_json(SETTINGS, stored)
-        except OSError:
-            pass
+        write_json(SETTINGS, stored)
+    log("Server settings changed: %s" % ", ".join(sorted(changes)), True)        # which, never what
 
 
 def pin_record():
@@ -1168,7 +1725,7 @@ def session_ok(token):
     return isinstance(expires, (int, float)) and expires > time.time()
 
 
-def new_session(only=False):
+def new_session(only=False, **changes):
     """Remembers one more device as having entered the PIN (or, with only=True, forgets every other device)."""
     token = secrets.token_urlsafe(24)
     with LOCK:
@@ -1176,7 +1733,7 @@ def new_session(only=False):
         kept = {} if only else {t: e for t, e in (settings().get("sessions") or {}).items() if isinstance(e, (int, float)) and e > now}
         kept = dict(sorted(kept.items(), key=lambda item: item[1])[-99:])
         kept[token] = now + SESSION_SECONDS
-        keep_settings(sessions=kept)
+        keep_settings(sessions=kept, **changes)
     return token
 
 
@@ -1249,11 +1806,12 @@ def set_pin(body):
             keep_settings(pin=None, sessions={})
         elif isinstance(pin, str) and re.match(r"^\d{4}$", pin):
             salt = secrets.token_hex(8)
-            keep_settings(pin={"salt": salt, "hash": pin_hash(pin, salt), "studio": bool(body.get("pinStudio", (pin_record() or {}).get("studio")))})
-            token = new_session(only=True)              # every other device has to enter the new PIN
+            record = {"salt": salt, "hash": pin_hash(pin, salt), "studio": bool(body.get("pinStudio", (pin_record() or {}).get("studio")))}
+            # Replace the PIN and invalidate previous sessions in a single disk write.
+            token = new_session(only=True, pin=record)
         else:
             return "The PIN must be four digits.", None
-    if isinstance(body.get("pinStudio"), bool) and pin_record():
+    elif isinstance(body.get("pinStudio"), bool) and pin_record():
         p = dict(pin_record())
         p["studio"] = body["pinStudio"]
         keep_settings(pin=p)
@@ -1541,16 +2099,16 @@ def change_ports(body):
                 stop_listening([p for p in PENDING["opened"] if p not in PORTS.values()])
                 PENDING.clear()
                 return None, port_settings()
+            proposed = {k: PENDING[k] for k in ("remote", "studio")}
+            try:
+                keep_settings(ports=proposed)
+            except OSError:
+                drop_pending()
+                return "The ports could not be saved. The old ports are still in use.", None
             PENDING["timer"].cancel()
             old = set(PORTS.values())
-            PORTS["remote"], PORTS["studio"] = PENDING["remote"], PENDING["studio"]
+            PORTS.update(proposed)
             PENDING.clear()
-            stored = settings()
-            stored["ports"] = dict(PORTS)
-            try:
-                write_json(SETTINGS, stored)
-            except OSError:
-                pass
             stop_listening(old - set(PORTS.values()))
             return None, port_settings()
         if FIXED_PORT is not None:
@@ -1628,24 +2186,6 @@ class Front(BaseHTTPRequestHandler):
         (X-Scene), which is how it sends a design to every synced scene."""
         return scene_named(self.headers.get("X-Scene")) or scene_named(self._cookie("led_studio_scene" if studio else "led_scene")) or SCENES[0]
 
-    def _scene_for_setup(self):
-        """The Setup Wizard is saving a set of lights. They go to the scene that already has any of them; failing
-        that, to the scene LED Studio is showing if it has no lights yet; otherwise they become a new scene."""
-        body = self._json(4 * 1024 * 1024)
-        current = self._scene(True)
-        if body is None or current["engine"].setup_parts(body) is None:
-            return current                              # the engine will say what is wrong with it
-        ips = {c["ip"] for c in body["controllers"]}
-        name = str(body.get("name") or "").strip()[:40]
-        with LOCK:
-            target = next((s for s in SCENES if any(c.ip in ips for c in s["engine"].CONTROLLERS)), None)
-            if target is None:
-                target = current if not current["engine"].CONTROLLERS else add_scene(name or "My lights")
-            if name and target["name"] != name:
-                target["name"] = name
-                save_scenes()
-        return target
-
     def _route(self):
         path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
         if not SCENES:                                  # the first second after starting, before the scenes are loaded
@@ -1669,6 +2209,24 @@ class Front(BaseHTTPRequestHandler):
                     self._send(200, f.read(), "text/html; charset=utf-8")
             else:
                 self._send(401, {"error": "pin"})
+            return
+        if path in ("/api/frame-rate", "/studio/api/frame-rate"):
+            scene = scene_named(self.headers.get("X-Scene"))
+            if not scene:
+                self._send(409, {"error": "Choose a scene that is still available."})
+            elif self.command == "GET" or (self.command == "POST" and self._own_page()):
+                engine = scene["engine"]
+                try:
+                    change = (self._json(2048) or {}) if self.command == "POST" else None
+                    self._send(200, engine.frame_rate_settings(change))
+                except engine.MapChanged as err:
+                    self._send(409, {"error": str(err)})
+                except engine.StudioError as err:
+                    self._send(400, {"error": str(err)})
+                except OSError:
+                    self._send(500, {"error": "Could not save the frame rate."})
+            else:
+                self._send(403, {"error": "Forbidden"})
             return
         if path in ("/api/exclusions", "/studio/api/exclusions"):
             scene = scene_named(self.headers.get("X-Scene"))
@@ -1731,16 +2289,42 @@ class Front(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
+        if path == "/api/schedule":
+            body = self._json(60000) if self.command == "POST" and self._own_page() else None
+            if not isinstance(body, dict) or not self.headers.get("X-Scene") or not body.get("revision"):
+                self._send(400, {"error": "Reload the page before changing the schedule."})
+                return
+            sid = self.headers["X-Scene"]
+            with LOCK:
+                change = dict(scene=sid, revision=body["revision"], entries=body.get("entries"))
+                problem = save_schedule({"changes": [change]})
+                scene = scene_named(sid)
+                result = {}
+                if scene:
+                    events = scene["engine"].saved_schedule()
+                    result = dict(schedule=events, scheduleRevision=schedule_mark(scene, events))
+            if problem:
+                self._send(409 if result.get("scheduleRevision") != body["revision"] else 400,
+                           dict(result, error=problem))
+            else:
+                self._send(200, result)
+            return
         if path == "/studio/api/schedule":
             if self.command == "GET":
-                self._send(200, schedule_page())
+                with LOCK:
+                    page = schedule_page()
+                self._send(200, page)
                 return
             body = self._json(60000) if self.command == "POST" and self._own_page() else None
-            problem = "Bad request." if not isinstance(body, dict) else save_schedule(body)
+            with LOCK:
+                problem = (save_schedule(body) if isinstance(body, dict) and "changes" in body
+                           else "Reload the schedule before editing it.")
+                if not problem:
+                    page = schedule_page()
             if problem:
                 self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
             else:
-                self._send(200, schedule_page())
+                self._send(200, page)
             return
         if path in ("/studio/api/playlists", "/api/playlists", "/studio/api/play"):
             # The playlists belong to the whole server, so they are answered here and not by a scene. LED Studio's
@@ -1752,29 +2336,41 @@ class Front(BaseHTTPRequestHandler):
             if not isinstance(body, dict):
                 self._send(403 if not self._own_page() else 400, b"Bad request.", "text/plain; charset=utf-8")
                 return
+            receipt = {}
             if path.endswith("/play"):
                 problem, which = play_on(body), None
             else:
                 refused = may_delete(self) if isinstance(body.get("remove"), str) else None
-                problem, which = (refused, None) if refused else change_playlists(body)
+                problem, which = (refused, None) if refused else change_playlists(body, receipt)
             if problem:
-                self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
+                self._send(409 if problem == PLAYLIST_CHANGED else 400, problem.encode("utf-8"), "text/plain; charset=utf-8")
             else:
-                self._send(200, dict(playlists_page(), saved=which))
+                self._send(200, dict(playlists_page(), saved=which, **receipt))
             return
         if path == "/studio/api/categories":
             if self.command == "GET":
-                self._send(200, categories())
+                self._send(200, category_page(categories()))
                 return
-            wanted = tidy_categories(self._json(200000)) if self.command == "POST" and self._own_page() else None
+            raw = self._json(200000) if self.command == "POST" and self._own_page() else None
+            wanted = tidy_categories(raw)
             refused = may_delete(self) if wanted is not None and len(wanted["categories"]) < len(categories()["categories"]) else None
             if wanted is None:
                 self._send(400, b"Bad request.", "text/plain; charset=utf-8")
             elif refused:                               # a category is being deleted
                 self._send(403, refused.encode("utf-8"), "text/plain; charset=utf-8")
             else:
-                save_categories(wanted)
-                self._send(200, categories())
+                problem = save_categories(wanted, raw.get("rename"), raw.get("revision", ""))
+                if problem:
+                    self._send(409, problem.encode("utf-8"), "text/plain; charset=utf-8")
+                else:
+                    self._send(200, category_page(wanted))
+            return
+        if path == "/studio/api/room" and self.command == "GET":
+            snapshot = room_snapshot(self._scene(True)["id"])
+            if snapshot is None:
+                self._send(409, {"error": "Could not read the current scene. Try again."})
+            else:
+                self._send(200, snapshot)
             return
         if path == "/studio/api/builder":
             if self.command == "GET":
@@ -1789,7 +2385,11 @@ class Front(BaseHTTPRequestHandler):
             if problem:
                 self._send(400, problem.encode("utf-8"), "text/plain; charset=utf-8")
             else:
-                self._send(200, builder())
+                saved = builder()
+                for scene in list(SCENES):
+                    if scene["id"] in saved["out"] and scene["engine"].STREAMER.current:
+                        scene["engine"].leave_room()
+                self._send(200, saved)
             return
         if path == "/studio/api/advanced":
             if self.command == "GET":
@@ -1857,21 +2457,41 @@ class Front(BaseHTTPRequestHandler):
                 return
         studio = path == "/studio" or path.startswith("/studio/")
         if path == "/studio/api/setup/save" and self.command == "POST" and self._own_page():
-            scene = self._scene_for_setup()
+            current = scene_named(self.headers["X-Scene"]) if "X-Scene" in self.headers else self._scene(True)
+            body = self._json(4 * 1024 * 1024)
+            self.body_read = None
+            try:
+                saved = save_setup(current, body)
+            except ValueError as err:
+                self._send(409, str(err).encode(), "text/plain; charset=utf-8")
+                return
+            self._send(200, saved)
+            return
         else:
-            # An explicit mobile selection can disappear while the camera is open or a design is being
-            # redrawn. Never redirect that work to the scene the remote happens to be controlling.
-            if not studio and "X-Scene" in self.headers:
+            # An explicit selection can disappear while an editor or camera is open.
+            # Never redirect that work to the scene another tab happens to be controlling.
+            if (self.command == "POST" and path in SYNCED_ACTIONS + ("/api/hide", "/api/favorite", "/api/ends")
+                    and not self.headers.get("X-Scene")):
+                self._send(409, {"error": "Reload the page and choose the lights again."})
+                return
+            if "X-Scene" in self.headers:
                 scene = scene_named(self.headers["X-Scene"])
                 if scene is None:
                     self._send(409, {"error": "This scene is no longer available. Choose the lights again."})
                     return
             else:
                 scene = self._scene(studio)
-            if self.command == "POST" and path in SYNCED_ACTIONS and in_sync(scene):
+            # Speed is shared directly and is saved on followers after the initiating write succeeds.
+            if self.command == "POST" and path in SYNCED_ACTIONS and path != "/api/speed" and self._own_page():
                 body = self._json(16384)                # what is chosen on one synced scene is chosen on all
-                if body is not None:
-                    mirror(scene, path, body)
+                if path == "/api/playlist" and isinstance(body, dict) and "ids" not in body:
+                    guarded = timer_mirror(scene)
+                    if isinstance(body.get("list"), str) and isinstance(body.get("on"), bool) and playlist_named(body["list"]):
+                        self.current_action = guarded(path, body) or (lambda: False)
+                    else:
+                        self.current_action = lambda: False
+                elif isinstance(body, dict):
+                    self.current_action = mirror(scene, path, body)
         # From here on the request is the scene's own: its engine's handler finishes it.
         self.__class__ = scene["engine"].Handler
         getattr(self, "do_" + self.command)()
@@ -1885,11 +2505,20 @@ class Front(BaseHTTPRequestHandler):
             if LOG["detail"] and not asked[1].endswith("/api/clientlog"):
                 sent = getattr(self, "body_read", b"")
                 # what came with it is only written for requests that carry no PIN
-                with_it = "" if not sent or re.search(r"/(pin|protect|unlock|lock)\b", asked[1]) else " with " + logbook.safe_text(sent)
+                sensitive = re.search(r"/(mobile|pin|protect|unlock|lock)\b", urllib.parse.unquote(asked[1]), re.I)
+                with_it = "" if not sent or sensitive else " with " + logbook.safe_text(sent)
                 log("%s %s %s%s -> %s in %d ms" % (self.client_address[0], asked[0], logbook.safe_path(asked[1]), with_it, getattr(self, "status_sent", "?"),
                                                  (time.monotonic() - began) * 1000), True, "request")
+        except RecoveryError as err:
+            log(str(err))
+            self.__class__ = Front
+            self._send(503, {"error": str(err)})
         except (ConnectionError, TimeoutError):
             log("%s went away before %s %s was answered (%d ms)" % (self.client_address[0], asked[0], logbook.safe_path(asked[1]), (time.monotonic() - began) * 1000), True, "request")
+        except OSError:
+            log("Could not read or save data for %s %s\n%s" % (self.command, logbook.safe_path(self.path, 200), traceback.format_exc()))
+            self.__class__ = Front
+            self._send(500, b"Could not read or save the data. Check disk space and file permissions.", "text/plain; charset=utf-8")
         except Exception:
             log("A request failed: %s %s from %s, %d ms in\n%s" % (self.command, logbook.safe_path(self.path, 200), self.client_address[0], (time.monotonic() - began) * 1000, traceback.format_exc()))
             try:
@@ -1929,7 +2558,7 @@ def hand_back_all(seconds=15):
 
 if __name__ == "__main__":
     if "--clear-pin" in sys.argv[1:]:               # for a forgotten PIN: python3 server.py --clear-pin
-        keep_settings(pin=None, sessions={}, protect=None)
+        write_json(SETTINGS, dict(settings(clearing_pins=True), pin=None, sessions={}, protect=None))
         print("The PINs have been cleared: the mobile view and LED Studio are open again, and Preset Protection is off.")
         sys.exit(0)
     if "--reset-ports" in sys.argv[1:]:             # for a port that cannot be reached: python3 server.py --reset-ports
@@ -1941,7 +2570,11 @@ if __name__ == "__main__":
         print("%d %d" % saved_ports())
         sys.exit(0)
     open_log()
-    remote, studio = saved_ports()
+    try:
+        settings()                  # even when a command-line port overrides the saved ports
+        remote, studio = saved_ports()
+    except RecoveryError as err:
+        sys.exit(str(err))
     opened, problem = listen([remote, studio])              # before anything else: if another copy is running, stop here
     if problem and FIXED_PORT is None and (remote, studio) != (DEFAULT_PORT, DEFAULT_PORT):
         print(problem.replace(" Nothing was changed.", "") + " Using port %d for both pages instead." % DEFAULT_PORT, flush=True)
@@ -1959,7 +2592,10 @@ if __name__ == "__main__":
             f.write(str(os.getpid()))
     except OSError:
         pass
-    load_scenes()
+    try:
+        load_scenes()
+    except RecoveryError as err:
+        sys.exit(str(err))
     for s in SCENES:
         lights = sum(c.leds for c in s["engine"].CONTROLLERS)
         print('Scene "%s": %s' % (s["name"], "%d lights on %d controllers" % (lights, len(s["engine"].CONTROLLERS)) if lights else "not set up yet"), flush=True)

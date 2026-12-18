@@ -10,25 +10,66 @@ permissions:
   contents: read
 
 jobs:
+  native-startup:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Start the Unix package with an empty installation
+        run: |
+          set -eu
+          bash -n led-studio/install.sh
+          git archive HEAD led-studio ':!led-studio/tools' | tar -xf - -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/led-studio"
+          test -x install.sh
+          python server.py --port 18080 --secure-port 0 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for attempt in {1..20}; do
+            if curl -fs http://127.0.0.1:18080/studio/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fs http://127.0.0.1:18080/studio/ >/dev/null
+          curl -fs http://127.0.0.1:18080/ >/dev/null
+          curl -fs http://127.0.0.1:18080/api/state | python -c 'import json,sys; assert not json.load(sys.stdin)["setup"]'
+
   simulated-devices:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Check pairing, device output, backups and mapping
         working-directory: led-studio
         run: |
-          python tools/test_hue.py
-          python tools/test_twinkly.py
-          python tools/test_gen1.py
-          python tools/test_exclusions.py
+          python -m unittest discover -s tools -p 'test_*.py'
           python tools/mapper/targets.py
           node tools/mapper/recording.mjs
+          for suite in tools/test-*.mjs; do
+            node "$suite" || exit 1
+          done
+
+  windows-cleanup:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check installer file ownership in a disposable folder
+        run: ./windows/test-cleanup.ps1

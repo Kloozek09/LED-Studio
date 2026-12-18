@@ -1,6 +1,6 @@
 // LED Studio for Windows: the setup program, and the small program the Start menu runs afterwards.
 //
-// It is one file that does both jobs. Run as "LED-Studio-v1.392-BETA5-Windows-Setup.exe" (what is in the download) it is the installer: a window that walks
+// It is one file that does both jobs. Run as "LED-Studio-v1.392-BETA8-Windows-Setup.exe" (what is in the download) it is the installer: a window that walks
 // through finding Python, choosing a folder, copying the program and starting it. The installer puts a copy of
 // itself in the install folder as "LED Studio.exe", and that copy is what the shortcuts run:
 //   LED Studio.exe                 start the server if it is not running, then open LED Studio in the browser
@@ -28,13 +28,14 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-[assembly: AssemblyTitle("LED Studio BETA5")]
+[assembly: AssemblyTitle(Core.Name + " " + Core.Beta)]
 [assembly: AssemblyDescription("LED Studio and Remote: make light effects on a computer, play them from a phone")]
-[assembly: AssemblyProduct("LED Studio BETA5")]
+[assembly: AssemblyProduct(Core.Name + " " + Core.Beta)]
 [assembly: AssemblyCompany("LED Studio")]
 [assembly: AssemblyCopyright("LED Studio")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyFileVersion(Core.Version + ".0.0")]
+[assembly: AssemblyInformationalVersion(Core.Version + " " + Core.Beta)]
 
 class Options
 {
@@ -47,7 +48,7 @@ static class Core
 {
     public const string Name = "LED Studio";
     public const string Version = "1.392";               // the same number as VERSION in led-studio/server.py
-    public const string Beta = "BETA5";           // the same as BETA in led-studio/server.py
+    public const string Beta = "BETA8";           // the same as BETA in led-studio/server.py
     public static string Shown { get { return Version + (Beta.Length > 0 ? " " + Beta : ""); } }
     public const string InstalledExe = "LED Studio.exe";
     const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -192,19 +193,27 @@ static class Core
         catch { return false; }
     }
 
-    // True if the Windows service runs the copy in this folder (or if that cannot be told).
-    static bool ServiceIsFor(string dir)
+    // A second installation must never stop or reconfigure the first one's service.
+    static bool RunsCopy(string dir, string command, string argument)
+    {
+        if (String.IsNullOrEmpty(command)) { return false; }
+        string exe = Path.GetFullPath(Path.Combine(dir, InstalledExe));
+        command = command.Trim();
+        return String.Equals(command, "\"" + exe + "\" " + argument, StringComparison.OrdinalIgnoreCase)
+            || String.Equals(command, exe + " " + argument, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool ServiceIsFor(string dir, int start = -1)
     {
         try
         {
             using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + Name))
             {
                 string path = key == null ? null : key.GetValue("ImagePath") as string;
-                if (path == null) { return true; }
-                return path.Trim().Trim('"').StartsWith(Path.GetFullPath(dir).TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+                return RunsCopy(dir, path, "--service") && (start < 0 || (int)key.GetValue("Start", -1) == start);
             }
         }
-        catch { return true; }
+        catch { return false; }
     }
 
     static bool ServiceStop()
@@ -226,7 +235,7 @@ static class Core
     // the firewall rule, and the service that starts LED Studio with the PC and keeps it running.
     // The service runs as an account of its own with no rights beyond this folder (and reading Python), not as
     // the whole system; people who are signed in may start and stop it.
-    static string AdminScript(string dir, string python, bool service, bool firewall)
+    static string AdminScript(string dir, string python, bool service, bool firewall, bool disable)
     {
         string q = "\"", account = "NT SERVICE\\" + Name, script = "@echo off\r\n";
         if (firewall)
@@ -246,13 +255,20 @@ static class Core
             script += "icacls " + q + dir + q + " /grant " + q + account + ":(OI)(CI)M" + q + " >nul\r\n";
             script += "icacls " + q + Path.GetDirectoryName(python) + q + " /grant " + q + account + ":(OI)(CI)RX" + q + " >nul\r\n";
         }
+        else if (disable)
+        {
+            // Keep the service registration for a later update. The launcher can run Python directly.
+            script += "sc config " + q + Name + q + " start= disabled\r\n";
+        }
         return script;
     }
 
-    static string RemoveScript()
+    static string RemoveScript(bool service)
     {
         string q = "\"";
-        return "@echo off\r\nsc stop " + q + Name + q + " >nul 2>&1\r\nsc delete " + q + Name + q + " >nul 2>&1\r\nnetsh advfirewall firewall delete rule name=" + q + Name + q + " >nul 2>&1\r\n";
+        string script = "@echo off\r\n";
+        if (service) { script += "sc stop " + q + Name + q + " >nul 2>&1\r\nsc delete " + q + Name + q + " >nul 2>&1\r\n"; }
+        return script + "netsh advfirewall firewall delete rule name=" + q + Name + q + " >nul 2>&1\r\n";
     }
 
     // The ports the pages answer on: the Remote's, then LED Studio's.
@@ -316,7 +332,7 @@ static class Core
             return false;
         }
         Stopwatch watch = Stopwatch.StartNew();
-        if (ServiceInstalled())
+        if (ServiceIsFor(dir) && !ServiceIsFor(dir, 4))
         {
             bool asked = ServiceStart();
             Log(dir, asked ? "Asked the Windows service to start the server." : "The Windows service could not be started.");
@@ -410,9 +426,93 @@ static class Core
         catch { }
     }
 
-    static void UnlockAll(string folder)
+    const string Marker = ".led-studio-install";
+
+    // BETA5 left these program files behind after a keep-data uninstall. Only
+    // replace the shipped copies, never an unrelated file with the same name.
+    static readonly Dictionary<string, string> LegacyFiles = new Dictionary<string, string> {
+        { "mapview.js", "ab420278f5fc0153f7072573641e019d04c17d59bbf3f5964c8c6eabd0aadec6" },
+        { "wiring.py", "73accbe0b05505b797004f204a9639287bb906fc8d07af31696b37bbb2791372" },
+        { "secure.py", "088b007fe671ee8f1d711c0d58e0776c15228a362b5d30fd7d408a1b2b75ea1a" }
+    };
+
+    static bool RetainedDataFolder(string dir)
     {
-        try { foreach (string file in Directory.GetFiles(folder, "*", SearchOption.AllDirectories)) { Unlock(file); } } catch { }
+        string effects = LocalPath(dir, @"studio\my-effects");
+        if (!Directory.Exists(effects)) { return false; }
+        string config = LocalPath(dir, "config.json");
+        string scenes = LocalPath(dir, "scenes.json");
+        bool setup = File.Exists(config) && File.Exists(LocalPath(dir, "layout.json")) &&
+            new FileInfo(config).Length < 4194304 && Regex.IsMatch(File.ReadAllText(config), @"^\s*\{[^}]*""controllers""\s*:\s*\[");
+        if (!setup && !(File.Exists(scenes) && new FileInfo(scenes).Length < 4194304 &&
+            Regex.IsMatch(File.ReadAllText(scenes), @"^\s*\{[^}]*""scenes""\s*:\s*\[\s*\{\s*""id""\s*:"))) { return false; }
+
+        foreach (string file in Directory.GetFiles(dir))
+        {
+            string name = Path.GetFileName(file);
+            LocalPath(dir, name);
+            if (Regex.IsMatch(name, @"^((config|layout|remote-state|scenes|server-settings|playlists|categories|hue-bridges|scene-builder|(hue-before|govee-was-off)-[\w-]+)\.json(\.tmp|\.[0-9a-f]{16}\.old)?|server\.pid|setup-log\.txt)$")) { continue; }
+            if (!LegacyFiles.ContainsKey(name) || new FileInfo(file).Length > 1048576) { return false; }
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                byte[] bytes = System.Text.Encoding.UTF8.GetBytes(File.ReadAllText(file).Replace("\r\n", "\n"));
+                string hash = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+                if (hash != LegacyFiles[name]) { return false; }
+            }
+        }
+        foreach (string folder in Directory.GetDirectories(dir))
+        {
+            string name = Path.GetFileName(folder);
+            if (!Regex.IsMatch(name, @"^(studio|scenes|library|previews|secure|logs|layout-backups|setup-backups|map-passes)$")) { return false; }
+            LocalPath(dir, name);
+        }
+        // All the old program folders were removed except for the user's effects.
+        if (Directory.GetFileSystemEntries(LocalPath(dir, "studio")).Length != 1) { return false; }
+        bool hasEffects = false;
+        foreach (string file in Directory.GetFileSystemEntries(effects))
+        {
+            string name = Path.GetFileName(file);
+            LocalPath(dir, Path.Combine(@"studio\my-effects", name));
+            if (!File.Exists(file)) { return false; }
+            if (name == ".deleted" || name.EndsWith(".js", StringComparison.OrdinalIgnoreCase)) { hasEffects = true; }
+        }
+        return hasEffects;
+    }
+
+    // Refuse a shared folder before even creating a log in it. The marker survives a keep-data uninstall.
+    public static string InstallFolder(string path)
+    {
+        string error = "Choose an empty folder or an existing LED Studio installation.";
+        if (String.IsNullOrWhiteSpace(path) || !Path.IsPathRooted(path) || Path.GetPathRoot(path).Length < 3) { throw new IOException(error); }
+        string dir = Path.GetFullPath(path).TrimEnd('\\');
+        if (dir.Length <= Path.GetPathRoot(Path.GetFullPath(path)).TrimEnd('\\').Length || File.Exists(dir)) { throw new IOException(error); }
+        if (!Directory.Exists(dir)) { return dir; }
+        if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0) { throw new IOException(error); }
+        if (Directory.GetFileSystemEntries(dir).Length == 0) { return dir; }
+        string marker = LocalPath(dir, Marker);
+        if (File.Exists(marker) && File.ReadAllText(marker) == Name) { return dir; }
+        // Older installers did not write a marker.
+        if (IsInstalled(dir) && InstalledVersion(dir) != null && File.Exists(LocalPath(dir, "engine.py"))) { return dir; }
+        if (RetainedDataFolder(dir)) { return dir; }
+        throw new IOException(error);
+    }
+
+    // A junction, symlink or rooted entry must never lead setup outside its installation.
+    static string LocalPath(string dir, string name)
+    {
+        string root = Path.GetFullPath(dir).TrimEnd('\\');
+        string file = Path.GetFullPath(Path.Combine(root, name));
+        if (!file.StartsWith(root + "\\", StringComparison.OrdinalIgnoreCase)) { throw new IOException("Unexpected installation path."); }
+        for (string p = file; p != null && p.Length >= root.Length; p = Path.GetDirectoryName(p))
+        {
+            try
+            {
+                if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) { throw new IOException("Choose a folder without links."); }
+            }
+            catch (FileNotFoundException) { }
+            catch (DirectoryNotFoundException) { }
+        }
+        return file;
     }
 
     static int CopyProgram(string dir)
@@ -436,7 +536,7 @@ static class Core
                 {
                     string name = entry.FullName.Replace('\\', '/');
                     if (name.EndsWith("/")) { continue; }
-                    string target = Path.Combine(dir, name.Replace('/', '\\'));
+                    string target = LocalPath(dir, name.Replace('/', '\\'));
                     bool effect = name.StartsWith("studio/my-effects/");
                     if (effect && (File.Exists(target) || deleted.Contains(name))) { continue; }
                     Directory.CreateDirectory(Path.GetDirectoryName(target));
@@ -479,47 +579,127 @@ static class Core
         finally { try { File.Delete(file); } catch { } }
     }
 
-    // The program's own files and folders. Everything else in the folder is the owner's: their lights' setup and
-    // map, scenes, effects (studio\my-effects), what is on the mobile view, timers, PINs, bridge keys and backups.
-    static readonly string[] OwnFiles = { "server.py", "engine.py", "dtls_psk.py", "hue.py", "govee.py", "catalog.py", "catalog.json", "logbook.py", "index.html", "lock.html",
-        "effect-worker.js", "python-path.txt", "server.log", "server.log.old", "server.stop", "studio\\index.html", "studio\\app.css", "studio\\categories-default.json" };
-    static readonly string[] OwnFolders = { "runtime", "__pycache__", "studio\\js", "studio\\models" };
+    // The embedded package is the program's file list. This also covers new files in future releases.
+    // Everything in my-effects belongs to the owner, including presets they may have edited.
+    static IEnumerable<string> ProgramFiles()
+    {
+        using (Stream packed = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip"))
+        using (ZipArchive zip = new ZipArchive(packed, ZipArchiveMode.Read))
+        {
+            foreach (ZipArchiveEntry entry in zip.Entries)
+            {
+                string name = entry.FullName.Replace('\\', '/');
+                if (!name.EndsWith("/") && !name.StartsWith("studio/my-effects/")) { yield return name; }
+            }
+        }
+        foreach (string name in new[] { "python-path.txt", "server.log", "server.log.old", "server.pid", "server.stop", "setup-log.txt" }) { yield return name; }
+    }
 
     // Which version the copy in a folder is, as its server.py says, or null if it cannot be told.
     public static string InstalledVersion(string dir)
     {
         try
         {
-            Match m = Regex.Match(File.ReadAllText(Path.Combine(dir, "server.py")), "VERSION = \"([0-9.]+)\"");
-            return m.Success ? m.Groups[1].Value : null;
+            string source = File.ReadAllText(Path.Combine(dir, "server.py"));
+            Match version = Regex.Match(source, "(?m)^VERSION = \"([0-9.]+)\"");
+            if (!version.Success) { return null; }
+            Match beta = Regex.Match(source, "(?m)^BETA = \"(BETA[0-9]+)\"");
+            return version.Groups[1].Value + (beta.Success ? " " + beta.Groups[1].Value : "");
         }
         catch { return null; }
     }
 
-    // 1 if version a is newer than b, -1 if older, 0 if the same (or either cannot be read).
-    public static int CompareVersions(string a, string b)
+    // Switching between stable and beta at the same version is an in-place update.
+    // Compare beta numbers only when both copies are betas of that version.
+    public static string InstallAction(string installed)
     {
-        System.Version x, y;
-        if (a == null || b == null || !System.Version.TryParse(a, out x) || !System.Version.TryParse(b, out y)) { return 0; }
-        return x.CompareTo(y);
+        if (installed == null || installed == Shown) { return "Reinstall"; }
+        string[] parts = installed.Split(new[] { " BETA" }, StringSplitOptions.None);
+        System.Version previous;
+        if (!System.Version.TryParse(parts[0], out previous)) { return "Reinstall"; }
+        int order = new System.Version(Version).CompareTo(previous);
+        int currentBeta, oldBeta;
+        if (order == 0 && Beta.Length > 0 && parts.Length == 2 &&
+            Int32.TryParse(Beta.Substring(4), out currentBeta) && Int32.TryParse(parts[1], out oldBeta))
+        {
+            order = currentBeta.CompareTo(oldBeta);
+        }
+        return order < 0 ? "Go back" : "Update";
     }
 
-    // A clean install's first step: the program's own files go, so that nothing of an earlier version is left
-    // behind. What the owner made is not touched. Returns how many files and folders were removed.
+    static int RemoveFile(string dir, string name)
+    {
+        try
+        {
+            string file = LocalPath(dir, name);
+            if (File.Exists(file)) { Unlock(file); File.Delete(file); return 1; }
+        }
+        catch { }
+        return 0;
+    }
+
+    static void RemoveEmpty(string dir, string folder)
+    {
+        try { Directory.Delete(LocalPath(dir, folder), false); } catch { }  // leave any other files in place
+    }
+
+    static void RemoveMatching(string dir, string folder, string pattern)
+    {
+        try
+        {
+            string path = folder == "" ? dir : LocalPath(dir, folder);
+            foreach (string file in Directory.GetFiles(path))
+            {
+                if (Regex.IsMatch(Path.GetFileName(file), pattern)) { RemoveFile(dir, Path.Combine(folder, Path.GetFileName(file))); }
+            }
+        }
+        catch { }
+        if (folder != "") { RemoveEmpty(dir, folder); }
+    }
+
     public static int RemoveOwnFiles(string dir)
     {
         int gone = 0;
-        foreach (string name in OwnFiles)
+        foreach (string name in ProgramFiles())
         {
-            string file = Path.Combine(dir, name);
-            try { if (File.Exists(file)) { Unlock(file); File.Delete(file); gone++; } } catch { }
+            gone += RemoveFile(dir, name);
+            if (name.EndsWith(".py")) { RemoveMatching(dir, "__pycache__", "^" + Regex.Escape(Path.GetFileNameWithoutExtension(name)) + @"\.[a-z]+-\d+(\.opt-\d+)?\.pyc$"); }
         }
-        foreach (string name in OwnFolders)
-        {
-            string folder = Path.Combine(dir, name);
-            try { if (Directory.Exists(folder)) { UnlockAll(folder); Directory.Delete(folder, true); gone++; } } catch { }
-        }
+        foreach (string folder in new[] { "runtime", "studio/js", "studio/models", "studio" }) { RemoveEmpty(dir, folder); }
         return gone;
+    }
+
+    static void RemoveSceneData(string dir)
+    {
+        RemoveMatching(dir, "", @"^((config|layout|remote-state)\.json(\.tmp|\.[0-9a-f]{16}\.old)?|(hue-before|govee-was-off)-[\w-]+\.json(\.tmp)?)$");
+        RemoveMatching(dir, "library", @"^[0-9A-Fa-f-]{8,40}\.(bin|json|js|settings)(\.tmp|\.[0-9a-f]{16}\.old)?$");
+        RemoveMatching(dir, "previews", @"^(shape\.mark|[0-9A-Fa-f-]{8,40}\.json(\.tmp|\.[0-9a-f]{16}\.old)?)$");
+        RemoveMatching(dir, "map-passes", @"^pass-\d{8}-\d{6}-\w{1,24}-\d{2}\.json$");
+        RemoveMatching(dir, "setup-backups", @"^config-\d{8}-\d{6}\.json$");
+        RemoveMatching(dir, "layout-backups", @"^(layout-(original|\d{8}-\d{6})|map-(controller|studio)|map-(controller|studio|original)-legacy-[0-9a-f]{16})\.json$");
+    }
+
+    public static void RemoveData(string dir)
+    {
+        RemoveSceneData(dir);
+        try
+        {
+            foreach (string scene in Directory.GetDirectories(LocalPath(dir, "scenes")))
+            {
+                string id = Path.GetFileName(scene);
+                if (!Regex.IsMatch(id, "^[a-z0-9]{1,16}$")) { continue; }
+                try { RemoveSceneData(LocalPath(dir, "scenes/" + id)); } catch { }
+                RemoveEmpty(dir, "scenes/" + id);
+            }
+        }
+        catch { }
+        RemoveEmpty(dir, "scenes");
+        RemoveMatching(dir, "", @"^(scenes|server-settings|playlists|categories|hue-bridges|scene-builder)\.json(\.tmp)?$");
+        RemoveMatching(dir, "logs", @"^(led-studio(\.[12])?\.log|setup\.log(\.old)?)$");
+        RemoveMatching(dir, "secure", @"^(certificate\.(json|pem)|key\.pem)$");
+        RemoveMatching(dir, "studio/my-effects", @"^(.+\.js(\.tmp|\.[0-9a-f]{16}\.old)?|\.deleted(\.tmp)?)$");
+        RemoveEmpty(dir, "studio");
+        RemoveFile(dir, Marker);
     }
 
     public static bool IsInstalled(string dir) { return File.Exists(Path.Combine(dir, "server.py")) && File.Exists(Path.Combine(dir, InstalledExe)); }
@@ -542,6 +722,10 @@ static class Core
     // far along it is (0 to 100).
     public static string Install(Options o, string python, Action<string, int> say)
     {
+        o.Dir = InstallFolder(o.Dir);
+        Directory.CreateDirectory(o.Dir);
+        File.WriteAllText(LocalPath(o.Dir, Marker), Name);
+        LocalPath(o.Dir, "logs");
         Log(o.Dir, "---------- LED Studio Setup " + Shown + " ----------");
         Log(o.Dir, "Windows " + Environment.OSVersion.Version + (Environment.Is64BitOperatingSystem ? ", 64-bit" : ", 32-bit") + "; installing into " + o.Dir + "; Python: " + python);
         Log(o.Dir, "Was here before: " + (IsInstalled(o.Dir) ? "version " + (InstalledVersion(o.Dir) ?? "unknown") : "nothing") + "; this is " + (o.Clean ? "a clean install" : "an ordinary one"));
@@ -561,13 +745,13 @@ static class Core
 
     static string InstallSteps(Options o, string python, Action<string, int> say)
     {
-        string dir = o.Dir, exe = Path.Combine(dir, InstalledExe);
+        string dir = o.Dir, exe = LocalPath(dir, InstalledExe);
         say("Stopping the copy that is running...", 5);
         StopServer(dir);
         if (o.Clean && Directory.Exists(dir))
         {
             say("Taking away the old program files...", 10);
-            string deleted = Path.Combine(dir, "studio", "my-effects", ".deleted");
+            string deleted = LocalPath(dir, "studio/my-effects/.deleted");
             try { if (File.Exists(deleted)) { Unlock(deleted); File.Delete(deleted); Log(dir, "Clean install: the list of deleted stock effects was cleared, so they are put back."); } } catch { }
             Log(dir, "Clean install: " + RemoveOwnFiles(dir) + " of the program's own files and folders were removed; everything the owner made was left as it is.");
         }
@@ -580,8 +764,8 @@ static class Core
             catch (IOException) { if (attempt == 10) { throw; } Thread.Sleep(300); }
             catch (UnauthorizedAccessException) { if (attempt == 10) { throw; } Thread.Sleep(300); }   // still running
         }
-        Unlock(Path.Combine(dir, "python-path.txt"));
-        File.WriteAllText(Path.Combine(dir, "python-path.txt"), python);
+        Unlock(LocalPath(dir, "python-path.txt"));
+        File.WriteAllText(LocalPath(dir, "python-path.txt"), python);
         say("Adding it to Windows...", 55);
         if (o.Shortcuts)
         {
@@ -590,9 +774,8 @@ static class Core
             Shortcut(Path.Combine(StartMenuDir, "Stop " + Name + ".lnk"), exe, "--stop", dir, "Stop the LED Studio server");
             Shortcut(Path.Combine(StartMenuDir, "Uninstall " + Name + ".lnk"), exe, "--uninstall", dir, "Remove LED Studio from this PC");
             Shortcut(Path.Combine(StartMenuDir, Name + " logs.lnk"), exe, "--logs", dir, "Open the folder with LED Studio's logs");
-            // what the first, script-based installer left behind
+            // The first, script-based installer could share a directory with other files.
             try { File.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "LED Studio server.lnk")); } catch { }
-            foreach (string old in new[] { "start.ps1", "stop.ps1", "uninstall.ps1", "windows-install.json" }) { try { File.Delete(Path.Combine(dir, old)); } catch { } }
             if (o.Desktop) { Shortcut(DesktopLink, exe, "", dir, "Open LED Studio"); }
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(UninstallKey))
             {
@@ -610,15 +793,20 @@ static class Core
         using (RegistryKey run = Registry.CurrentUser.CreateSubKey(RunKey))
         {
             if (o.Startup) { run.SetValue(Name, "\"" + exe + "\" --start-server"); }
-            else if (o.Shortcuts) { run.DeleteValue(Name, false); }
+            else if (RunsCopy(dir, run.GetValue(Name) as string, "--start-server")) { run.DeleteValue(Name, false); }
         }
         string note = "";
-        if (o.Firewall || o.Service)
+        bool own = ServiceIsFor(dir);
+        bool enable = o.Service && (own || !ServiceInstalled());
+        bool disable = !o.Service && !o.Startup && own && !ServiceIsFor(dir, 4);
+        if (o.Service && !enable) { note = "Another installation owns the Windows service. This copy will start when you sign in."; }
+        if (o.Firewall || enable || disable)
         {
             say("Asking Windows for permission (choose Yes)...", 70);
-            bool allowed = AsAdministrator(AdminScript(dir, python, o.Service, o.Firewall));
+            bool allowed = AsAdministrator(AdminScript(dir, python, enable, o.Firewall, disable));
             Log(dir, "Windows' permission was " + (allowed ? "given" : "not given") + ". The service is " + (ServiceInstalled() ? "installed." : "not installed."));
-            if (o.Service && !ServiceInstalled()) { note = "It could not be set to start with the PC" + (allowed ? "" : " (Windows was not given permission)") + ". It will start when you sign in instead."; }
+            if (enable && !ServiceIsFor(dir, 2)) { note = "It could not be set to start with the PC" + (allowed ? "" : " (Windows was not given permission)") + ". It will start when you sign in instead."; }
+            if (disable && !ServiceIsFor(dir, 4)) { note = "Automatic startup could not be turned off. Run Setup again and allow Windows to change the service."; }
             if (o.Firewall && !allowed) { note = (note + " Windows Firewall was not changed: if Windows asks later whether to allow Python on your network, choose Allow.").Trim(); }
         }
         if (o.Launch)
@@ -656,11 +844,26 @@ static class Core
     public static void Uninstall(string dir, bool everything)
     {
         StopServer(dir);
-        try { using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey, true)) { if (run != null) { run.DeleteValue(Name, false); } } } catch { }
-        try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
-        try { if (Directory.Exists(StartMenuDir)) { Directory.Delete(StartMenuDir, true); } } catch { }
-        try { if (File.Exists(DesktopLink)) { File.Delete(DesktopLink); } } catch { }
-        AsAdministrator(RemoveScript());
+        try
+        {
+            using (RegistryKey run = Registry.CurrentUser.OpenSubKey(RunKey, true))
+            {
+                if (run != null && RunsCopy(dir, run.GetValue(Name) as string, "--start-server")) { run.DeleteValue(Name, false); }
+            }
+        }
+        catch { }
+        string installed = InstalledDir();
+        bool registered = installed != null && String.Equals(Path.GetFullPath(Path.Combine(installed, InstalledExe)),
+            Path.GetFullPath(Path.Combine(dir, InstalledExe)), StringComparison.OrdinalIgnoreCase);
+        if (registered)
+        {
+            try { Registry.CurrentUser.DeleteSubKeyTree(UninstallKey, false); } catch { }
+            foreach (string link in new[] { Name, "Stop " + Name, "Uninstall " + Name, Name + " logs" }) { RemoveFile(StartMenuDir, link + ".lnk"); }
+            try { Directory.Delete(StartMenuDir, false); } catch { }
+            try { if (File.Exists(DesktopLink)) { File.Delete(DesktopLink); } } catch { }
+        }
+        bool own = ServiceIsFor(dir);
+        if (own || (registered && !ServiceInstalled())) { AsAdministrator(RemoveScript(own)); }
     }
 
     // The last step of uninstalling, to be called just before this program ends (after any message it shows).
@@ -668,19 +871,19 @@ static class Core
     // for it to end, for up to a minute, and then does it.
     public static void RemoveFiles(string dir, bool everything)
     {
-        string after, exe = Path.Combine(dir, InstalledExe), q = "\"";
-        if (everything) { after = "rmdir /s /q \"" + dir + "\""; }
-        else
-        {
-            after = "";
-            foreach (string name in OwnFiles) { after += "del /f /q \"" + Path.Combine(dir, name) + "\" & "; }
-            after += "del /f /q \"" + Path.Combine(dir, InstalledExe) + "\" & ";
-            foreach (string name in OwnFolders) { after += "rmdir /s /q \"" + Path.Combine(dir, name) + "\" & "; }
-            after += "rem";
-        }
-        string wait = "(for /l %i in (1,1,30) do @if exist " + q + exe + q + " (del /f /q " + q + exe + q + " >nul 2>&1 & ping -n 3 127.0.0.1 >nul))";
-        ProcessStartInfo info = new ProcessStartInfo("cmd.exe", "/c ping -n 2 127.0.0.1 >nul & " + wait + " & " + after);
+        string exe = LocalPath(dir, InstalledExe);
+        if (!String.Equals(exe, ExePath, StringComparison.OrdinalIgnoreCase)) { return; }
+        RemoveOwnFiles(dir);
+        if (everything) { RemoveData(dir); }
+
+        // Only the running file needs delayed removal. Pass paths as data, even if they contain shell characters.
+        string script = "for ($i=0; $i -lt 60; $i++) { try { [IO.File]::Delete($env:LED_STUDIO_IMAGE); break } catch { Start-Sleep -Seconds 1 } }";
+        if (everything) { script += "; try { [IO.Directory]::Delete($env:LED_STUDIO_FOLDER, $false) } catch {}"; }
+        string ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+        ProcessStartInfo info = new ProcessStartInfo(ps, "-NoProfile -NonInteractive -Command \"" + script + "\"");
         info.UseShellExecute = false; info.CreateNoWindow = true; info.WorkingDirectory = Path.GetTempPath();
+        info.EnvironmentVariables["LED_STUDIO_IMAGE"] = exe;
+        info.EnvironmentVariables["LED_STUDIO_FOLDER"] = dir;
         Process.Start(info);
     }
 }
@@ -753,7 +956,7 @@ class Wizard : Form
     readonly Options options = new Options();
     // (For trying the update screens without touching a real installation: a folder to treat as the one found.)
     readonly string existing = Environment.GetEnvironmentVariable("LED_STUDIO_SETUP_SEES") ?? Core.InstalledDir();
-    readonly string was;
+    readonly string was, action;
     RadioButton update, clean;
     string python, note = "";
     int step;
@@ -776,6 +979,7 @@ class Wizard : Form
         StartPosition = FormStartPosition.CenterScreen;
         try { Icon = Icon.ExtractAssociatedIcon(Core.ExePath); } catch { }
         if (existing != null) { options.Dir = existing; was = Core.InstalledVersion(existing); }
+        action = Core.InstallAction(was);
 
         Panel head = new Panel();
         head.BackColor = Color.White; Place(head, 0, 0, 600, 76);
@@ -837,24 +1041,23 @@ class Wizard : Form
         back.Enabled = which == Python || which == Choices;
         back.Visible = cancel.Visible = which != Done;
         next.Enabled = true;
-        next.Text = which == Choices ? (existing == null ? "Install" : options.Clean ? "Clean install" : Verb()) : which == Done ? "Finish" : "Next >";
+        next.Text = which == Choices ? (existing == null ? "Install" : options.Clean ? "Clean install" : action) : which == Done ? "Finish" : "Next >";
         if (which == Welcome)
         {
-            int newer = Core.CompareVersions(Core.Version, was);
-            title.Text = existing == null ? "Welcome to LED Studio " + Core.Beta : newer > 0 ? "Update LED Studio" : newer < 0 ? "An older version of LED Studio" : "LED Studio is already installed";
+            title.Text = existing == null ? "Welcome to LED Studio " + Core.Beta : action == "Update" ? "Update LED Studio" : action == "Go back" ? "An older version of LED Studio" : "LED Studio is already installed";
             subtitle.Text = "Make light effects on this PC, play them from a phone.";
             if (existing != null)
             {
                 string have = was != null ? "LED Studio " + was + " is on this PC." : "LED Studio is already on this PC.";
-                Words(have + " This is version " + Core.Shown + (newer > 0 ? ", which is newer." : newer < 0 ? ", which is OLDER than the one you have." : ", the same one.")
-                    + "\n\nEither way, everything you have made is kept: your lights' setup, your effects, scenes, timers and PINs.", 4, 76);
-                update = new RadioButton(); update.Text = Verb();
+                Words(have + " Setup will install " + Core.Shown + (action == "Go back" ? ", an older version." : ".")
+                    + "\n\nBoth options keep your lights' setup, effects, scenes, timers and PINs.", 4, 76);
+                update = new RadioButton(); update.Text = action;
                 Place(update, 2, 92, 548, 24); update.Checked = !options.Clean;
                 Label first = Words("Deleted stock presets are not reinstalled.", 116, 20);
                 first.Left = (int)(22 * scale); first.ForeColor = Color.FromArgb(90, 96, 104);
                 clean = new RadioButton(); clean.Text = "Clean install";
                 Place(clean, 2, 148, 548, 24); clean.Checked = options.Clean;
-                Label second = Words("Removes the install entirely before reinstalling, deleted stock presets will be reinstalled.", 172, 40);
+                Label second = Words("Replaces program files and restores deleted stock presets.", 172, 40);
                 second.Left = (int)(22 * scale); second.Width = (int)(528 * scale); second.ForeColor = Color.FromArgb(90, 96, 104);
                 body.Controls.Add(update); body.Controls.Add(clean);
             }
@@ -882,7 +1085,7 @@ class Wizard : Form
         }
         else if (which == Choices)
         {
-            title.Text = existing == null ? "Choose how it is set up" : options.Clean ? "Ready for a clean install" : "Ready to " + Verb().ToLowerInvariant();
+            title.Text = existing == null ? "Choose how it is set up" : options.Clean ? "Ready for a clean install" : "Ready to " + action.ToLowerInvariant();
             subtitle.Text = "These can all be changed later by running Setup again.";
             Words("Install in this folder:", 4, 20);
             folder = new TextBox(); folder.Text = options.Dir; Place(folder, 0, 28, 452, 24); folder.ReadOnly = existing != null;
@@ -904,7 +1107,7 @@ class Wizard : Form
         }
         else if (which == Working)
         {
-            title.Text = existing == null ? "Installing" : options.Clean ? "Installing afresh" : Core.CompareVersions(Core.Version, was) > 0 ? "Updating" : "Installing";
+            title.Text = existing == null ? "Installing" : options.Clean ? "Installing afresh" : action == "Update" ? "Updating" : "Installing";
             subtitle.Text = "This takes a few seconds.";
             doing = Words("Getting ready...", 30, 40);
             bar = new ProgressBar(); Place(bar, 0, 76, 552, 22);
@@ -924,13 +1127,6 @@ class Wizard : Form
             Words(note.Length > 0 ? note : "The first time, LED Studio walks you through finding your lights.", 130, 56).ForeColor = note.Length > 0 ? Color.FromArgb(160, 90, 0) : Color.FromArgb(90, 96, 104);
             openNow = Tick("Open LED Studio now", 200, options.Launch);
         }
-    }
-
-    // What putting this version over the one that is there is called.
-    string Verb()
-    {
-        int newer = Core.CompareVersions(Core.Version, was);
-        return newer > 0 ? "Update" : newer < 0 ? "Go back" : "Reinstall";
     }
 
     void Address(string text, int y)
@@ -977,7 +1173,8 @@ class Wizard : Form
         else if (step == Choices)
         {
             options.Dir = folder.Text.Trim(); options.Service = startup.Checked; options.Startup = startup.Checked; options.Firewall = firewall.Checked; options.Desktop = desktop.Checked;
-            if (options.Dir.Length < 4 || !Path.IsPathRooted(options.Dir)) { MessageBox.Show(this, "Choose a folder to install in.", Text); return; }
+            try { options.Dir = Core.InstallFolder(options.Dir); }
+            catch (Exception e) { MessageBox.Show(this, e.Message, Text); return; }
             Show(Working);
             busy = true;
             Thread worker = new Thread(delegate()
@@ -1082,6 +1279,8 @@ static class Program
         }
         if (Has(args, "--uninstall"))
         {
+            if (!String.Equals(Path.GetFileName(Core.ExePath), Core.InstalledExe, StringComparison.OrdinalIgnoreCase) || !Core.IsInstalled(Core.ExeDir)) { return 1; }
+            try { Core.InstallFolder(Core.ExeDir); } catch { return 1; }
             if (Has(args, "--quiet")) { Core.Uninstall(Core.ExeDir, Has(args, "--everything")); Core.RemoveFiles(Core.ExeDir, Has(args, "--everything")); return 0; }
             if (MessageBox.Show("Remove LED Studio from this PC?", Core.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) { return 1; }
             bool everything = MessageBox.Show("Also delete what you have made?\n\nYes: your lights' setup, effects, scenes and settings are deleted too.\nNo: they are kept in " + Core.ExeDir, Core.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
@@ -1109,7 +1308,7 @@ static class Program
                 log += "note: " + note + "\r\n";
             }
             catch (Exception e) { log += "FAILED: " + e.Message + "\r\n"; result = 1; }
-            try { File.WriteAllText(Path.Combine(o.Dir, "setup-log.txt"), log); } catch { }
+            try { if (result == 0) { File.WriteAllText(Path.Combine(o.Dir, "setup-log.txt"), log); } } catch { }
             return result;
         }
         if (installed && !Has(args, "--setup")) { Core.OpenStudio(Core.ExeDir); return 0; }

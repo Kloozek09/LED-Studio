@@ -1,5 +1,61 @@
 # Changelog
 
+## LED Studio v1.392 BETA8
+
+### Performance and playback
+
+- **Twinkly now defaults to 20 FPS**, up from 12. Sorry I missed this one! I recommend starting at 20 FPS, especially for larger scenes.
+- Choose **9, 12, 15, 20, 25, 30 or 40 FPS** for each Twinkly controller. If your lights and WiFi can handle a faster rate, try it on one device at a time.
+- LED Studio checks frame timing. If it detects trouble and a lower setting is available, you’ll see “Frame timing issues detected. Try lowering FPS for this device.”
+- Improved Windows frame scheduling, synchronization between controllers and playback in setups that mix frame rates or RGB and RGBW lights.
+- Speed changes are smoother during playback. Changing FPS preserves the effect’s duration.
+- Better diagnostics help identify failed frame transmissions.
+
+### Effect Wizard
+
+- **Draw in 2D** lets you paint directly on LEDs. Hide devices that block your view, rotate the scene, snap to an angle and adjust the brush size.
+- Adjust the **projection plane** in the main preview. Rotate or tilt it to sweep a layer across the yard in any direction. Layers that don’t support this show **No plane support**.
+- Favorite the layers you use most. Categories start collapsed, and the layer selection and editing menus are simpler.
+
+### New effects
+
+- **30 outline layers** for windows, doorways and borders. Adjust the border thickness to fit your lights.
+- **30 light curtain layers** with patterns you can resize and skew to fit your display.
+- Use **Shapeable line** to draw arches, rectangles, curves and closed shapes.
+
+To try the new layers, open **Effect Wizard → Blank → Add layer**. Choose **2D Outline effects** or **2D Light curtains**, then resize or skew the layer in the preview.
+
+### Mobile view
+
+- Search for presets beside the category buttons. Filter within categories, Favorites and the playlist view.
+- Scrolling past brightness and speed is less likely to change either slider. Tapping outside the device menu closes it without triggering a preset or button underneath.
+- Open the gear beside a Twinkly device to set its FPS and see playback warnings.
+- Check the current build in the header.
+
+### Studio interface
+
+- Find the build version at the bottom of the sidebar.
+- Set each Twinkly controller’s FPS and check its playback warnings under **Devices**.
+- Improved map identification, status messages, effect previews and editing controls.
+
+### Devices and mapping
+
+- Improved Twinkly group detection, validation, controller map imports and recovery.
+- Adding or refreshing devices preserves existing camera maps. Compatible older Govee and Hue maps can be recovered.
+- Improved camera startup, cancellation and recording recovery. An older mapping session can no longer overwrite a newer map.
+- Recordings are checked against controller order before playback. LED Studio can recover verified Twinkly controllers that exchange IP addresses.
+- Improved reconnection and authentication. Controllers that refuse live mode no longer receive playback frames.
+- Improved handoff to manufacturer apps and power recovery for Hue and Govee.
+- Adding lights no longer undoes device renames.
+
+### General fixes
+
+- Delayed imports no longer overwrite newer drafts. Switching selections quickly opens the right effect.
+- Improved playlist editing, scheduling and synchronization, including sleep timers and saving to a sync group.
+- Improved backup and restore reliability. Device edits and LED exclusions follow verified controller identities when addresses change.
+- Improved Windows installation, updates, uninstallation and diagnostic reports.
+- Fixed additional issues with interrupted saves, scene changes and recovery after a restart.
+
 ## LED Studio v1.392 BETA5
 
 - Add experimental Twinkly Gen 1 support, adapted from [DhKDc’s PR #5](https://github.com/Kloozek09/LED-Studio/pull/5). Select UDP v1, v2 or v3 per device and preserve the selection after a restart.

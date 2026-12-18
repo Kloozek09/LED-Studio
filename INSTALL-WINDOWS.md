@@ -1,4 +1,4 @@
-> **LED Studio v1.392 BETA5** shares the normal installation. Back up your setup first. You can also [test in a separate folder](README.md#try-beta5).
+> **LED Studio v1.392 BETA8** uses your existing installation. Back up your setup first. To try it separately, [run from source](README.md#try-beta8).
 
 # Install on Windows
 
@@ -6,8 +6,8 @@ For a Windows 10 or 11 PC that is **on the same network as your lights** (the sa
 
 ## Install
 
-1. Download `LED-Studio-v1.392-BETA5-Windows-Setup.zip` from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA5). It is the only file you need.
-2. Open the zip, run `LED-Studio-v1.392-BETA5-Windows-Setup.exe` inside it, and follow the steps. If Python is not on the PC yet, Setup offers to add it.
+1. Download `LED-Studio-v1.392-BETA8-Windows-Setup.zip` from the [downloads page](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA8). It is the only file you need.
+2. Open the zip, run `LED-Studio-v1.392-BETA8-Windows-Setup.exe` inside it, and follow the steps. If Python is not on the PC yet, Setup offers to add it.
 3. Windows asks once for permission. Choose **Yes**: that is what lets it start with the PC and lets phones reach it.
 
 Windows may first show "Windows protected your PC", because the setup program is not signed by a registered publisher. Choose **More info**, then **Run anyway**.
@@ -22,7 +22,7 @@ LED Studio then runs in the background as a Windows service. It starts with the 
 |---|---|
 | Open LED Studio | Start menu > LED Studio |
 | Stop it | Start menu > Stop LED Studio |
-| Update it | Download the new `LED-Studio-v1.392-BETA5-Windows-Setup.zip` and run the setup program inside it. Everything you made is kept. |
+| Update it | Download the new `LED-Studio-v1.392-BETA8-Windows-Setup.zip` and run the setup program inside it. Everything you made is kept. |
 | See its logs | Start menu > LED Studio logs |
 | Remove it | Start menu > Uninstall LED Studio, or Settings > Apps |
 

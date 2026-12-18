@@ -8,6 +8,7 @@
 // The Schedule page shows every scene's timers in one list, in the order they come round in a day.
 
 import { thumbFit } from './shape.js';
+import { playlistQueue } from './playlist-edits.js';
 
 const EVERY = [[30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'], [600, '10 minutes'], [900, '15 minutes'], [1800, '30 minutes'], [3600, '1 hour']];
 const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];          // 0 is Monday, as the server counts them
@@ -43,8 +44,8 @@ export function createShows(host) {
   const P = { data: null, open: null, adding: false, query: '', filter: '', poll: 0, drag: -1 };
   const S = { data: null, timers: [], fresh: null };
 
-  async function send(path, body, headers) {
-    const res = await fetch(path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}), body: JSON.stringify(body) });
+  async function send(path, body, headers, signal) {
+    const res = await fetch(path, { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json' }, headers || {}), body: JSON.stringify(body), signal });
     if (!res.ok) { throw new Error((await res.text()) || 'The server did not take that.'); }
     return res.json();
   }
@@ -79,26 +80,63 @@ export function createShows(host) {
   // ---------- Playlists ----------
 
   const playlist = (id) => (P.data ? P.data.playlists.find((p) => p.id === id) : null);
+  const submit = playlistQueue();
+  let pending = 0, epoch = 0, editError = '';
 
   async function loadPlaylists() {
+    const mine = ++epoch;
     try {
-      P.data = await (await fetch('api/playlists')).json();
+      const fresh = await (await fetch('api/playlists')).json();
+      if (pending || mine !== epoch) { return; }
+      P.data = fresh;
     } catch (err) { say('#pl-note', 'The playlists could not be read. Is the server running?', 'bad'); return; }
     if (!playlist(P.open)) { P.open = P.data.playlists.length ? P.data.playlists[0].id : null; P.adding = false; }
     drawPlaylists();
   }
 
-  function took(data, done) {
+  function took(data, done, created) {
     P.data = data;
-    if (data.saved) { P.open = data.saved; }
+    if (created && data.saved) { P.open = data.saved; P.adding = true; }
     if (!playlist(P.open)) { P.open = data.playlists.length ? data.playlists[0].id : null; P.adding = false; }
     drawPlaylists();
     say('#pl-note', done || '', done ? 'good' : '');
   }
 
-  async function save(p, change, done) {
-    const next = Object.assign({ id: p.id, name: p.name, seconds: p.seconds, category: p.category, effects: p.category ? [] : p.effects }, change);
-    try { took(await send('api/playlists', { save: next }), done); } catch (err) { say('#pl-note', err.message, 'bad'); drawPlaylists(); }
+  async function edit(p, body, done, headers) {
+    if (!pending) { editError = ''; }
+    pending++; epoch++;
+    let data;
+    try {
+      data = await submit(p, JSON.stringify(body), (snapshot, signal) => send('api/playlists', snapshot, headers, signal));
+    } catch (err) { editError = err.message; }
+    finally {
+      pending--; epoch++;
+      if (!pending) {
+        if (data) { took(data, done, !p); }
+        else { loadPlaylists(); }
+        if (editError) { say('#pl-note', editError, 'bad'); }
+      }
+    }
+  }
+
+  function save(p, change, done) {
+    if (playlist(p.id) !== p) { return; }
+    const copies = new Set(p.ids.filter((_, i) => p.copies[i]));
+    Object.assign(p, change);
+    if (change.effects) {
+      // Studio resolves a new gallery tile by name. Keep a place for its ID through reorders.
+      p.ids = p.effects.map((_, i) => p.ids[i] || null);
+      p.copies = p.ids.map(id => copies.has(id));
+      drawEditor();
+    }
+    const next = { id: p.id, name: p.name, seconds: p.seconds, category: p.category, effects: p.category ? [] : p.effects, ids: p.category ? [] : p.ids };
+    return edit(p, { save: next }, done);
+  }
+
+  // Identically named phone copies from different scenes can have different IDs.
+  function moveEffect(p, from, to) {
+    const move = (items) => { const list = items.slice(), [item] = list.splice(from, 1); list.splice(to, 0, item); return list; };
+    return save(p, { effects: move(p.effects), ids: move(p.ids) });
   }
 
   // What is playing where: each sync group and each scene that plays on its own, with something to choose for it.
@@ -128,7 +166,11 @@ export function createShows(host) {
       const where = t.group ? { group: t.group } : { scene: t.scene };
       const play = async (body, done) => {
         say('#pl-note', '');
-        try { took(await send('api/play', Object.assign(body, where)), done); } catch (err) { say('#pl-note', err.message, 'bad'); loadPlaylists(); }
+        const mine = ++epoch;
+        try {
+          const data = await send('api/play', Object.assign(body, where));
+          if (!pending && mine === epoch) { took(data, done); }
+        } catch (err) { say('#pl-note', err.message, 'bad'); loadPlaylists(); }
       };
       pick.addEventListener('change', () => {
         const v = pick.value;
@@ -175,7 +217,7 @@ export function createShows(host) {
     drop.addEventListener('click', async () => {
       const sure = await confirmDelete(`the playlist "${p.name}"`, 'Its effects are not deleted. Lights that are playing it carry on with what they have.');
       if (!sure) { return; }
-      try { took(await send('api/playlists', { remove: p.id }, withPin(sure)), `"${p.name}" was deleted.`); } catch (err) { say('#pl-note', err.message, 'bad'); }
+      await edit(p, { remove: p.id }, `"${p.name}" was deleted.`, withPin(sure));
     });
     box.append(el('div', { className: 'pl-top' }, name, el('label', { className: 'pl-every' }, 'Change every', every), drop));
 
@@ -205,17 +247,18 @@ export function createShows(host) {
     const known = new Set(host.effects());
     const rows = el('div', { className: 'pl-rows' });
     p.effects.forEach((fx, i) => {
-      const row = el('div', { className: 'pl-row' + (known.has(fx) ? '' : ' gone') },
-        el('span', { className: 'pl-num', textContent: String(i + 1) }), picture(fx),
-        el('span', { className: 'pl-fx' }, el('strong', { textContent: fx }), known.has(fx) ? '' : el('span', { textContent: 'Not in My effects any more' })));
+      const copy = p.copies[i], gone = !copy && !known.has(fx);
+      const row = el('div', { className: 'pl-row' + (gone ? ' gone' : '') },
+        el('span', { className: 'pl-num', textContent: String(i + 1) }), copy ? el('span') : picture(fx),
+        el('span', { className: 'pl-fx' }, el('strong', { textContent: fx }), copy || gone ? el('span', { textContent: copy ? 'Mobile copy' : 'Not in My effects any more' }) : ''));
       if (!p.category) {
-        const move = (to) => { const list = p.effects.slice(), [it] = list.splice(i, 1); list.splice(to, 0, it); save(p, { effects: list }); };
+        const move = (to) => moveEffect(p, i, to);
         const up = el('button', { type: 'button', className: 'quiet', textContent: '↑', disabled: i === 0 }), down = el('button', { type: 'button', className: 'quiet', textContent: '↓', disabled: i === p.effects.length - 1 });
         const out = el('button', { type: 'button', className: 'quiet', textContent: '×' });
         up.setAttribute('aria-label', 'Move ' + fx + ' earlier'); down.setAttribute('aria-label', 'Move ' + fx + ' later'); out.setAttribute('aria-label', 'Take ' + fx + ' out of the playlist');
         up.addEventListener('click', () => move(i - 1));
         down.addEventListener('click', () => move(i + 1));
-        out.addEventListener('click', () => save(p, { effects: p.effects.filter((_, k) => k !== i) }));
+        out.addEventListener('click', () => save(p, { effects: p.effects.filter((_, k) => k !== i), ids: p.ids.filter((_, k) => k !== i) }));
         row.append(el('span', { className: 'pl-acts' }, up, down, out));
         // Dragging a row to another place moves it there.
         row.draggable = true;
@@ -223,7 +266,7 @@ export function createShows(host) {
         row.addEventListener('dragend', () => { P.drag = -1; row.classList.remove('dragging'); for (const r of rows.children) { r.classList.remove('over'); } });
         row.addEventListener('dragover', (e) => { if (P.drag >= 0 && P.drag !== i) { e.preventDefault(); row.classList.add('over'); } });
         row.addEventListener('dragleave', () => row.classList.remove('over'));
-        row.addEventListener('drop', (e) => { e.preventDefault(); const from = P.drag; P.drag = -1; if (from >= 0 && from !== i) { const list = p.effects.slice(), [it] = list.splice(from, 1); list.splice(i, 0, it); save(p, { effects: list }); } });
+        row.addEventListener('drop', (e) => { e.preventDefault(); const from = P.drag; P.drag = -1; if (from >= 0 && from !== i) { moveEffect(p, from, i); } });
       }
       rows.append(row);
     });
@@ -242,14 +285,17 @@ export function createShows(host) {
     cat.append(new Option('All categories', '', false, !P.filter));
     for (const c of P.data.categories) { cat.append(new Option(c, c, false, c === P.filter)); }
     const grid = el('div', { className: 'pl-grid' });
+    const inside = new Set(p.effects.filter((_, i) => !p.copies[i]));
     const fill = () => {
       grid.textContent = '';
-      const q = P.query.trim().toLowerCase(), inside = new Set(p.effects);
+      const q = P.query.trim().toLowerCase();
       const shown = host.effects().filter((n) => (!q || n.toLowerCase().includes(q)) && (!P.filter || (host.cats.effects[n] || []).includes(P.filter)));
       for (const n of shown) {
         const tile = el('button', { type: 'button', className: 'pl-tile' + (inside.has(n) ? ' in' : '') }, picture(n), el('span', { textContent: n }));
         tile.setAttribute('aria-pressed', String(inside.has(n)));
-        tile.addEventListener('click', () => save(p, { effects: inside.has(n) ? p.effects.filter((x) => x !== n) : p.effects.concat(n) }));
+        tile.addEventListener('click', () => save(p, inside.has(n)
+          ? { effects: p.effects.filter((x, i) => x !== n || p.copies[i]), ids: p.ids.filter((_, i) => p.effects[i] !== n || p.copies[i]) }
+          : { effects: p.effects.concat(n) }));
         grid.append(tile);
       }
       if (!shown.length) { grid.append(el('p', { className: 'empty', textContent: 'No effects match.' })); }
@@ -260,7 +306,7 @@ export function createShows(host) {
     all.addEventListener('click', () => {
       const q = P.query.trim().toLowerCase();
       const shown = host.effects().filter((n) => (!q || n.toLowerCase().includes(q)) && (!P.filter || (host.cats.effects[n] || []).includes(P.filter)));
-      const list = p.effects.concat(shown.filter((n) => !p.effects.includes(n)));
+      const list = p.effects.concat(shown.filter((n) => !inside.has(n)));
       if (list.length !== p.effects.length) { save(p, { effects: list }); }
     });
     fill();
@@ -278,15 +324,23 @@ export function createShows(host) {
   async function newPlaylist() {
     const name = await askText('Name the new playlist', '', { max: 40, yes: 'Create' });
     if (name === null || !name.trim()) { return; }
-    try { P.adding = true; took(await send('api/playlists', { save: { name: name.trim(), seconds: 300, effects: [] } })); } catch (err) { P.adding = false; say('#pl-note', err.message, 'bad'); }
+    await edit(null, { save: { name: name.trim(), seconds: 300, effects: [] } });
   }
 
   // While the page is open, what is playing is read again every few seconds (a playlist moves on by itself).
   async function refresh() {
-    if ($('#page-playlists').hidden) { return; }
+    if ($('#page-playlists').hidden || pending) { return; }
+    const mine = epoch;
     try {
       const fresh = await (await fetch('api/playlists')).json();
-      if (!P.data || P.drag >= 0) { return; }
+      if (!P.data || P.drag >= 0 || pending || mine !== epoch) { return; }
+      if (!$('#pl-edit').contains(document.activeElement) &&
+          JSON.stringify(P.data.playlists) !== JSON.stringify(fresh.playlists)) {
+        P.data = fresh;
+        if (!playlist(P.open)) { P.open = fresh.playlists[0]?.id || null; P.adding = false; }
+        drawPlaylists();
+        return;
+      }
       const was = JSON.stringify(P.data.targets);
       P.data.targets = fresh.targets;
       if (JSON.stringify(fresh.targets) !== was && !$('#np-list').contains(document.activeElement)) { drawNow(); drawCards(); }
@@ -306,26 +360,30 @@ export function createShows(host) {
     drawSchedule();
   }
 
-  // The timers each scene keeps are sent again for every scene that was changed.
+  // A move is one save. Check the destination before submitting the source.
   async function keep(scenes, done) {
     say('#sc-note', '');
+    $('#sc-list').inert = true;
+    $('#sc-add').disabled = true;
     try {
-      for (const id of new Set(scenes)) {
-        const entries = S.timers.filter((t) => t.scene === id).map((t) => ({ time: t.time, action: t.action, what: t.action === 'on' && !t.effect ? t.what : '', effect: t.action === 'on' ? t.effect : '', days: t.days, paused: t.paused }));
+      const changes = [...new Set(scenes)].map((id) => {
+        const entries = S.timers.filter((t) => t.scene === id).map((t) => ({ time: t.time, action: t.action, what: t.action === 'on' ? t.what : '', effect: t.action === 'on' ? t.effect : '', days: t.days, paused: t.paused }));
         if (entries.length > 20) { throw new Error('One scene holds up to 20 events.'); }
-        S.data = await send('api/schedule', { scene: id, entries });
-      }
+        return { scene: id, revision: S.data.revisions[id], entries };
+      });
+      S.data = await send('api/schedule', { changes });
       S.timers = S.data.timers.map((t) => Object.assign({}, t));
       drawSchedule();
       say('#sc-note', done || '', done ? 'good' : '');
-    } catch (err) { say('#sc-note', err.message, 'bad'); loadSchedule(); }
+    } catch (err) { say('#sc-note', err.message, 'bad'); await loadSchedule(); }
+    finally { $('#sc-list').inert = false; $('#sc-add').disabled = !S.data.targets.length; }
   }
 
   const whatText = (t) => {
     if (t.action === 'off') { return 'Turn off'; }
     if (t.what.startsWith('list:')) { const p = S.data.playlists.find((x) => x.id === t.what.slice(5)); return p ? 'Playlist: ' + p.name : 'A playlist that was deleted'; }
     if (t.what === 'playlist') { return 'The playlist last used'; }
-    return t.effect ? 'Effect: ' + t.effect : 'Turn on, as they were';
+    return t.effect ? 'Effect: ' + t.effect : t.what ? 'Unavailable effect' : 'Turn on, as they were';
   };
 
   // The next timer to come round, from the server's own clock.
@@ -391,9 +449,10 @@ export function createShows(host) {
 
       const what = el('select');
       what.setAttribute('aria-label', 'What happens');
-      const value = t.action === 'off' ? 'off' : t.what.startsWith('list:') ? t.what : t.what === 'playlist' ? 'playlist' : t.effect ? 'fx:' + t.effect : 'on';
+      const value = t.action === 'off' ? 'off' : t.what.startsWith('list:') ? t.what : t.what === 'playlist' ? 'playlist' : t.effect ? 'fx:' + t.effect : t.what ? 'missing' : 'on';
       what.append(new Option('Turn the lights off', 'off', false, value === 'off'), new Option('Turn on, as they were', 'on', false, value === 'on'));
       if (value === 'playlist') { what.append(new Option('Start the playlist last used', 'playlist', false, true)); }
+      if (value === 'missing') { what.append(new Option('Unavailable effect', 'missing', false, true)); }
       const lists = el('optgroup', { label: 'Start a playlist' }), fx = el('optgroup', { label: 'Play an effect' });
       for (const p of S.data.playlists) { lists.append(new Option(p.name, 'list:' + p.id, false, value === 'list:' + p.id)); }
       if (value.startsWith('list:') && !S.data.playlists.some((p) => 'list:' + p.id === value)) { lists.append(new Option('A playlist that was deleted', value, false, true)); }

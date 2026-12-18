@@ -112,7 +112,7 @@ export async function openMapper(resume = '') {
     m.scenes = targets.scenes.filter((s) => s.devices.length > 1);
     // Device passes number their parts from zero, even for the last device in a scene.
     m.devices = targets.scenes.flatMap((s) => s.devices.map((d, i) => ({
-      ...d, scene: s.scene, group: s.name, partial: s.devices.length > 1, devices: [{ ...d, first: 0 }],
+      ...d, scene: s.scene, revision: s.revision, group: s.name, partial: s.devices.length > 1, devices: [{ ...d, first: 0 }],
       name: s.devices.some((other, j) => j !== i && other.name === d.name) ? d.name + ' (' + (i + 1) + ')' : d.name
     })));
   } catch (err) {
@@ -179,6 +179,7 @@ function choose(m, choice) {
 
 function close(m) {
   m.alive = false;
+  m.opening?.abort();
   if (m.capture) { m.capture.abort(); }
   stopCamera(m);
   // (the lights are given back: now, and once more in a moment in case something was still on its way to them)
@@ -233,6 +234,7 @@ const post = async (m, path, body) => {
   const lighting = path === 'api/map/show' || path === 'api/map/flash';
   if (lighting) { m.touched = true; }
   const headers = { 'Content-Type': 'application/json', 'X-Scene': m.about.scene, 'X-Map-Target': m.about.target };
+  if (path === 'api/map/save') { headers['X-Map-Mark'] = m.about.revision; }
   const controller = new AbortController();
   const signal = lighting && !body.stop && m.capture ? m.capture.signal : null;
   const request = async () => {
@@ -312,23 +314,78 @@ function start(m) {
   m.root.firstChild.classList.add('map-start');
 }
 
+// Some browsers leave play() pending when the page is backgrounded. A playing promise
+// alone isn't enough either. Wait for an actual picture before starting the flash.
+export function cameraFrame(video, signal) {
+  return new Promise((resolve, reject) => {
+    let ended = false;
+    const finish = (error) => {
+      if (ended) { return; }
+      ended = true;
+      clearTimeout(timer); clearInterval(check);
+      signal?.removeEventListener('abort', cancel);
+      video.removeEventListener('error', fail);
+      if (error) { reject(error); } else { resolve(); }
+    };
+    const fail = () => finish(Object.assign(new Error('The camera did not give a picture. Try again.'), { camera: true }));
+    const cancel = () => finish(new Error('Mapping closed.'));
+    const ready = () => { if (!video.paused && video.readyState >= 2 && video.videoWidth && video.videoHeight) { finish(); } };
+    const timer = setTimeout(fail, 8000), check = setInterval(ready, 100);
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort', cancel);
+    video.addEventListener('error', fail);
+    try {
+      if (video.paused) { Promise.resolve(video.play()).then(ready, fail); }
+      ready();
+    } catch (err) { fail(); }
+  });
+}
+
+export function openCamera(signal) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (err, stream) => {
+      // A permission prompt cannot be dismissed by the page. Release a late grant too.
+      if (done) { stream?.getTracks().forEach(t => t.stop()); return; }
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      if (err) { reject(err); } else { resolve(stream); }
+    };
+    const cancel = () => finish(new Error('Camera request closed.'));
+    const timer = setTimeout(cancel, 45000);
+    if (signal.aborted) { cancel(); return; }
+    signal.addEventListener('abort', cancel);
+    try {
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+        .then(stream => finish(null, stream), err => finish(err));
+    } catch (err) { finish(err); }
+  });
+}
+
 // Starts the camera, if it is not started. Says so on the screen if it cannot be. Returns whether it is running.
 async function startCamera(m) {
   if (m.video) { return true; }
   show(m, [el('p', { className: 'hint', textContent: 'Starting the camera…' })]);
+  m.opening = new AbortController();
   try {
-    m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    m.stream = await openCamera(m.opening.signal);
+    if (!m.alive) { stopCamera(m); return false; }
+    m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
+    m.video.setAttribute('playsinline', '');
+    m.cam.prepend(m.video);
+    m.cam.hidden = false;
+    await cameraFrame(m.video, m.opening.signal);
+    return m.alive;
   } catch (err) {
+    stopCamera(m);
+    if (!m.alive) { return false; }
     show(m, [el('p', { className: 'map-bad', textContent: 'The camera could not be started' + (err && err.name === 'NotAllowedError' ? ': it was not allowed. Allow the camera for this page in the browser\'s settings, then try again.' : '.') })],
-      [['Back', () => start(m)]]);
+      [['Try again', () => camera(m), 'primary'], ['Back', () => start(m)]]);
     return false;
+  } finally {
+    m.opening = null;
   }
-  if (!m.alive) { stopCamera(m); return false; }
-  m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
-  m.video.setAttribute('playsinline', '');
-  m.cam.prepend(m.video);                                          // into the page once, to stay there
-  await m.video.play().catch(() => {});
-  return true;
 }
 
 async function camera(m) {
@@ -448,6 +505,12 @@ async function film(m, live = false) {
   } catch (err) {
     if (m.alive) {
       reportFailure(m, err.message, null, { how: err.recorder ? 'recorded' : live ? 'frame by frame' : '' });
+      if (err.camera) {
+        stopCamera(m);
+        giveBack(m);
+        show(m, [el('p', { className: 'map-bad', textContent: err.message })], [['Try again', () => camera(m), 'primary']]);
+        return;
+      }
       ready(m, err.message, live || !!err.recorder);
     }
     return;
@@ -733,9 +796,9 @@ async function realFilm(m, live) {
 
 // Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
 async function liveFilm(m) {
-  const video = m.video, vw = video.videoWidth, vh = video.videoHeight;
-  if (video.paused) { await video.play().catch(() => {}); }
-  if (!vw || !vh) { throw new Error('The camera is not giving a picture yet. Try again in a moment.'); }
+  const video = m.video;
+  await cameraFrame(video, m.capture.signal);
+  const vw = video.videoWidth, vh = video.videoHeight;
   // The film is taken as large as the camera gives it, as far as the phone can hold a film that size in its memory
   // until it is read: a dozen frames a second are all the code needs, a frame in colors is packed to one and a half
   // values a pixel (packFrame), and what still would not fit is filmed a little smaller.
@@ -743,11 +806,23 @@ async function liveFilm(m) {
   const room = (memory >= 8 ? 420 : memory >= 4 ? 300 : 160) * 1048576, long = (m.plan.seconds + 3.2) / every;
   const scale = Math.min(1, Math.sqrt(room / (long * (colors ? 1.5 : 1) * vw * vh))), W = Math.round(vw * scale / 2) * 2, H = Math.round(vh * scale / 2) * 2;
   const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
-  const frames = [];
-  let on = true;
+  // W and H are even: packFrame keeps one byte per pixel plus two quarter-size planes for color.
+  const frames = [], limit = Math.min(400, Math.floor(room / (W * H * (colors ? 1.5 : 1))));
+  // Keep the previous frame spacing where it fits. Reserve enough slots through the last flash,
+  // including 0.6 seconds of darkness and the 0.3 seconds at the end of flashAndWait.
+  const spacing = Math.max(every - 0.012, (m.plan.filmed + 1) / (limit - 1));
+  let on = true, next = 0;
+  m.codeAt = null;   // a previous pass may have used this same camera
+  const trim = (t) => {
+    // While waiting for the controller, retain only a short lead-in. Once it answers, start at the dark.
+    const wanted = m.codeAt === null ? t - 0.5 : m.codeAt - Math.max(0.2, (m.lead || 0.6) - 0.4);
+    while (frames.length && frames[0].t < wanted) { frames.shift(); }
+    return wanted;
+  };
   const grab = () => {
     const t = performance.now() / 1000;
-    if (!on || frames.length >= 400 || (frames.length && t - frames[frames.length - 1].t < every - 0.012)) { return; }
+    if (!on || t < next || t < trim(t) || frames.length >= limit) { return; }
+    next = Math.max(t + every - 0.012, next + spacing);
     c.drawImage(video, 0, 0, W, H);
     frames.push({ t, ...packFrame(c.getImageData(0, 0, W, H).data, W, H, colors) });
   };
@@ -756,6 +831,7 @@ async function liveFilm(m) {
   const timer = each ? (video.requestVideoFrameCallback(each), 0) : setInterval(grab, 40);
   try {
     const total = await flashAndWait(m);
+    trim(performance.now() / 1000);
     // (a camera that stopped giving pictures part way must not pass for a film that shows nothing)
     if (m.alive && frames.length < 4 * total) {
       throw new Error(`The camera gave too few pictures to read (${frames.length} in ${Math.round(total)} seconds). Check that nothing else is using the camera, and film again.`);
@@ -764,8 +840,7 @@ async function liveFilm(m) {
     on = false;
     clearInterval(timer);
   }
-  const wanted = m.codeAt - Math.max(0.2, (m.lead || 0.6) - 0.4);           // (as with a recording: nothing from before the dark)
-  return { frames: frames.filter((f) => f.t >= wanted), width: W, height: H, how: 'frame by frame', expect: m.codeAt };
+  return { frames, width: W, height: H, how: 'frame by frame', expect: m.codeAt };
 }
 
 // ---------- what a pass came to, sent to the server ----------

@@ -63,6 +63,17 @@ class HueError(Exception):
     pass
 
 
+class HueAuthorizationError(HueError):
+    """The bridge refused an existing key. Only a new button press can replace it."""
+
+
+class HueAreaInUse(HueError):
+    """A different application is confirmed to own the area."""
+
+    def __init__(self):
+        super().__init__("Another app is streaming to these lights. Stop it there first.")
+
+
 # ---------- finding a bridge and being let in (no key needed for either) ----------
 
 def bridge_info(ip, timeout=4):
@@ -160,7 +171,7 @@ class Bridge:
         except urllib.error.HTTPError as e:
             failed("HTTP %s" % e.code)
             if e.code in (401, 403):
-                raise HueError("The bridge no longer lets this program in. Set these lights up again.")
+                raise HueAuthorizationError("The bridge no longer lets this program in. Pair it again.")
             raise HueError("The bridge refused that (%s)." % e.code)
         except (OSError, ValueError, http.client.HTTPException) as e:
             failed("%s: %s" % (e.__class__.__name__, e))
@@ -213,7 +224,10 @@ class Bridge:
         """(True while something is streaming to this area, the application id of whatever is streaming or None)."""
         for a in self.get("entertainment_configuration"):
             if a.get("id") == area_id:
-                return a.get("status") == "active", (a.get("active_streamer") or {}).get("rid")
+                if a.get("status") not in ("active", "inactive"):
+                    raise HueError("The bridge did not report whether the area is active.")
+                owner = a.get("active_streamer")
+                return a["status"] == "active", owner.get("rid") if isinstance(owner, dict) else None
         raise HueError("That entertainment area is not on the bridge any more.")
 
     def area_active(self, area_id):
@@ -260,25 +274,42 @@ class Bridge:
         self._ask("PUT", "/clip/v2/resource/entertainment_configuration/" + area_id, {"action": "stop"})
 
 
+def _ownership(bridge, area_id, app_id):
+    """An unavailable bridge or a missing owner is not evidence that it is safe to stop a stream."""
+    for attempt in range(2):
+        try:
+            active, who = bridge.area_status(area_id)
+            if active is False:
+                return "idle"
+            if active is True and who:
+                ours = app_id or bridge.application_id()
+                if ours:
+                    return "ours" if who == ours else "other"
+        except HueError:
+            pass
+        if not attempt:
+            time.sleep(0.2)
+    return "unknown"
+
+
 def release(bridge, area_id, before, app_id=None):
     """Ends whatever stream this program has to an area and puts its lights back as `before` has them. Returns
     the lights that could not be put back. If another program is streaming to the area, neither its stream nor
     the lights are touched: they are that program's now."""
-    try:
-        active, who = bridge.area_status(area_id)
-    except HueError:
-        active, who = False, None
-    if active and who is not None:
-        if app_id is None:
-            try:
-                app_id = bridge.application_id()
-            except HueError:
-                app_id = None
-        if who != app_id:
-            said("Bridge %s: area %s is being streamed to by something else, so it and its lights are left alone" % (bridge.ip, area_id))
-            return []
-    bridge.stop(area_id)
-    time.sleep(0.3)                                 # the bridge needs a moment before the lights take orders again
+    owner = _ownership(bridge, area_id, app_id)
+    if owner == "ours":
+        try:
+            bridge.stop(area_id)
+        except HueError:
+            return list(before)                     # bound recovery just like an unavailable ownership check
+        time.sleep(0.3)                             # another app may take the area while it is being released
+        owner = _ownership(bridge, area_id, app_id)
+    if owner == "other":
+        said("Bridge %s: area %s is being streamed to by something else, so it and its lights are left alone" % (bridge.ip, area_id))
+        return []                                   # discard old colors when another app has taken over
+    if owner != "idle":
+        said("Bridge %s: could not confirm area %s is idle, so its lights are left alone" % (bridge.ip, area_id))
+        return list(before)                         # the caller keeps these for a time-limited recovery attempt
     failed = bridge.put_back(before)
     said("Bridge %s: area %s released; %d lights put back, %d could not be%s" % (bridge.ip, area_id, len(before) - len(failed), len(failed), ": " + ", ".join(failed) if failed else ""))
     return failed
@@ -317,20 +348,38 @@ class Stream:
         self.app_id = bridge.application_id()
         identity = self.app_id.encode("ascii")
         active, who = bridge.area_status(area_id)
-        if active and who not in (None, self.app_id):
-            raise HueError("Something else is streaming to these lights (a TV or music sync, perhaps). Stop it there first.")
+        if active and not who:
+            raise HueError("The bridge did not report who is streaming to the area.")
+        if active and who != self.app_id:
+            raise HueAreaInUse()
         self.before = before if before is not None else bridge.light_states(area_id)
-        bridge.start(area_id)
+        try:
+            bridge.start(area_id)
+        except HueAuthorizationError:
+            raise
+        except HueError as err:
+            # Another app can win between the ownership check and the start request.
+            try:
+                active, who = bridge.area_status(area_id)
+            except HueError:
+                active, who = False, None
+            if active and who and who != self.app_id:
+                raise HueAreaInUse() from err
+            raise
         began = time.monotonic()
         try:
             self.link = dtls_psk.Connection(bridge.ip, STREAM_PORT, identity, bytes.fromhex(bridge.client_key))
             said("Bridge %s: the stream to area %s opened in %d ms; %d lights' settings noted to put back" % (bridge.ip, area_id, (time.monotonic() - began) * 1000, len(self.before)))
         except Exception as e:
             said("Bridge %s: the stream to area %s could not be opened after %d ms (%s: %s)" % (bridge.ip, area_id, (time.monotonic() - began) * 1000, e.__class__.__name__, e))
-            try:
-                bridge.stop(area_id)
-            except HueError:
-                pass
+            owner = _ownership(bridge, area_id, self.app_id)
+            if owner == "other":
+                raise HueAreaInUse() from e
+            if owner == "ours":
+                try:
+                    bridge.stop(area_id)
+                except HueError:
+                    pass
             raise HueError("The stream could not be opened: %s" % e)
 
     def send(self, colors):
@@ -340,7 +389,9 @@ class Stream:
     def ours(self):
         """True while the area is being streamed to by this program (and not, say, by a TV sync app that took over)."""
         active, who = self.bridge.area_status(self.area_id)
-        return active and who in (None, self.app_id)
+        if active and not who:
+            raise HueError("The bridge did not report who is streaming to the area.")
+        return active and who == self.app_id
 
     def close(self):
         """Ends the stream and puts the lights back as they were. Returns the lights that could not be put back.

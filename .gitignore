@@ -19,6 +19,9 @@ led-studio/server.log.old
 led-studio/logs/
 led-studio/hue-bridges.json
 led-studio/hue-before-*.json
+led-studio/govee-was-off-*.json
+led-studio/*.json.*.old
+led-studio/studio/my-effects/*.js.*.old
 *.tmp
 
 # Working files kept beside the project

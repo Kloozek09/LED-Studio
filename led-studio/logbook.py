@@ -17,7 +17,7 @@ import traceback
 
 STATE = {"detail": False}                   # server.py switches this with "Detailed logging"
 # Names under which secrets are kept: "pin", "key", "client_key", "hue-application-key", "password" and the like.
-SECRET = re.compile(r"^(?:.*[_\- ])?(?:pin|key|clientkey|password|secret|token|sessions?|cookie|challenge|response|hash|salt|username)$", re.I)
+SECRET = re.compile(r"^(?:.*[_\- ])?(?:pin|current|key|clientkey|password|secret|token|sessions?|cookie|challenge|response|hash|salt|username)$", re.I)
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 

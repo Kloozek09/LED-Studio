@@ -2,89 +2,95 @@
 
 # Join on reddit! Share your effects, make requests, point out any bugs or features that could be altered to make life easier  - https://www.reddit.com/r/LEDstudio/
 
-# LED Studio v1.392 BETA5
+# LED Studio v1.392 BETA8
 
-**Public beta** · Test the changes since v1.392 and tell us what worked with your lights. [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest) · [Report a beta issue](https://github.com/Kloozek09/LED-Studio/issues)
+**20 FPS is now the default for Twinkly.** Paint on individual LEDs, aim layers across a scene and fit 60 new outline and curtain effects to your lights.
 
-## BETA5 downloads
+[Download BETA8](#beta8-downloads) · [See what changed](#whats-new-in-beta8) · [Report an issue](https://github.com/Kloozek09/LED-Studio/issues) · [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest)
 
-**Back up your setup before installing.** The Windows installer and the Linux and macOS update commands use your existing installation. To try BETA5 separately, [run from source](#try-beta5).
+## BETA8 downloads
+
+**Back up your setup before installing.** The Windows installer and the Linux and macOS update commands use your existing installation. Refresh open Studio and mobile tabs after updating. To try BETA8 separately, [run from source](#try-beta8).
 
 | Platform | Download | Instructions |
 | --- | --- | --- |
-| Windows | [LED-Studio-v1.392-BETA5-Windows-Setup.zip](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Windows-Setup.zip) | [Guide](INSTALL-WINDOWS.md) |
-| Linux | [LED-Studio-v1.392-BETA5-Linux.tar.gz](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Linux.tar.gz) | [Guide](INSTALL-LINUX.md) |
-| macOS | [LED-Studio-v1.392-BETA5-macOS.tar.gz](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-macOS.tar.gz) | [Guide](INSTALL-MAC.md) |
-| Source | [LED-Studio-v1.392-BETA5-Source.zip](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) | [Guide](#try-beta5) |
+| Windows | [LED-Studio-v1.392-BETA8-Windows-Setup.zip](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-Windows-Setup.zip) | [Guide](INSTALL-WINDOWS.md) |
+| Linux | [LED-Studio-v1.392-BETA8-Linux.tar.gz](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-Linux.tar.gz) | [Guide](INSTALL-LINUX.md) |
+| macOS | [LED-Studio-v1.392-BETA8-macOS.tar.gz](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-macOS.tar.gz) | [Guide](INSTALL-MAC.md) |
+| Source | [LED-Studio-v1.392-BETA8-Source.zip](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-Source.zip) | [Guide](#try-beta8) |
+| Docker | `ghcr.io/kloozek09/led-studio:v1.392-BETA8` | [Guide](INSTALL-DOCKER.md) |
+| Apple container | `ghcr.io/kloozek09/led-studio:v1.392-BETA8-apple` | [Guide](INSTALL-APPLE-CONTAINER.md) |
 
-[Release notes](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA5) · [SHA-256 checksums](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-SHA256SUMS.txt)
+[Release notes](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA8) · [SHA-256 checksums](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-SHA256SUMS.txt)
 
-## What’s changed since v1.392
+## What's new in BETA8
 
-### New features
+Changes since the [BETA5 release](https://github.com/Kloozek09/LED-Studio/releases/tag/v1.392-BETA5).
 
-- **Twinkly Gen 1 support is experimental.** BETA5 detects older controllers and selects the streaming format for each device.
-- **Map now or later.** If a Gen 1 controller has no stored map, try effects on a temporary cone or map your lights with your phone.
-- **Exclude LEDs.** Keep individual LEDs or entire ranges dark during Studio playback. Backups now include saved exclusions.
-- **Twinkly Pro diagnostics.** See which sign-in step failed and try an alternate verification method on the TWPRO500WRLP. Support is experimental.
+### Performance and playback
 
-### Interface changes
+- **Twinkly now defaults to 20 FPS**, up from 12. Sorry I missed this one! I recommend starting at 20 FPS, especially for larger scenes.
+- Choose **9, 12, 15, 20, 25, 30 or 40 FPS** for each Twinkly controller. If your lights and WiFi can handle a faster rate, try it on one device at a time.
+- LED Studio checks frame timing. If it detects trouble and a lower setting is available, you’ll see “Frame timing issues detected. Try lowering FPS for this device.”
+- Improved Windows frame scheduling, synchronization between controllers and playback in setups that mix frame rates or RGB and RGBW lights.
+- Speed changes are smoother during playback. Changing FPS preserves the effect’s duration.
+- Better diagnostics help identify failed frame transmissions.
 
-- Tap a device or scene in the mobile menu to control it immediately.
-- Open the gear beside a name for **Find strand ends** and **Exclude LEDs**.
-- Choose **Devices** or **Scenes** in **Map lights** without changing the active remote selection.
-- Preview a single LED or a range. Adjust either endpoint by 1, 10 or 50 LEDs and restore exclusions individually.
+### Effect Wizard
 
-### Fixes
+- **Draw in 2D** lets you paint directly on LEDs. Hide devices that block your view, rotate the scene, snap to an angle and adjust the brush size.
+- Adjust the **projection plane** in the main preview. Rotate or tilt it to sweep a layer across the yard in any direction. Layers that don’t support this show **No plane support**.
+- Favorite the layers you use most. Categories start collapsed, and the layer selection and editing menus are simpler.
 
-- Retry stalled camera playback using the same recording at its original quality. Stop recording if the lights fail to respond.
-- Protect existing maps when devices are offline, missing from a pass or unable to return a valid map.
-- Keep one phone from interrupting another’s mapping session. Reject effect updates drawn for an older map.
-- Skip excluded LEDs when counting camera detections. Block stored Twinkly movies that would bypass exclusions.
-- Start LED numbering at 1 in Studio and show separate connection states for devices with identical names.
-- Use HTTPS for [Hue Bridge Pro pairing](https://github.com/Kloozek09/LED-Studio/issues/7) to prevent the unexpected GET error.
-- Space out Gen 1 requests, report failed sign-ins and warn when a UDP v1 controller exceeds 255 LEDs.
-- Restore startup on Python installations without SSL when HTTPS is disabled.
+### New effects
 
-## Twinkly Gen 1 setup
+- **30 outline layers** for windows, doorways and borders. Adjust the border thickness to fit your lights.
+- **30 light curtain layers** with patterns you can resize and skew to fit your display.
+- Use **Shapeable line** to draw arches, rectangles, curves and closed shapes.
 
-Choose **Setup Wizard → Add Twinkly Lights**. These screenshots show a simulated 210-LED tree.
+To try the new layers, open **Effect Wizard → Blank → Add layer**. Choose **2D Outline effects** or **2D Light curtains**, then resize or skew the layer in the preview.
 
-<p align="center">
-  <img src="docs/beta5/gen1.png" width="47%" alt="The setup wizard recognizes a 210-LED Twinkly Gen 1 tree">
-  <img src="docs/beta5/layout.png" width="47%" alt="Temporary cone with options to map now or later">
-</p>
+![Resizing a Christmas Tree layer on a simulated 400-light curtain in the Effect Wizard](docs/beta8/fit.png)
 
-Thanks to [DhKDc](https://github.com/DhKDc) for [the original Gen 1 implementation](https://github.com/Kloozek09/LED-Studio/pull/5) and testing it on a PT600W01P09 running firmware 2.3.8.
+### Mobile view
 
-## Mobile controls and mapping
-
-Tap a name to switch. Tap its gear to open tools without changing the active selection. **Scenes** lists groups with more than one device.
+- Search for presets beside the category buttons. Filter within categories, Favorites and the playlist view.
+- Scrolling past brightness and speed is less likely to change either slider. Tapping outside the device menu closes it without triggering a preset or button underneath.
+- Open the gear beside a Twinkly device to set its FPS and see playback warnings.
+- Check the current build in the header.
 
 <p align="center">
-  <img src="docs/beta4/settings.png" width="32%" alt="Garden settings with Find strand ends and Exclude LEDs while Front porch stays selected">
-  <img src="docs/beta4/devices.png" width="32%" alt="Map lights with the Devices tab open and five devices available">
-  <img src="docs/beta4/scenes.png" width="32%" alt="The Scenes tab lists Garden and Patio with their device and light counts">
+  <img src="docs/beta8/search.png" width="35%" alt="Mobile preset search for Snow with Snow Globe playing">
+  <img src="docs/beta8/gear.png" width="35%" alt="The mobile device gear showing the recommended 20 FPS setting">
 </p>
 
-## Exclude LEDs
+### Studio interface
 
-If your strand crosses a doorway, choose **Range** and mark the first and last LEDs over the gap. Move either end by 1, 10 or 50 LEDs. Only the selection lights up on that device during preview. Already excluded LEDs stay dark.
+- Find the build version at the bottom of the sidebar.
+- Set each Twinkly controller’s FPS and check its playback warnings under **Devices**.
+- Improved map identification, status messages, effect previews and editing controls.
 
-<p align="center">
-  <img src="docs/beta4/range.png" width="39%" alt="Range preview from LED 50 through 74, covering 25 LEDs">
-  <img src="docs/beta4/restore.png" width="39%" alt="Single LED 4 and range 50 through 74 with separate Restore controls">
-</p>
+### Devices and mapping
 
-**Studio → Tools → Exclude LEDs** opens the same controls on your computer. The first LED on each device is #1. Backups include saved ranges. Restoring adds them to the exclusions on matching devices.
+- Improved Twinkly group detection, validation, controller map imports and recovery.
+- Adding or refreshing devices preserves existing camera maps. Compatible older Govee and Hue maps can be recovered.
+- Improved camera startup, cancellation and recording recovery. An older mapping session can no longer overwrite a newer map.
+- Recordings are checked against controller order before playback. LED Studio can recover verified Twinkly controllers that exchange IP addresses.
+- Improved reconnection and authentication. Controllers that refuse live mode no longer receive playback frames.
+- Improved handoff to manufacturer apps and power recovery for Hue and Govee.
+- Adding lights no longer undoes device renames.
 
-LED Studio keeps excluded LEDs dark while streaming. With exclusions active, choose a Studio effect instead of a movie stored on the Twinkly controller. If no Studio effect was previously selected, choose one to turn the lights on. Other apps and the controller itself can still light the strand when Studio loses control.
+### General fixes
 
-<p><img src="docs/beta4/studio.png" width="100%" alt="Studio Tools showing the saved Fence exclusion and the option to restore LEDs 50 through 74"></p>
+- Delayed imports no longer overwrite newer drafts. Switching selections quickly opens the right effect.
+- Improved playlist editing, scheduling and synchronization, including sleep timers and saving to a sync group.
+- Improved backup and restore reliability. Device edits and LED exclusions follow verified controller identities when addresses change.
+- Improved Windows installation, updates, uninstallation and diagnostic reports.
+- Fixed additional issues with interrupted saves, scene changes and recovery after a restart.
 
-## Try BETA5
+## Try BETA8
 
-Download the [BETA5 source ZIP](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA5/LED-Studio-v1.392-BETA5-Source.zip) and extract it into a new folder. Open a terminal in that folder. You need Python 3 with no extra packages.
+Download the [BETA8 source ZIP](https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-Source.zip) and extract it into a new folder. Open a terminal in that folder. You need Python 3 with no extra packages.
 
 ```sh
 python3 led-studio/server.py --port 18080 --secure-port 18443
@@ -99,11 +105,12 @@ On Windows, use `py -3` in place of `python3`. Keep the terminal open. You can a
 ## Known limitations
 
 - Twinkly Gen 1 and Pro support is experimental. Gen 1 controllers using UDP v1 can stream up to 255 LEDs.
-- Exclusions apply while LED Studio streams to your lights. A controller or another app can still light excluded LEDs.
-- Installing the Windows beta updates your existing copy. Use the source ZIP above to test it separately.
+- A swipe that starts sideways on a mobile slider can still change the setting. Start vertical scrolling beside the slider if this happens.
+- Previewing many transitions in a large, high-FPS scene can use a lot of browser memory. Reload Studio to clear the previews.
+- LED exclusions apply during LED Studio playback. Another app can still light excluded LEDs. If an older backup can’t identify a controller, check its exclusions after restoring.
 
 ## What to test
 
-We’d like feedback on Twinkly Gen 1 playback, Twinkly Pro sign-in and Hue Bridge Pro pairing. For a controller issue, include the model, firmware and exact message. For camera mapping, include the phone, browser and the last message you saw. Check reports for personal or network details before posting.
+Try a window outline or light curtain, check your maps and compare Twinkly playback at 20 FPS with other rates. When [reporting an issue](https://github.com/Kloozek09/LED-Studio/issues/new), include the build, controller model, LED count, FPS and whether the issue appears on the physical lights or in the preview. Remove personal and network details from reports before sharing.
 
 [Changelog](CHANGELOG.md) · [Community](https://www.reddit.com/r/LEDstudio/) · [Support the project](https://ko-fi.com/kloozek09) · [License](LICENSE)

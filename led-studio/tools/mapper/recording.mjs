@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 const reader = new URL('../../studio/js/mapper.js', import.meta.url);
 const page = readFileSync(new URL('../../mapview.js', import.meta.url), 'utf8')
   .replace("'./mapper.js'", JSON.stringify(reader.href)) + '\nexport { realFilm };\n//# sourceURL=mapview.js';
-const { realFilm, recordClip, clipFrames, ledPlaces } = await import('data:text/javascript;base64,' + Buffer.from(page).toString('base64'));
+const { realFilm, recordClip, clipFrames, ledPlaces, openCamera, cameraFrame } = await import('data:text/javascript;base64,' + Buffer.from(page).toString('base64'));
 if (!globalThis.navigator) { globalThis.navigator = {}; }
 let now = 0, flashes = 0, recordings = 0, stops = 0, missing, videos = [], current;
 const timers = new Set(), urls = new Set();
@@ -167,3 +167,24 @@ videos = ['ok'];
 await realFilm(m);
 clean();
 console.log('Flash timeout, cancellation, recovery, exclusions and missing devices passed.');
+
+const video = Object.assign(new EventTarget(), { paused: true, play: () => new Promise(() => {}) });
+await assert.rejects(cameraFrame(video), { camera: true });
+const closing = new AbortController();
+const waiting = cameraFrame(video, closing.signal);
+closing.abort();
+await assert.rejects(waiting, /closed/);
+video.play = () => Promise.reject(new Error('blocked'));
+await assert.rejects(cameraFrame(video), { camera: true });
+video.play = async () => { video.paused = false; };
+await assert.rejects(cameraFrame(video), { camera: true }); // playback without frames
+Object.assign(video, { videoWidth: 640, videoHeight: 480, readyState: 2 });
+await cameraFrame(video);
+let grant, released = 0;
+globalThis.navigator.mediaDevices = { getUserMedia: () => new Promise(ok => { grant = ok; }) };
+await assert.rejects(openCamera(new AbortController().signal), /closed/);
+grant({ getTracks: () => [{ stop: () => released++ }] });
+await Promise.resolve();
+assert.equal(released, 1);
+clean();
+console.log('Camera startup, pending play, retry, cancellation and late stream release passed.');

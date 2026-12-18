@@ -48,12 +48,12 @@ jobs:
           set -eu
           if [ "$PUBLISHED" = true ]; then
             docker pull ghcr.io/kloozek09/led-studio:latest
-            docker tag ghcr.io/kloozek09/led-studio:latest led-studio-beta:scan-BETA5
+            docker tag ghcr.io/kloozek09/led-studio:latest led-studio-beta:scan
           else
-            docker build --pull -t led-studio-beta:scan-BETA5 .
+            docker build --pull -t led-studio-beta:scan .
           fi
           mkdir scan
-          docker save -o scan/image.tar led-studio-beta:scan-BETA5
+          docker save -o scan/image.tar led-studio-beta:scan
 
       - name: Check it
         run: |
