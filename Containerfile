@@ -8,6 +8,17 @@ RUN apk upgrade --no-cache \
  && rm -rf /usr/local/lib/python3*/ensurepip /root/.cache \
  && addgroup -g 10001 led && adduser -D -H -u 10001 -G led led
 
+# LED Studio uses JSON files. Leave the unused SQLite extension and its
+# shared library out of the runtime, keeping Python's other dependencies.
+RUN set -eu; \
+    deps="$(apk info -R .python-rundeps | tr ' ' '\n' | grep '^so:' | grep -v '^so:libsqlite3\.')"; \
+    test -n "$deps"; \
+    apk add --no-network --virtual .led-runtime $deps; \
+    apk del --no-network .python-rundeps; \
+    rm -rf /usr/local/lib/python3*/sqlite3 /usr/local/lib/python3*/lib-dynload/_sqlite3*.so; \
+    if apk info -e sqlite-libs; then exit 1; fi; \
+    python -c "import bz2, ctypes, hashlib, http.server, json, lzma, ssl, zipfile"
+
 COPY led-studio/ /app/
 COPY docker/start.py /start.py
 

@@ -1,6 +1,7 @@
 # Builds the container image, tries it out, and publishes it to ghcr.io/kloozek09/led-studio:
 # "latest" whenever the program changes on main, and a tag of its own for each release. A pre-release gets its own
-# tag and "beta", and leaves "latest" where it is. Manual builds from the beta branch also publish only "beta".
+# tag and "beta", and leaves "latest" where it is. A manual rebuild can refresh
+# a released beta's base packages only while the program still matches that tag.
 name: Container image
 
 on:
@@ -27,15 +28,43 @@ jobs:
     permissions:
       contents: read
 
+  versions:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      beta: ${{ steps.version.outputs.beta }}
+    steps:
+      - uses: actions/checkout@v6
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/beta'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        env:
+          PRERELEASE: ${{ github.event_name == 'release' && github.event.release.prerelease }}
+        run: |
+          set -eu
+          if [ "$PRERELEASE" = true ]; then
+            echo "beta=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/beta ]; then
+            version=$(sed -n 's/^VERSION = "\([0-9.]*\)".*/\1/p' led-studio/server.py)
+            beta=$(sed -n 's/^BETA = "\(BETA[0-9]*\)".*/\1/p' led-studio/server.py)
+            tag="v$version-$beta"
+            if [ -n "$beta" ] && git rev-parse --verify "refs/tags/$tag" && git diff --quiet "refs/tags/$tag" HEAD -- led-studio docker/start.py; then
+              echo "beta=$tag" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
   apple-container:
     # Apple container runs the separate, unprivileged ARM64 image. Keep its
     # release tag distinct from the standard three-platform image.
-    if: github.repository == 'Kloozek09/LED-Studio' && github.event_name == 'release' && github.event.release.prerelease
-    needs: scan
+    if: github.repository == 'Kloozek09/LED-Studio' && needs.versions.outputs.beta != ''
+    needs: [scan, versions]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      IMAGE: ghcr.io/kloozek09/led-studio:${{ github.ref_name }}-apple
+      IMAGE: ghcr.io/kloozek09/led-studio:${{ needs.versions.outputs.beta }}-apple
       TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
     steps:
       - uses: actions/checkout@v6
@@ -69,9 +98,9 @@ jobs:
         run: docker push "$IMAGE"
 
   build:
-    needs: scan
+    needs: [scan, versions]
     # In a private copy the check is left out (see scan.yml), and the build still runs there.
-    if: ${{ !cancelled() && (needs.scan.result == 'success' || needs.scan.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.versions.result == 'success' && (needs.scan.result == 'success' || needs.scan.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -137,6 +166,7 @@ jobs:
           tags: |
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease && !contains(github.ref_name, 'BETA')) }}
             type=raw,value=beta,enable=${{ github.ref == 'refs/heads/beta' || (github.event_name == 'release' && github.event.release.prerelease) }}
+            type=raw,value=${{ needs.versions.outputs.beta || 'beta' }},enable=${{ github.event_name == 'workflow_dispatch' && needs.versions.outputs.beta != '' }}
             type=ref,event=tag
 
       - name: Build for PCs and Raspberry Pis, and publish
