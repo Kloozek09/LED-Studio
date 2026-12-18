@@ -4,7 +4,7 @@
 import { compile, perspective, lookAt, multiply } from './viewer.js';
 import { createSolids, standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
-import { loadRoom, partsFor, sliceOf } from './room.js';
+import { loadRoom, partsFor, sliceOf, deviceData } from './room.js';
 import { proportions, knownTall } from './shape.js';
 import { ask, askText, tell } from './dialogs.js';
 
@@ -57,7 +57,7 @@ void main() { gl_FragColor = vec4(uColor, 1.0); }`;
 const FOV = 0.7, DEG = Math.PI / 180;
 const AXIS_COLOR = ['#ff6b6b', '#5fd38d', '#6aa8ff'], AXIS_NAME = ['X', 'Y', 'Z'];
 const MOVE_KEYS = ['x', 'y', 'z'], TURN_KEYS = ['rx', 'ry', 'rz'];
-const LIMITS = { x: [-50, 50], y: [-50, 50], z: [-50, 50], size: [0.05, 20], tall: [0.2, 6] };
+const LIMITS = { x: [-50, 50], y: [-50, 50], z: [-50, 50], size: [0.05, 20], tall: [0.02, 6] };
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const wrap = (deg) => { const d = ((deg + 180) % 360 + 360) % 360 - 180; return d === -180 ? 180 : d; };
@@ -119,7 +119,9 @@ export function rowOf(count) {
 // spread evenly along it. It belongs to the arrangement, so saved scenes and effects for the whole scene use it.
 
 // Can this scene's lights be bent? Not ones with a real map, nor a light drawn as its 3D model.
-export function canBend(scene, mapped, model) {
+export function canBend(scene, mapped, model, source, bend) {
+  // Camera maps take precedence over a strip's default straight line.
+  if (mapped && source === 'studio' && !(Array.isArray(bend) && bend.length > 1)) { return false; }
   const devices = scene.devices || [];
   // (not a Govee light with a shape of its own, such as a net over a shrub: it is drawn as it is made)
   return !model && (!mapped || (devices.length > 0 && devices.every((d) => d.type === 'govee' && !d.shaped)));
@@ -200,14 +202,14 @@ export function sceneDeep(coords, strings) {
 // of its own does not keep the tree's stretch it was first given.
 export function placeFor(saved, o, index, count) {
   const place = saved ? Object.assign({}, saved) : startPlace(o, index, count);
-  if (saved && o.tall !== undefined && saved.tall === 2.6) { place.tall = Math.max(0.2, Math.min(6, o.tall)); }
+  if (saved && o.tall !== undefined && saved.tall === 2.6) { place.tall = clamp(o.tall, ...LIMITS.tall); }
   return place;
 }
 
 // Where an object stands before anyone has moved it: in a row, left to right, on the floor.
 export function startPlace(o, index, count) {
   const strings = o.strings, known = o.model && MODELS[o.model];
-  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: known ? known.size : strings ? 1.5 : 1, tall: o.tall !== undefined ? Math.max(0.2, Math.min(6, o.tall)) : strings && o.mapped ? 2.6 : 1 };
+  return { x: (index - (count - 1) / 2) * 3, y: 0, z: 0, rx: 0, ry: 0, rz: 0, size: known ? known.size : strings ? 1.5 : 1, tall: o.tall !== undefined ? clamp(o.tall, ...LIMITS.tall) : strings && o.mapped ? 2.6 : 1 };
 }
 
 // Loading a kept scene replaces the arrangement in use. If that arrangement has changes that are not kept under any
@@ -428,10 +430,17 @@ export function createBuilder(host) {
   // Every few seconds each scene is asked what it is playing. An effect that is playing is drawn here for that
   // scene's lights (a whole-scene effect: for the whole scene, and this scene's part taken) and run on the picture.
   // It starts when the Scene Builder notices it, so it is not in step with the real lights to the frame.
-  const playing = {};         // scene id -> { id, anim, started } once drawn; { id } while drawing or if it cannot be
-  let playTimer = 0;
+  const playing = {};         // scene id -> a successfully drawn animation
+  let playTimer = 0, playGeneration = 0, checking = false;
 
-  function drawScript(script, coords, parts, capacity) {
+  function invalidatePlaying(wholeOnly = false) {
+    playGeneration++;         // don't put a late worker result on a different map or arrangement
+    for (const [id, p] of Object.entries(playing)) {
+      if (!wholeOnly || p.whole) { delete playing[id]; }
+    }
+  }
+
+  function drawScript(design, coords, parts, capacity, source) {
     return new Promise((resolve, reject) => {
       const w = new Worker('js/effect-worker.js');
       const giveUp = setTimeout(() => { w.terminate(); reject(new Error('too slow')); }, 20000);
@@ -441,33 +450,64 @@ export function createBuilder(host) {
         else { resolve({ fps: e.data.fps, frameCount: e.data.frameCount, ledCount: e.data.ledCount, data: new Uint8Array(e.data.data) }); }
       };
       w.onerror = (e) => { clearTimeout(giveUp); w.terminate(); reject(new Error(e.message)); };
-      w.postMessage({ script, coords, maxFrameRate: 12, movieCapacity: capacity || 2000, profile: 'rgb', overrides: null, parts: parts || null });
+      w.postMessage({ script: design.script, coords, maxFrameRate: source.playbackFps || design.fps || 12, movieCapacity: capacity || 2000,
+        liveFps: source.playbackFps, liveSeconds: design.liveSeconds,
+        profile: source.profile, overrides: design.settings || null, parts: parts || null, ...deviceData(source) });
     });
   }
 
   async function watchPlaying() {
-    if (!B.visible) { return; }
+    if (!B.visible || checking) { return; }
+    checking = true;
+    try { await checkPlaying(playGeneration); } finally { checking = false; }
+  }
+
+  async function playingJSON(path, headers) {
+    // A stalled request for one device must not block polling all the others indefinitely.
+    const attempt = new AbortController();
+    const timer = setTimeout(() => attempt.abort(), 15000);
+    try {
+      const res = await fetch(path, { headers, signal: attempt.signal });
+      return res.ok ? await res.json() : null;
+    } finally { clearTimeout(timer); }
+  }
+
+  async function checkPlaying(generation) {
     let room;
-    const whole = {};                                       // an effect for the whole scene, drawn once for every set playing it
+    const whole = new Map();
     for (const o of B.objects.slice()) {
+      if (!B.visible || generation !== playGeneration) { return; }
       try {
-        const s = await (await fetch('../api/state', { headers: { 'X-Scene': o.id } })).json();
-        const id = s.on && s.current ? s.current : null;
-        if (!id) { delete playing[o.id]; continue; }
-        if (playing[o.id] && playing[o.id].id === id) { continue; }
-        playing[o.id] = { id };
-        const entry = (s.effects || []).find((e) => e.id === id);
-        const res = entry ? await fetch('my-effects/' + encodeURIComponent(entry.name) + '.js?t=' + Date.now()) : null;
-        if (!res || !res.ok) { continue; }                 // a design that exists only on the mobile view: shown plain
-        const script = await res.text();
-        let anim = null;
-        if (/^var composition = \{.*"room":true/m.test(script)) {
-          room = room || await loadRoom();
-          whole[id] = whole[id] || await drawScript(script, room.coords, partsFor(room), room.capacity);
-          anim = sliceOf(room, whole[id], o.id);
+        const headers = { 'X-Scene': o.id };
+        const s = await playingJSON('../api/state', headers);
+        if (!s) { continue; }
+        if (!B.visible || generation !== playGeneration) { return; }
+        if (s.map && s.map !== o.map) {
+          delete playing[o.id];
+          if (await flush()) { await load(); }
+          return;
         }
-        anim = anim || await drawScript(script, Float64Array.from(o.coords));
-        if (playing[o.id] && playing[o.id].id === id && anim.ledCount === (o.lights || o.shape.n)) { playing[o.id] = { id, anim, started: performance.now() }; }
+        const id = s.on && s.current ? s.current : null;
+        const key = JSON.stringify([id, s.map, s.playingRevision]);
+        if (id && s.playingRevision && playing[o.id]?.key === key) { continue; }
+        delete playing[o.id];
+        if (!id || !s.playingRevision) { continue; }
+        // Use the script and choices published for these lights, including edits from the mobile view.
+        const design = await playingJSON('../api/design/' + encodeURIComponent(id), headers);
+        if (!design?.script || !B.visible || generation !== playGeneration) { continue; }
+        const together = /^var composition = \{.*"room":true/m.test(design.script);
+        let anim;
+        if (together) {
+          room = room || await loadRoom();
+          const choices = JSON.stringify([design.script, design.settings, design.fps, design.liveSeconds]);
+          if (!whole.has(choices)) { whole.set(choices, await drawScript(design, room.coords, partsFor(room), room.capacity, room)); }
+          anim = sliceOf(room, whole.get(choices), o.id);
+        } else {
+          anim = await drawScript(design, Float64Array.from(o.coords), null, o.capacity, o);
+        }
+        if (B.visible && generation === playGeneration && anim?.ledCount === (o.lights || o.shape.n) && anim.frameCount > 0) {
+          playing[o.id] = { key, whole: together, anim, started: performance.now() };
+        }
       } catch (err) { /* this scene is shown plain */ }
     }
   }
@@ -948,7 +988,8 @@ export function createBuilder(host) {
       const cm = Number(String(said || '').replace(',', '.'));
       if (said === null) { return; }
       if (!(cm >= 0.2 && cm <= 200)) { await tell('Give the distance in centimeters, from the middle of one light to the middle of the next: a number from 0.2 to 200.'); return; }
-      const res = await fetch('api/device/spacing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': o.id }, body: JSON.stringify({ ip: o.needsGap.ip, spacing: cm }) });
+      const res = await fetch('api/device/spacing', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': o.id }, body: JSON.stringify({ target: o.needsGap.target, spacing: cm }) });
+      if (res.status === 409) { await tell('The device changed. Reload and try again.'); return; }
       if (!res.ok) { await tell('That could not be saved. ' + (await res.text())); return; }
       B.all = [];
       await load();
@@ -969,6 +1010,7 @@ export function createBuilder(host) {
   }
 
   function undo() {
+    if (B.loading) { return; }
     const was = B.undo.pop();
     $('#sb-undo').disabled = !B.undo.length;
     if (!was) { return; }
@@ -986,7 +1028,7 @@ export function createBuilder(host) {
       for (const k of MOVE_KEYS) { p[k] = tidy(clamp(p[k], -50, 50)); }
       for (const k of TURN_KEYS) { p[k] = Math.round(wrap(p[k]) * 10) / 10; }
       p.size = tidy(clamp(p.size, LIMITS.size[0], LIMITS.size[1]));
-      p.tall = tidy(clamp(p.tall, LIMITS.tall[0], LIMITS.tall[1]));
+      p.tall = +clamp(p.tall, ...LIMITS.tall).toFixed(4);
     }
     refresh(); showFields(); redraw();
     saveSoon();
@@ -1006,16 +1048,28 @@ export function createBuilder(host) {
 
   async function save() {
     const note = $('#sb-note');
-    // Only the objects that have moved since they were last saved, so another open page's work is left alone.
-    const sending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.place) !== o.kept).map((o) => [o.id, Object.assign({}, o.place)]));
-    const bending = Object.fromEntries(B.objects.filter((o) => JSON.stringify(o.bend || null) !== o.keptBend).map((o) => [o.id, o.bend || null]));
+    // An object taken out before the delay ends still needs its last move or bend saved with that change.
+    const all = B.all, sending = {}, bending = {}, out = {};
+    for (const o of all) {
+      if (JSON.stringify(o.place) !== o.kept) { sending[o.id] = { ...o.place }; }
+      const bend = JSON.stringify(o.bend || null);
+      if (bend !== o.keptBend) { bending[o.id] = JSON.parse(bend); }
+      if (o.out !== o.keptOut) { out[o.id] = o.out; }
+    }
     try {
       const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true,
-        body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap, bends: bending }) });
+        body: JSON.stringify({ objects: sending, grid: B.grid, snap: B.snap, bends: bending, out }) });
       if (!res.ok) { throw new Error(await res.text()); }
-      for (const o of B.objects) { if (sending[o.id]) { o.kept = JSON.stringify(sending[o.id]); } if (o.id in bending) { o.keptBend = JSON.stringify(bending[o.id]); } }
+      for (const o of all) {
+        if (o.id in sending) { o.kept = JSON.stringify(sending[o.id]); }
+        if (o.id in bending) { o.keptBend = JSON.stringify(bending[o.id]); }
+        if (o.id in out) { o.keptOut = out[o.id]; }
+      }
       if (note.classList.contains('bad')) { note.textContent = ''; }
-      if (Object.keys(sending).length || Object.keys(bending).length) { B.moved = true; }
+      if (Object.keys(sending).length || Object.keys(bending).length || Object.keys(out).length) {
+        B.moved = true;
+        invalidatePlaying(true);
+      }
       note.classList.remove('bad');
       saveFailed = false;
       return true;
@@ -1053,18 +1107,8 @@ export function createBuilder(host) {
     B.objects = B.all.filter((x) => !x.out);
     if (out && B.selected === o.id) { B.selected = null; }
     refresh(); drawFloor(); showList(); showFields(); setMode(B.mode);
-    const note = $('#sb-note');
-    try {
-      const res = await fetch('api/builder', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ objects: {}, grid: B.grid, snap: B.snap, out: { [o.id]: out } }) });
-      if (!res.ok) { throw new Error(await res.text()); }
-      B.moved = true;
-      note.textContent = '';
-      note.classList.remove('bad');
-    } catch (err) {
-      note.textContent = 'This could not be saved: ' + (err.message || 'the server did not answer');
-      note.classList.add('bad');
-    }
+    saveSoon();
+    return flush();
   }
 
   // ---------- saved scenes ----------
@@ -1500,13 +1544,22 @@ export function createBuilder(host) {
 
   async function load() {
     const empty = $('#sb-empty');
+    // A scene can also be loaded by the wizard or the top bar. Hold Undo
+    // until we know which arrangement and maps will be on screen.
+    const job = B.loading = {};
+    $('#sb-undo').disabled = true;
     let listed, saved;
     try {
-      listed = await (await fetch('api/scenes')).json();
-      saved = await (await fetch('api/builder')).json();
-      B.kept = Array.isArray(saved.saved) ? saved.saved : [];
-      B.current = saved.current || '';
+      const scenes = await fetch('api/scenes');
+      if (!scenes.ok) { throw new Error(); }
+      listed = await scenes.json();
+      const arrangement = await fetch('api/builder');
+      if (!arrangement.ok) { throw new Error(); }
+      saved = await arrangement.json();
     } catch (err) {
+      if (B.loading !== job) { return; }
+      B.undo = [];
+      B.loading = null;
       empty.hidden = false;
       empty.textContent = 'The server did not answer. Try again in a moment.';
       return;
@@ -1514,23 +1567,30 @@ export function createBuilder(host) {
     const ready = listed.scenes.filter((s) => s.setup);
     const objects = [];
     for (const s of ready) {
-      let coords = null, wires = null, tallKept = 0;
+      if (B.loading !== job) { return; }
+      let coords = null, wires = null, tallKept = 0, layout = null;
       try {
         const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } });
-        const layout = res.ok ? await res.json() : null;
+        layout = res.ok ? await res.json() : null;
         wires = layout && layout.strings;
         tallKept = layout && layout.tall;
         if (layout && Array.isArray(layout.coords) && layout.coords.length >= 3 && layout.coords.every((v) => typeof v === 'number' && Number.isFinite(v))) { coords = layout.coords; }
       } catch (err) { /* shown as a row instead */ }
       const o = { id: s.id, name: s.name, away: !!s.away && s.away >= (s.devices || []).length, mapped: !!coords,
         strings: (s.devices || []).every((d) => !d.type || d.type === 'twinkly'), shape: shapeOf(coords || rowOf(s.leds), coords ? sceneDeep(coords, wires) : 1), coords: coords || rowOf(s.leds) };
+      o.map = layout?.revision;
+      o.playbackFps = layout?.playbackFps;
       o.tall = sceneTall(s.id, o.coords, wires, tallKept);
       // One light of a kind there is a 3D model of: the model is drawn with it.
       o.model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
       if (o.model) { wantModel(o.model); }
-      o.gap = canBend(s, o.mapped, o.model) ? stringGap(s, o.mapped) : 0;
+      Object.assign(o, deviceData(layout));
+      o.capacity = layout?.devices?.length ? Math.min(...layout.devices.map(d => d.movieCapacity || 2000)) : 2000;
+      o.profile = layout?.devices?.some(d => d.profile === 'RGBW') ? 'rgbw' : 'rgb';
+      const flexible = canBend(s, o.mapped, o.model, layout?.from, saved.bends?.[s.id]);
+      o.gap = flexible ? stringGap(s, o.mapped) : 0;
       o.bendable = o.gap > 0;
-      o.needsGap = canBend(s, o.mapped, o.model) && !o.bendable ? (s.devices || [])[0] || null : null;      // a string whose gap has still to be asked for
+      o.needsGap = flexible && !o.bendable ? (s.devices || [])[0] || null : null;      // a string whose gap has still to be asked for
       o.straight = o.shape;
       // A strip whose lights are several LEDs each is drawn LED by LED: `per` LEDs to a light, that much closer together.
       o.lights = s.leds;
@@ -1538,18 +1598,35 @@ export function createBuilder(host) {
       if (o.per > 1) { o.gap /= o.per; o.straight = stringShape(s.leds * o.per, o.gap, null); o.shape = o.straight; }
       objects.push(o);
     }
+    if (B.loading !== job) { return; }
+    const current = saved.current || '';
+    const previous = B.current === current ? B.all : [];
+    let same = previous.length === objects.length;
     objects.forEach((o, i) => {
-      const was = B.all.find((x) => x.id === o.id);
-      o.out = Array.isArray(saved.out) && saved.out.includes(o.id);
+      const was = previous.find(x => x.id === o.id && x.map === o.map && x.lights === o.lights && x.gap === o.gap);
+      o.keptOut = Array.isArray(saved.out) && saved.out.includes(o.id);
+      o.out = B.loaded && was && was.out !== was.keptOut ? was.out : o.keptOut;
       const unsaved = B.loaded && was && JSON.stringify(was.place) !== was.kept;
       o.place = (unsaved && was.place) || placeFor(saved.objects[o.id], o, i, objects.length);
-      o.kept = unsaved ? was.kept : JSON.stringify(saved.objects[o.id] || null);
       // Its bend: the one on screen if that has not been saved yet, else the one kept with the arrangement.
       const bent = saved.bends && saved.bends[o.id], waiting = B.loaded && was && JSON.stringify(was.bend || null) !== was.keptBend;
       o.bend = !o.bendable ? null : waiting ? was.bend : Array.isArray(bent) && bent.length > 1 ? bent : null;
-      o.keptBend = waiting ? was.keptBend : JSON.stringify(o.bend);
       if (o.bendable) { if (o.bend) { o.bend = fitPath(o.bend, o.straight.n, o.gap); } o.shape = stringShape(o.straight.n, o.gap, o.bend); o.place.size = 1; o.place.tall = 1; }
+      // Default positions and fitted paths are not edits. Another open page may have since moved this set.
+      o.kept = unsaved ? was.kept : JSON.stringify(o.place);
+      o.keptBend = waiting ? was.keptBend : JSON.stringify(o.bend);
+      // The same name can be loaded again with different placements or bends.
+      if (!was || was.kept !== o.kept || was.keptBend !== o.keptBend || was.keptOut !== o.keptOut) { same = false; }
     });
+    if (!same) {
+      B.undo = [];
+      B.drag = B.joint = B.marker = null;
+    }
+    B.loading = null;
+    $('#sb-undo').disabled = !B.undo.length;
+    B.kept = Array.isArray(saved.saved) ? saved.saved : [];
+    B.current = current;
+    invalidatePlaying();
     B.all = objects;
     B.objects = objects.filter((o) => !o.out);
     if (!B.loaded) {
@@ -1596,6 +1673,7 @@ export function createBuilder(host) {
   // Leaving the page: what was still waiting to be saved is saved now. The answer comes when it is.
   function hidden() {
     B.visible = false;
+    invalidatePlaying();
     clearInterval(playTimer);
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     return flush();

@@ -993,17 +993,23 @@ var Compose = (function () {
     { id: 'effect', name: 'One of my effects', about: 'Any effect you already have, used as a layer under or over the others.', group: 'My effects',
       colors: [], params: [T('clear', 'Its dark parts are see-through', true), S('repeat', 'Times through per loop (0 = its own pace)', 0, 8, 0)],
       prep: function (c, x) {
-        var got = capture(x.L.src, x.L.name, c.n);
-        var own = got.frames.length * got.dt, reps = x.p.repeat > 0 ? x.p.repeat : Math.max(1, Math.round(c.seconds / own));
-        return { frames: got.frames, reps: reps, cur: got.frames[0] };
+        var got = capture(x.L.src, x.L.name, c.n, c.captureLimit);
+        got.reps = x.p.repeat > 0 ? x.p.repeat : Math.max(1, Math.round(c.seconds / got.seconds));
+        got.cur = got.frames[0];
+        return got;
       },
-      frame: function (c, x, t) { x.st.cur = x.st.frames[Math.min(x.st.frames.length - 1, Math.floor(frac(t * x.st.reps) * x.st.frames.length))]; },
+      frame: function (c, x, t) {
+        // A whole frame can round just below its boundary when a loop repeats.
+        var at = Math.floor(frac(t * x.st.reps + 1e-12) * x.st.samples);
+        x.st.cur = x.st.frames[Math.min(x.st.frames.length - 1, at)];
+      },
       led: function (c, x, t, i, o) {
         var f = x.st.cur;
-        o[0] = f[3 * i] / 255; o[1] = f[3 * i + 1] / 255; o[2] = f[3 * i + 2] / 255;
+        o[0] = f[4 * i] / 255; o[1] = f[4 * i + 1] / 255; o[2] = f[4 * i + 2] / 255;
+        o[4] = f[4 * i + 3] / 255;  // o[3] is opacity, o[4] is the separate white LED.
         if (x.p.clear) {
-          var m = Math.max(o[0], o[1], o[2]);
-          if (m > 0.004) { o[0] /= m; o[1] /= m; o[2] /= m; }
+          var m = Math.max(o[0], o[1], o[2], o[4]);
+          if (m > 0) { o[0] /= m; o[1] /= m; o[2] /= m; o[4] /= m; }
           o[3] = m;
         } else { o[3] = 1; }
       } }
@@ -1030,17 +1036,27 @@ var Compose = (function () {
   var BLENDS = [{ id: 'normal', name: 'Covers what is underneath' }, { id: 'add', name: 'Adds its light on top' }, { id: 'multiply', name: 'Tints what is underneath' }];
   var ROOT = typeof self !== 'undefined' ? self : this;
 
-  // Runs another effect's script and keeps its frames (red, green, blue per light, 0..255).
-  function capture(src, name, n) {
+  // Keep the child effect's four channels, just as the worker would store them.
+  function capture(src, name, n, limit) {
     var real = ROOT.Animation, frames = [], dt = 1 / 12;
+    var total = 0, stride = 1;
+    if (limit < 2) { throw new Error('Too many lights or nested effects to draw this loop.'); }
     var keep = function (frame) {
-      if (frames.length >= 4000) { return; }
-      var colors = frame.colors, bytes = new Uint8Array(n * 3), count = Math.min(colors.length, n);
+      // A script need not announce its length. When the buffer fills, halve
+      // the sample rate in both the saved frames and the rest of the loop.
+      var index = total++;
+      if (index % stride) { return; }
+      if (frames.length >= limit) {
+        frames = frames.filter(function (_, k) { return k % 2 === 0; });
+        stride *= 2;
+        if (index % stride) { return; }
+      }
+      var colors = frame.colors, bytes = new Uint8Array(n * 4), count = Math.min(colors.length, n);
       for (var i = 0; i < count; i++) {
         var q = colors[i];
         if (!q) { continue; }
-        var w = q.white || 0;
-        bytes[3 * i] = clamp(q.r + w) * 255; bytes[3 * i + 1] = clamp(q.g + w) * 255; bytes[3 * i + 2] = clamp(q.b + w) * 255;
+        bytes[4 * i] = clamp(q.r) * 255; bytes[4 * i + 1] = clamp(q.g) * 255;
+        bytes[4 * i + 2] = clamp(q.b) * 255; bytes[4 * i + 3] = clamp(q.white || 0) * 255;
       }
       frames.push(bytes);
     };
@@ -1058,7 +1074,7 @@ var Compose = (function () {
     } catch (err) {
       throw new Error('The layer "' + (name || 'One of my effects') + '" could not be drawn: ' + (err && err.message ? err.message : err));
     } finally { ROOT.Animation = real; }
-    return { frames: frames, dt: dt };
+    return { frames: frames, seconds: total * dt, samples: total / stride };
   }
 
   // How strongly a layer shows at time t: nothing outside its stretch of the loop, easing in and out at the ends.
@@ -1126,7 +1142,8 @@ var Compose = (function () {
             options: [kind.colors.map(function (c) { return (L.colors || {})[c.key] || c.def; })] });
         }
         kind.params.forEach(function (q) {
-          if (q.kind !== 'slider') { return; }
+          // Studio-only layout controls must not shift saved phone settings on later layers.
+          if (q.kind !== 'slider' || q.studioOnly) { return; }
           var v = (L.p || {})[q.key];
           var at = typeof v === 'number' && isFinite(v) ? v : q.def, step = q.step || 1;
           out.push({ paramName: 'L' + k + ':' + kind.id + '.' + q.key, title: q.label, group: group, type: 'slider', defaultValue: at,
@@ -1186,7 +1203,18 @@ var Compose = (function () {
     var designed = Math.max(1, Math.min(600, Number(comp.seconds) || 12));
     var speed = opts.speed === undefined ? 5 : Number(opts.speed);
     var seconds = designed * Math.pow(2, (5 - speed) / 2.5);              // 10 plays it four times as fast, 1 about three times slower
-    var frames = Math.max(2, Math.min(Math.round(seconds * fps), strip.movieCapacity || 100000, 12000));
+    // A rate-only redraw keeps the exact saved loop length, including a length
+    // previously limited by movie storage. A nested effect has its own duration.
+    var savedSeconds = strip.liveSeconds;
+    if (savedSeconds) { seconds = savedSeconds; strip.liveSeconds = 0; }
+    var wanted = Math.round(seconds * fps);
+    var frames = Math.max(2, Math.min(wanted, strip.movieCapacity || 100000, 12000));
+    if (strip.liveFps) {
+      // Rounding to whole frames (or hitting the frame budget) must not change
+      // the loop length between synced scenes. Output still uses the selected FPS.
+      fps = frames / seconds;
+      if (fps < 1 || fps > 60) { throw new Error('This loop is too long or short to stream.'); }
+    }
     var bright = (opts.brightness === undefined ? 10 : Number(opts.brightness)) / 10;
     // A whole-scene effect is drawn for every set of lights in the scene at once. The page says where each set's
     // lights are in the list (strip.parts: id, first, count, own coordinates and shape). Drawn without that, on
@@ -1194,6 +1222,9 @@ var Compose = (function () {
     var room = comp.room && strip.parts && strip.parts.length ? strip.parts : null;
     var c = measure(strip, room ? 'room' : (SHAPE_BY_ID[comp.shape] || SHAPES[0]).lay);
     c.seconds = designed; c.frames = frames; c.fps = fps;
+    // Together, the captured child layers get one live movie's worth of pixel storage.
+    var children = (comp.layers || []).filter(function (L) { return L.type === 'effect' && !L.hidden; }).length;
+    if (children) { c.captureLimit = Math.min(12000, Math.floor(64 * 1024 * 1024 / (4 * n * children))); }
     var partC = [];
     function ownC(k) {                                   // one set of lights measured by itself, as its own shape
       if (!partC[k]) {
@@ -1220,17 +1251,36 @@ var Compose = (function () {
         x.p[k2.key] = v === undefined || v === null ? k2.def : k2.kind === 'toggle' ? !!v : Number(v);
       });
       if (!(x.s1 > x.s0 && x.op > 0)) { return; }
+      var plane = L.plane && Projection.supported(L.type) && Projection.clean(L.plane);
+      if (plane) {
+        if (Projection.replaces(L, 'way')) { x.p.way = 0; }
+        if (Projection.replaces(L, 'path')) { x.p.path = 0; }
+      }
+      // A selection uses the original LED numbers even when a layer changes the coordinate system.
+      if (L.leds !== undefined || ty.id === 'paint2d') {
+        x.drawing = LEDPaint.resolve(L.leds, room || LEDPaint.single(strip, n), n, ty.id === 'paint2d');
+        x.selection = x.drawing.mask;
+        if (!x.drawing.size) { return; }
+        if (ty.id === 'paint2d') {
+          x.visible = function (u) {
+            return u >= -1e-10 && u < 1 - 1e-10 && envelope(u, x.s0, x.s1, x.fade) * x.op > 0.002;
+          };
+        }
+      }
       if (room) {
         // Where this layer goes: every set of lights, or only the ones it names.
         var ids = Array.isArray(L.only) && L.only.length ? L.only : null, on = [];
         room.forEach(function (p, k2) { if (!ids || ids.indexOf(p.id) >= 0) { on.push(k2); } });
-        if (!on.length) { ids = null; room.forEach(function (p, k2) { on.push(k2); }); }      // the sets it named are gone: show it everywhere
+        if (!on.length) { return; }  // Never expand a missing target to the entire yard.
         if (L.per && ty.id !== 'effect') {
           // Its own copy on each set, laid out for that set's shape; each can start a little after the one before.
           var gap = clamp(Number(L.gap) || 0);
           on.sort(function (a, b) { return (room[a].rank || 0) - (room[b].rank || 0); });
           x.parts = on.map(function (k2, order) {
             var pc = ownC(k2), y = Object.create(x);
+            y.first = room[k2].first;
+            y.partId = room[k2].id;
+            if (plane) { pc = Projection.space(pc, plane, null, x.selection, room[k2].first, room[k2].height); }
             y.st = ty.prep ? ty.prep(pc, y) : null;
             return { c: pc, x: y, first: room[k2].first, n: room[k2].count, shift: frac(gap * order) };
           });
@@ -1242,12 +1292,15 @@ var Compose = (function () {
           on.forEach(function (k2) { for (var q = room[k2].first, end = q + room[k2].count; q < end && q < n; q++) { x.mask[q] = 1; } });
         }
       }
-      x.st = ty.prep ? ty.prep(c, x) : null;
+      x.space = plane ? Projection.space(c, plane, x.mask, x.selection, 0) : c;
+      x.st = ty.prep ? ty.prep(x.space, x) : null;
       stack.push(x);
     });
-    // The white LED has a layer of its own to be drawn on (W), kept only when some layer or the background is
-    // warm white on lights that have that LED: everything else is drawn exactly as before.
-    var baseWarm = white && isWarm(comp.base), W = baseWarm || stack.some(function (x) { return x.warm; }) ? new Float32Array(n) : null;
+    // A nested effect may supply its own white channel even without a color picker.
+    var baseWarm = white && isWarm(comp.base), W = baseWarm || stack.some(function (x) { return x.warm || x.ty.id === 'effect'; }) ? new Float32Array(n) : null;
+    function whiteShare(r, g, b) {
+      return Math.max(0, Math.min(r / WARM[0], g / WARM[1], b / WARM[2]));
+    }
     function put(at, o, a, blend, warm) {
       if (a > 1) { a = 1; }
       if (!W) {
@@ -1256,13 +1309,15 @@ var Compose = (function () {
         else { R[at] += (o[0] - R[at]) * a; G[at] += (o[1] - G[at]) * a; B[at] += (o[2] - B[at]) * a; }
         return;
       }
-      var r = o[0], g = o[1], b = o[2], w = 0;
+      var r = o[0], g = o[1], b = o[2], w = o[4];
       if (warm) {                                          // what of this light is warm white is the white LED's to show
-        w = Math.max(0, Math.min(r / WARM[0], g / WARM[1], b / WARM[2]));
+        w = whiteShare(r, g, b);
         r -= w * WARM[0]; g -= w * WARM[1]; b -= w * WARM[2];
       }
       if (blend === 'add') { R[at] += r * a; G[at] += g * a; B[at] += b * a; W[at] += w * a; }
       else if (blend === 'multiply') {                     // a tint: the white underneath is dimmed as far as the tint is dark
+        // A white tint keeps the underlying colors at their current strength.
+        if (o[4]) { for (var k = 0; k < 3; k++) { o[k] = Math.min(1, o[k] + o[4]); } }
         R[at] *= 1 + (o[0] - 1) * a; G[at] *= 1 + (o[1] - 1) * a; B[at] *= 1 + (o[2] - 1) * a; W[at] *= 1 + ((o[0] + o[1] + o[2]) / 3 - 1) * a;
       } else { R[at] += (r - R[at]) * a; G[at] += (g - G[at]) * a; B[at] += (b - B[at]) * a; W[at] += (w - W[at]) * a; }
     }
@@ -1270,20 +1325,23 @@ var Compose = (function () {
     anim.title = comp.name || 'Effect';
     // (an effect that was a script gives its colors to the last place, as it did: kept as it gives them)
     var Kept = stack.some(function (x) { return x.ty.own; }) ? Float64Array : Float32Array;
-    var R = new Kept(n), G = new Kept(n), B = new Kept(n), o = [0, 0, 0, 0], i, j, f;
-    var baseW = baseWarm ? 1 : 0, base0 = baseWarm ? [0, 0, 0] : base;
+    var R = new Kept(n), G = new Kept(n), B = new Kept(n), o = [0, 0, 0, 0, 0], i, j, f;
+    var baseW = baseWarm ? whiteShare(base[0], base[1], base[2]) : 0;
+    var base0 = baseWarm ? base.map(function (value, k) { return value - baseW * WARM[k]; }) : base;
     for (f = 0; f < frames; f++) {
       var t = f / frames, frame = Frame.frameWithLedCount(n);
       for (i = 0; i < n; i++) { R[i] = base0[0]; G[i] = base0[1]; B[i] = base0[2]; }
       if (W) { for (i = 0; i < n; i++) { W[i] = baseW; } }
       for (j = 0; j < stack.length; j++) {
         var x = stack[j], e;
+        o[4] = 0;
         if (x.parts) {
           for (var pk = 0; pk < x.parts.length; pk++) {
             var pp = x.parts[pk], tt = pp.shift ? frac(t - pp.shift + 1) : t, pe = envelope(tt, x.s0, x.s1, x.fade) * x.op;
             if (pe <= 0.002) { continue; }
             if (x.ty.frame) { x.ty.frame(pp.c, pp.x, tt); }
             for (i = 0; i < pp.n && pp.first + i < n; i++) {
+              if (x.selection && !x.selection[pp.first + i]) { continue; }
               o[3] = 0;
               x.ty.led(pp.c, pp.x, tt, i, o);
               if (o[3] * pe > 0.002) { put(pp.first + i, o, o[3] * pe, x.blend, x.warm); }
@@ -1293,11 +1351,11 @@ var Compose = (function () {
         }
         e = envelope(t, x.s0, x.s1, x.fade) * x.op;
         if (e <= 0.002) { continue; }
-        if (x.ty.frame) { x.ty.frame(c, x, t); }
+        if (x.ty.frame) { x.ty.frame(x.space, x, t); }
         for (i = 0; i < n; i++) {
-          if (x.mask && !x.mask[i]) { continue; }
+          if ((x.mask && !x.mask[i]) || (x.selection && !x.selection[i])) { continue; }
           o[3] = 0;
-          x.ty.led(c, x, t, i, o);
+          x.ty.led(x.space, x, t, i, o);
           var a = o[3] * e;
           if (!(a > 0.002)) { continue; }
           if (W) { put(i, o, a, x.blend, x.warm); continue; }

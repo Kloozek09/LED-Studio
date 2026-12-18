@@ -5,7 +5,7 @@
 // The server sends this file with the script library already joined on in front of it, so that nothing has to be
 // loaded from here (and its Content-Security-Policy can forbid loading anything at all). Served plain, as a file,
 // it fetches the library itself.
-if (typeof Compose === 'undefined') { importScripts('../runtime/Color.js', '../runtime/Frame.js', '../runtime/Led.js', '../runtime/Compose.js', '../runtime/Presets.js'); }
+if (typeof Compose === 'undefined') { importScripts('../runtime/Color.js', '../runtime/Frame.js', '../runtime/Led.js', '../runtime/Projection.js', '../runtime/Compose.js', '../runtime/LEDPaint.js', '../runtime/FlatEffects.js', '../runtime/Presets.js'); }
 
 // An effect script only needs to do sums and hand back frames. So before any script runs, everything that
 // reaches outside this worker is taken away: the network, loading more code, other workers, storage. A script
@@ -37,6 +37,11 @@ function run(cfg) {
   var coords = cfg.coords;
   var n = coords.length / 3;
   var profile = cfg.profile || 'rgb';
+  // A live show never occupies a controller's movie storage. Keep the upload
+  // within the server's RGBW byte budget, including previews of an entire yard.
+  var liveFps = [9, 12, 15, 20, 25, 30, 40].includes(cfg.liveFps) ? cfg.liveFps : 0;
+  var capacity = liveFps ? Math.min(MAX_FRAMES, Math.floor(64 * 1024 * 1024 / (4 * n))) : cfg.movieCapacity;
+  if (liveFps && capacity < 2) { throw new Error('Too many lights for a live effect.'); }
   var chunks = [];
   var logs = [];
 
@@ -47,6 +52,7 @@ function run(cfg) {
     this.presetID = -1;
   }
   Anim.prototype.addFrame = function (frame) {
+    if (liveFps && chunks.length >= capacity) { throw new Error('This effect is too large to stream.'); }
     if (chunks.length >= MAX_FRAMES) { throw new Error('More than ' + MAX_FRAMES + ' frames added - stopping.'); }
     var colors = frame.colors, bytes = new Uint8Array(n * 4);
     var count = Math.min(colors.length, n);
@@ -65,9 +71,12 @@ function run(cfg) {
 
   var strip = {
     ledCount: n,
-    maxFrameRate: cfg.maxFrameRate,
-    movieCapacity: cfg.movieCapacity,
+    maxFrameRate: liveFps || cfg.maxFrameRate,
+    movieCapacity: capacity,
+    liveFps: liveFps,
+    liveSeconds: liveFps && Number.isFinite(cfg.liveSeconds) && cfg.liveSeconds > 0 ? cfg.liveSeconds : 0,
     ledProfileName: profile,
+    memberKeys: cfg.memberKeys, devices: cfg.devices,
     parts: cfg.parts || null,       // a whole-scene effect: which lights belong to which set (see Compose.animation)
     ledAtIndex: function (i) {
       var led = new Led(i);
@@ -118,11 +127,18 @@ function run(cfg) {
   var result = effect.createAnimation(used);
   var anim = (result && typeof result.fps === 'number') ? result : lastAnim;
   if (!chunks.length) { throw new Error('The effect produced no frames (animation.addFrame was never called).'); }
+  // Imported scripts may always return the same number of frames. The saved
+  // duration, not their choice of frame interval, governs a rate-only redraw.
+  var fps = anim ? anim.fps : 30;
+  if (liveFps && Number.isFinite(cfg.liveSeconds) && cfg.liveSeconds > 0) {
+    fps = chunks.length / cfg.liveSeconds;
+    if (fps < 1 || fps > 60) { throw new Error('This effect cannot keep its saved loop length.'); }
+  }
 
   var data = new Uint8Array(chunks.length * n * 4);
   for (var k = 0; k < chunks.length; k++) { data.set(chunks[k], k * n * 4); }
   self.postMessage({
-    type: 'done', fps: anim ? anim.fps : 30, frameCount: chunks.length, ledCount: n, data: data.buffer,
+    type: 'done', fps: fps, frameCount: chunks.length, ledCount: n, data: data.buffer,
     settings: settingsOut, logs: logs, ms: Date.now() - started
   }, [data.buffer]);
 }

@@ -33,6 +33,10 @@ led-studio/server-settings.json
 led-studio/categories.json
 led-studio/hue-bridges.json
 led-studio/hue-before-*.json
+led-studio/govee-was-off-*.json
+led-studio/*.json.*.old
+led-studio/studio/my-effects/*.js.*.old
 led-studio/secure
 led-studio/map-passes
 led-studio/studio/my-effects/.deleted
+led-studio-beta-data/

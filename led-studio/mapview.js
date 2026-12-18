@@ -1,12 +1,11 @@
 // The mobile view's "Map the lights with this phone's camera".
 //
-// The lights of the scene flash a short code; the phone films them; from the film it is worked out where every
+// The chosen device or scene flashes a short code; the phone films it; from the film it is worked out where every
 // part of every light is (studio/js/mapper.js, which the server also hands out as /mapper.js). One film ("pass")
 // makes a flat map, enough for lights on a wall or along the eaves. Further passes add to it: each keeps every
 // light already found where it is and adds only those not found yet, so a light of an odd shape, or one partly
 // behind something, is filmed from wherever shows the rest. Passes from three or more places round the lights
-// also make a map in 3D. The map then replaces the scene's map (the one it replaces is kept: LED Studio's mapping
-// tools can bring it back).
+// also make a map in 3D. A device pass replaces just its part of the scene's map. LED Studio keeps the old map.
 //
 // The film is taken by the phone itself, as a recording (MediaRecorder: the phone's own encoder, at the camera's
 // own rate, with nothing done to each frame by this page while it runs). Only when the flashing is over is the
@@ -27,7 +26,7 @@
 const FRESH = new URL(import.meta.url).search;
 const { flashPlan, readFilm, packFrame, stackViews, checkViews, solve3d, toLayout, fillGaps } = await import('./mapper.js' + FRESH);
 // Which mapper this is: sent with every pass's data, so that nobody has to guess which one a phone was running.
-const BUILD = '10 Dec, algorithm 2d';
+const BUILD = '12 Dec, algorithm 2d, playback retry';
 
 const el = (tag, props, ...kids) => {
   const node = document.createElement(tag);
@@ -38,8 +37,14 @@ const el = (tag, props, ...kids) => {
 const STYLE = `
   #map-sheet { position: fixed; inset: 0; z-index: 30; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; }
   #map-sheet header { display: flex; align-items: center; gap: 10px; }
-  #map-sheet header h2 { flex: 1; }
-  #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; }
+  #map-sheet header h2 { flex: 1; white-space: normal; overflow-wrap: anywhere; }
+  #map-sheet .tabs { grid-template-columns: 1fr 1fr; }
+  #map-sheet .map-choice { display: flex; align-items: center; gap: 12px; width: 100%; padding: 15px 16px; margin-top: 9px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); text-align: left; }
+  #map-sheet .map-choice:active { background: var(--accent-soft); }
+  #map-sheet .map-choice span { flex: 1; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+  #map-sheet .map-choice small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
+  #map-sheet .map-choice::after { content: ''; width: 8px; height: 8px; border: solid var(--accent-text); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+  #map-sheet p { margin: 10px 4px; font-size: 14.5px; line-height: 1.45; overflow-wrap: anywhere; }
   #map-sheet p.map-kept { font-weight: 700; }
   #map-sheet p.map-said { color: #fbbf24; }
   :root[data-theme="light"] #map-sheet p.map-said { color: #a16207; }
@@ -71,7 +76,7 @@ const STYLE = `
 
 let open = null;                // the mapper that is showing, if any
 
-export async function openMapper() {
+export async function openMapper(resume = '') {
   if (open || document.getElementById('map-sheet')) { return; }
   // (this file's own styles, in place of any an earlier copy of it left)
   const old = document.getElementById('map-style');
@@ -86,7 +91,7 @@ export async function openMapper() {
   m.note = el('div', { className: 'map-over', hidden: true }, m.noteText, m.barBox);
   m.count = el('div', { className: 'map-count', hidden: true });     // the 3, 2, 1 before a pass, large over the picture
   m.cam = el('div', { className: 'map-stage', hidden: true }, m.count, m.note);
-  m.title = el('h2', { textContent: 'Map lights' });
+  m.title = el('h2', { id: 'map-title', textContent: 'Map lights', tabIndex: -1 });
   const closer = el('button', { type: 'button', className: 'closer' });
   closer.setAttribute('aria-label', 'Close');
   closer.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -94,27 +99,94 @@ export async function openMapper() {
   m.root = el('div', { id: 'map-sheet' }, el('div', { className: 'sheet' }, el('header', {}, m.title, closer), m.top, m.cam, m.body));
   m.root.setAttribute('role', 'dialog');
   m.root.setAttribute('aria-modal', 'true');
+  m.root.setAttribute('aria-labelledby', 'map-title');
   document.body.append(m.root);
   document.body.style.overflow = 'hidden';
   show(m, [el('p', { className: 'hint', textContent: 'Asking the server about the lights…' })]);
   try {
-    const asked = await fetch('api/map');
+    const asked = await fetch('api/map/targets');
     if (asked.status === 401) { location.reload(); return; }       // the PIN is wanted again: the reload shows the keypad
-    [m.about, m.secure] = await Promise.all([asked.json(), fetch('api/secure').then((r) => r.json()).catch(() => ({ port: 0 }))]);
+    if (!asked.ok) { throw new Error(); }
+    const [targets, secure] = await Promise.all([asked.json(), fetch('api/secure').then((r) => r.json()).catch(() => ({ port: 0 }))]);
+    m.secure = secure;
+    m.scenes = targets.scenes.filter((s) => s.devices.length > 1);
+    // Device passes number their parts from zero, even for the last device in a scene.
+    m.devices = targets.scenes.flatMap((s) => s.devices.map((d, i) => ({
+      ...d, scene: s.scene, revision: s.revision, group: s.name, partial: s.devices.length > 1, devices: [{ ...d, first: 0 }],
+      name: s.devices.some((other, j) => j !== i && other.name === d.name) ? d.name + ' (' + (i + 1) + ')' : d.name
+    })));
   } catch (err) {
     show(m, [el('p', { className: 'map-bad', textContent: 'The server did not answer. Close this and try again.' })]);
     return;
   }
-  if (m.alive) { start(m); }
+  if (!m.alive) { return; }
+  const choice = resume && [...m.devices, ...m.scenes].find((a) => a.target === resume);
+  if (choice) { choose(m, choice); } else { picker(m, !!resume); }
+}
+
+function picker(m, changed = false) {
+  m.title.textContent = 'Map lights';
+  const tabs = el('div', { className: 'tabs' }), list = el('div', { id: 'map-options' });
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'What to map');
+  list.setAttribute('role', 'tabpanel');
+  function select(index) {
+    m.tab = index;
+    for (const [i, tab] of Array.from(tabs.children).entries()) {
+      tab.setAttribute('aria-selected', String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+    }
+    list.setAttribute('aria-labelledby', tabs.children[index].id);
+    list.textContent = '';
+    const options = index ? m.scenes : m.devices;
+    if (!options.length) {
+      list.append(el('p', { className: 'hint', textContent: index ? 'Scenes with two or more devices appear here.' : 'Set up your lights in LED Studio first.' }));
+    }
+    for (const [position, a] of options.entries()) {
+      const detail = index ? a.devices.length + ' devices' : a.group;
+      const label = el('span', { textContent: a.name }, el('small', { textContent: detail + ' · ' + a.leds + (a.leds === 1 ? ' light' : ' lights') }));
+      const row = el('button', { type: 'button', id: 'map-choice-' + index + '-' + position, className: 'map-choice' }, label);
+      row.addEventListener('click', () => choose(m, a));
+      list.append(row);
+    }
+  }
+  for (const [i, name] of ['Devices', 'Scenes'].entries()) {
+    const tab = el('button', { type: 'button', id: 'map-tab-' + i, textContent: name });
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', list.id);
+    tab.addEventListener('click', () => select(i));
+    tab.addEventListener('keydown', (ev) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(ev.key)) { return; }
+      ev.preventDefault();
+      select(ev.key === 'Home' ? 0 : ev.key === 'End' ? 1 : 1 - i);
+      tabs.children[m.tab].focus();
+    });
+    tabs.append(tab);
+  }
+  select(m.tab || 0);
+  show(m, [tabs, changed && el('p', { className: 'map-warn', textContent: 'The setup changed. Choose the lights again.' }), list]);
+  tabs.children[m.tab].focus();
+}
+
+function choose(m, choice) {
+  m.about = choice;
+  m.tab = choice.devices.length > 1 ? 1 : 0;
+  m.title.textContent = 'Map ' + choice.name;
+  start(m);
+  m.root.firstChild.scrollTop = 0;
+  m.title.focus();
 }
 
 function close(m) {
   m.alive = false;
+  m.opening?.abort();
+  if (m.capture) { m.capture.abort(); }
   stopCamera(m);
   // (the lights are given back: now, and once more in a moment in case something was still on its way to them)
-  const giveBack = () => fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
-  giveBack();
-  setTimeout(() => { if (!open) { giveBack(); } }, 2000);
+  if (m.touched) {
+    giveBack(m);
+    setTimeout(() => { if (!document.getElementById('map-sheet')) { giveBack(m); } }, 2000);
+  }
   m.root.remove();
   document.body.style.overflow = '';
   open = null;
@@ -156,12 +228,40 @@ function camNote(m, text, bar) {
   m.barBox.hidden = !bar;
   m.bar.style.width = '0';
 }
-const post = async (path, body) => {
-  const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  if (res.status === 401) { location.reload(); }                   // the PIN is wanted again
-  const said = await res.json().catch(() => ({}));
-  if (!res.ok) { throw new Error(said.error || 'The server did not answer.'); }
-  return said;
+const giveBack = (m) => post(m, 'api/map/flash', { stop: true }).catch(() => {});
+const post = async (m, path, body) => {
+  if (!m.alive && !body.stop) { throw new Error('Mapping closed.'); }
+  const lighting = path === 'api/map/show' || path === 'api/map/flash';
+  if (lighting) { m.touched = true; }
+  const headers = { 'Content-Type': 'application/json', 'X-Scene': m.about.scene, 'X-Map-Target': m.about.target };
+  if (path === 'api/map/save') { headers['X-Map-Mark'] = m.about.revision; }
+  const controller = new AbortController();
+  const signal = lighting && !body.stop && m.capture ? m.capture.signal : null;
+  const request = async () => {
+    const res = await fetch(path, { method: 'POST', headers, signal: controller.signal,
+      body: JSON.stringify(lighting ? { ...body, session: m.session } : body) });
+    if (res.status === 401) { location.reload(); }
+    const said = await res.json();
+    if (!res.ok) { throw new Error(said.error || 'The server did not answer.'); }
+    return said;
+  };
+  // Bound the whole lighting command, including a response body that stops arriving.
+  // Never retry a flash automatically. It might already have started on the server.
+  if (!lighting) { return request(); }
+  let timer, cancel;
+  const limit = new Promise((_, reject) => {
+    const fail = (message) => { reject(new Error(message)); controller.abort(); };
+    cancel = () => fail('Mapping closed.');
+    timer = setTimeout(() => fail('The lights did not answer in time. Check the connection and retry.'), 20000);
+    if (signal) { signal.addEventListener('abort', cancel, { once: true }); }
+  });
+  try {
+    if (signal && signal.aborted) { throw new Error('Mapping closed.'); }
+    return await Promise.race([limit, request()]);
+  } finally {
+    clearTimeout(timer);
+    if (signal) { signal.removeEventListener('abort', cancel); }
+  }
 };
 const wait = (seconds) => new Promise((ok) => setTimeout(ok, seconds * 1000));
 
@@ -169,6 +269,12 @@ const wait = (seconds) => new Promise((ok) => setTimeout(ok, seconds * 1000));
 
 function start(m) {
   const a = m.about;
+  const dark = a.devices.find((d) => d.slots && !d.parts);
+  if (dark) {
+    show(m, [el('p', { textContent: 'All LEDs on ' + dark.name + ' are excluded. Restore some LEDs or choose another device.' })],
+      [['Choose lights', () => picker(m), 'primary']]);
+    return;
+  }
   if (!a.parts) {
     show(m, [el('p', { textContent: 'The lights have not been set up yet. Set them up in LED Studio on a computer first.' })]);
     return;
@@ -181,48 +287,105 @@ function start(m) {
   const seconds = Math.ceil(m.plan.seconds + 2);
   m.word = a.parts === a.leds ? 'lights' : 'groups of lights';      // what one part is, in words
   const canFilm = window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia;
-  const what = a.devices.length === 1 ? a.devices[0].name : `${a.devices.length} lights`;
+  const what = a.devices.length === 1 ? a.group : `${a.devices.length} devices`;
   const intro = [
-    el('p', { textContent: `${what}: ${a.parts} ${m.word}. About ${seconds} seconds a pass.` })
+    el('p', { textContent: `${what} · ${a.parts} ${m.word}. About ${seconds} seconds a pass.` })
   ];
+  if (a.partial) { intro.push(el('p', { className: 'hint', textContent: 'Only this device will be remapped. The other devices will stay in place.' })); }
+  const change = ['Change selection', () => picker(m), 'ghost'];
   const bright = ['Mapping brightness', () => brightness(m), 'ghost'];
   if (canFilm) {
     intro.push(el('p', { className: 'map-kept', textContent: 'No footage is shared or saved. Once a map is complete the program processes the data and the footage is deleted, everything is processed locally on your own phone and server.' }));
-    show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright]);
+    show(m, intro, [['Begin mapping', () => camera(m), 'primary'], bright, change]);
     m.root.firstChild.classList.add('map-start');                    // (its buttons in the middle of the screen, in reach of a thumb)
     return;
   }
   // Not a secure page: the browser will not hand over the camera here. Say so, and offer the way to where it will:
-  // "Ok" goes to the secure address, which opens straight on this screen (#map); "Go back" leaves things as they are.
-  const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}#map` : '';
+  // Only a choice still present on the secure page can be resumed.
+  const port = m.secure && m.secure.port, there = port ? `https://${location.hostname}:${port}${location.pathname}#map=${a.target}` : '';
   if (m.secure && m.secure.secure) {                              // (already on the secure address: it is the browser that has no camera to give)
-    show(m, [el('p', { className: 'map-bad', textContent: 'This browser does not give pages the camera. Open this address in the phone\'s own browser.' })], [['Go back', () => close(m)]]);
+    show(m, [el('p', { className: 'map-bad', textContent: 'This browser does not give pages the camera. Open this address in the phone\'s own browser.' })], [change]);
   } else if (!there) {
-    show(m, [el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' })], [['Go back', () => close(m)]]);
+    show(m, [el('p', { className: 'map-bad', textContent: 'No secure port is open on this server, so the camera cannot be used.' })], [change]);
   } else {
     show(m, [el('p', { className: 'map-said', textContent: 'Mapping requires the camera and the camera requires a secure https connection. This address is only required for mapping. A message will appear on your browser stating the connection is insecure and you must manually advance past that point.' })],
-      [['Ok', () => { location.href = there; }, 'primary'], ['Go back', () => close(m)]]);
+      [['Ok', () => { location.href = there; }, 'primary'], change]);
   }
   m.root.firstChild.classList.add('map-start');
+}
+
+// Some browsers leave play() pending when the page is backgrounded. A playing promise
+// alone isn't enough either. Wait for an actual picture before starting the flash.
+export function cameraFrame(video, signal) {
+  return new Promise((resolve, reject) => {
+    let ended = false;
+    const finish = (error) => {
+      if (ended) { return; }
+      ended = true;
+      clearTimeout(timer); clearInterval(check);
+      signal?.removeEventListener('abort', cancel);
+      video.removeEventListener('error', fail);
+      if (error) { reject(error); } else { resolve(); }
+    };
+    const fail = () => finish(Object.assign(new Error('The camera did not give a picture. Try again.'), { camera: true }));
+    const cancel = () => finish(new Error('Mapping closed.'));
+    const ready = () => { if (!video.paused && video.readyState >= 2 && video.videoWidth && video.videoHeight) { finish(); } };
+    const timer = setTimeout(fail, 8000), check = setInterval(ready, 100);
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort', cancel);
+    video.addEventListener('error', fail);
+    try {
+      if (video.paused) { Promise.resolve(video.play()).then(ready, fail); }
+      ready();
+    } catch (err) { fail(); }
+  });
+}
+
+export function openCamera(signal) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const finish = (err, stream) => {
+      // A permission prompt cannot be dismissed by the page. Release a late grant too.
+      if (done) { stream?.getTracks().forEach(t => t.stop()); return; }
+      done = true;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      if (err) { reject(err); } else { resolve(stream); }
+    };
+    const cancel = () => finish(new Error('Camera request closed.'));
+    const timer = setTimeout(cancel, 45000);
+    if (signal.aborted) { cancel(); return; }
+    signal.addEventListener('abort', cancel);
+    try {
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } })
+        .then(stream => finish(null, stream), err => finish(err));
+    } catch (err) { finish(err); }
+  });
 }
 
 // Starts the camera, if it is not started. Says so on the screen if it cannot be. Returns whether it is running.
 async function startCamera(m) {
   if (m.video) { return true; }
   show(m, [el('p', { className: 'hint', textContent: 'Starting the camera…' })]);
+  m.opening = new AbortController();
   try {
-    m.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    m.stream = await openCamera(m.opening.signal);
+    if (!m.alive) { stopCamera(m); return false; }
+    m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
+    m.video.setAttribute('playsinline', '');
+    m.cam.prepend(m.video);
+    m.cam.hidden = false;
+    await cameraFrame(m.video, m.opening.signal);
+    return m.alive;
   } catch (err) {
+    stopCamera(m);
+    if (!m.alive) { return false; }
     show(m, [el('p', { className: 'map-bad', textContent: 'The camera could not be started' + (err && err.name === 'NotAllowedError' ? ': it was not allowed. Allow the camera for this page in the browser\'s settings, then try again.' : '.') })],
-      [['Back', () => start(m)]]);
+      [['Try again', () => camera(m), 'primary'], ['Back', () => start(m)]]);
     return false;
+  } finally {
+    m.opening = null;
   }
-  if (!m.alive) { stopCamera(m); return false; }
-  m.video = el('video', { autoplay: true, muted: true, playsInline: true, srcObject: m.stream });
-  m.video.setAttribute('playsinline', '');
-  m.cam.prepend(m.video);                                          // into the page once, to stay there
-  await m.video.play().catch(() => {});
-  return true;
 }
 
 async function camera(m) {
@@ -240,7 +403,12 @@ async function brightness(m) {
   const fill = () => slider.style.setProperty('--fill', ((slider.value - slider.min) / (slider.max - slider.min) * 100) + '%');
   fill();
   let waiting = 0;
-  const light = () => { m.shown = ''; post('api/map/show', { r: all, g: all, b: all, level: m.level, seconds: 120 }).catch(() => {}); };
+  const light = () => {
+    m.shown = '';
+    post(m, 'api/map/show', { r: all, g: all, b: all, level: m.level, seconds: 120 }).catch((err) => {
+      if (m.alive && slider.isConnected) { camNote(m, err.message); }
+    });
+  };
   slider.addEventListener('input', () => {
     m.level = Number(slider.value) / 100;
     says.textContent = `${slider.value}%`;
@@ -252,7 +420,7 @@ async function brightness(m) {
   show(m, [el('div', { className: 'map-level' }, slider, says), m.video ? CAM : null], [['Done', () => {
     clearTimeout(waiting);
     if (m.takes.length) { ready(m); return; }                      // (the lights go back to showing how far the mapping has got)
-    fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+    giveBack(m);
     if (m.video) { ready(m); } else { start(m); }
   }, 'primary']]);
   light();
@@ -288,7 +456,7 @@ function wireKey(check) {
 // Which parts any of the passes kept so far has found (and one more pass, if given): a true or false for each.
 const foundBy = (m, more) => Array.from({ length: m.plan.parts }, (_, k) => (more ? [...m.takes, more] : m.takes).some((view) => !!view.parts[k]));
 
-function ready(m, problem) {
+function ready(m, problem, offerLive = false) {
   const n = m.takes.length, total = m.plan.parts, check = sureness(m), left = check.counts[0] + check.counts[1];
   const most = 12;
   if (n) { showOnLights(m, check); }
@@ -301,7 +469,8 @@ function ready(m, problem) {
     problem ? el('p', { className: 'map-bad', textContent: problem }) : null,
     el('p', { className: 'hint', textContent: `About ${Math.ceil(m.plan.seconds + 2)} seconds. Hold still until the flashing stops.` })
   ], [
-    n < most ? [n ? 'Next pass' : 'Begin', () => film(m), !n || left ? 'primary' : 'ghost'] : null,
+    n < most ? [offerLive ? 'Try recording again' : n ? 'Next pass' : 'Begin', () => film(m), offerLive || !n || left ? 'primary' : 'ghost'] : null,
+    offerLive ? ['Try frame by frame', () => film(m, true), 'ghost'] : null,
     n >= 2 && check.counts[2] >= 6 ? ['Generate 3D map', () => finish(m, true), left ? 'ghost' : 'primary'] : null,
     n ? ['Generate flat map', () => finish(m, false), 'ghost'] : null,
     n ? ['Restart', () => restart(m), 'ghost'] : null
@@ -312,11 +481,11 @@ function ready(m, problem) {
 function restart(m) {
   m.takes = [];
   m.shown = '';
-  fetch('api/map/flash', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"stop":true}' }).catch(() => {});
+  giveBack(m);
   ready(m);
 }
 
-async function film(m) {
+async function film(m, live = false) {
   show(m, [CAM]);
   m.root.firstChild.classList.toggle('map-filming', true);
   // Three seconds to get the lights in the picture and the phone still, counted down large over the picture.
@@ -330,11 +499,23 @@ async function film(m) {
   camNote(m, 'Filming. Keep still…', true);
   let shot;
   m.over = false;
+  m.capture = new AbortController();
   try {
-    shot = await realFilm(m);
+    shot = await realFilm(m, live);
   } catch (err) {
-    if (m.alive) { reportFailure(m, err.message, null, null); ready(m, err.message); }
+    if (m.alive) {
+      reportFailure(m, err.message, null, { how: err.recorder ? 'recorded' : live ? 'frame by frame' : '' });
+      if (err.camera) {
+        stopCamera(m);
+        giveBack(m);
+        show(m, [el('p', { className: 'map-bad', textContent: err.message })], [['Try again', () => camera(m), 'primary']]);
+        return;
+      }
+      ready(m, err.message, live || !!err.recorder);
+    }
     return;
+  } finally {
+    m.capture = null;
   }
   if (!m.alive) { return; }
   if (!shot.frames.length) {                                       // (nothing to read, and no picture to show what was found on)
@@ -345,13 +526,23 @@ async function film(m) {
   filmed(m);
   m.reading.textContent = 'Reading the film…';
   await wait(0.05);                                               // (lets the words show before the sums start)
+  if (!m.alive) { return; }
   const told = typeof shot.expect === 'number' ? { expect: shot.expect } : {};
-  let view = readFilm(shot.frames, shot.width, shot.height, m.plan, told);
-  // A second reading, without following the hand from frame to frame, where the first looks to have gone astray
-  // (nothing read, or the picture followed further than a hand moves): whichever finds more lights is kept.
-  if (shot.frames.length && (!view.ok || view.shake > 0.04 * Math.max(shot.width, shot.height))) {
-    const other = readFilm(shot.frames, shot.width, shot.height, m.plan, { ...told, follow: false });
-    if (other.ok && (!view.ok || other.seen > view.seen)) { other.trace.instead = `not following (first: ${view.ok ? view.seen + ' found, steadied by ' + view.shake : view.problem.slice(0, 40)})`; view = other; }
+  let view;
+  try {
+    view = readFilm(shot.frames, shot.width, shot.height, m.plan, told);
+    // Where the first reading looks to have gone astray, try without following the hand. Keep the better one.
+    if (!view.ok || view.shake > 0.04 * Math.max(shot.width, shot.height)) {
+      const other = readFilm(shot.frames, shot.width, shot.height, m.plan, { ...told, follow: false });
+      if (other.ok && (!view.ok || other.seen > view.seen)) { other.trace.instead = `not following (first: ${view.ok ? view.seen + ' found, steadied by ' + view.shake : view.problem.slice(0, 40)})`; view = other; }
+    }
+  } catch (err) {
+    // A problem on the optional second reading need not cost the first one.
+    if (!view || !view.ok) {
+      reportFailure(m, 'Film reader failed (' + (err?.name || 'Error') + ')', null, { how: shot.how, frames: shot.frames.length });
+      ready(m, 'The film could not be read. Film again.');
+      return;
+    }
   }
   view.stamp = ++m.stamps;
   if (!view.ok) {
@@ -397,7 +588,7 @@ function showOnLights(m, check) {
   if (now === m.shown) { return; }
   m.shown = now;
   const body = { r: bitsOf(check.state.length, (k) => check.state[k] < 2), g: bitsOf(check.state.length, (k) => check.state[k] > 0), level: 0.5, seconds: 240 };
-  const send = (again) => post('api/map/show', body).catch(() => { if (again && m.alive && m.shown === now) { setTimeout(() => send(false), 1300); } });
+  const send = (again) => post(m, 'api/map/show', body).catch(() => { if (again && m.alive && m.shown === now) { setTimeout(() => send(false), 1300); } });
   send(true);                                                      // (once more if the lights were still busy with the code)
 }
 
@@ -410,7 +601,15 @@ async function flashAndWait(m) {
   const steps = m.plan.steps.map((s) => (colors
     ? { seconds: s.seconds, r: mask((k) => s.rgb[k] & 1), g: mask((k) => s.rgb[k] & 2), b: mask((k) => s.rgb[k] & 4) }
     : { seconds: s.seconds, lit: mask((k) => s.lit[k]) }));
-  const said = await post('api/map/flash', { steps, level: m.level, lead: 1 });
+  let said;
+  try {
+    said = await post(m, 'api/map/flash', { steps, level: m.level, lead: 1 });
+    if (said.away && said.away.length) { throw new Error(said.away.join(' ') + ' Reconnect or map one device.'); }
+    if (!Number.isFinite(said.seconds) || said.seconds <= 0 || said.seconds > 48) { throw new Error('Invalid flash timing. Retry this pass.'); }
+  } catch (err) {
+    if (m.alive) { giveBack(m); }
+    throw err;
+  }
   // (when the first step is due, by this page's clock: the lights have been taken and stay dark this long first)
   m.lead = said.seconds - m.plan.seconds;
   m.codeAt = performance.now() / 1000 + m.lead;
@@ -430,8 +629,31 @@ export function canRecord() {
   return typeof MediaRecorder === 'function' && 'requestVideoFrameCallback' in HTMLVideoElement.prototype && KINDS.some((k) => MediaRecorder.isTypeSupported(k));
 }
 
+// A phone can give neither the event we need nor an error. Limit just that wait, never the time spent
+// flashing the lights or reading a film that is still making progress.
+function mediaEvent(target, event, begin, problem, signal) {
+  return new Promise((resolve, reject) => {
+    const finish = (err) => {
+      clearTimeout(timer);
+      target.removeEventListener(event, done);
+      target.removeEventListener('error', failed);
+      signal?.removeEventListener('abort', cancel);
+      if (err) { reject(err); } else { resolve(); }
+    };
+    const done = () => finish();
+    const failed = () => finish(new Error(problem));
+    const cancel = () => finish(new Error('Mapping closed.'));
+    const timer = setTimeout(() => finish(Object.assign(new Error(problem), { stalled: true })), 8000);
+    if (signal?.aborted) { cancel(); return; }
+    target.addEventListener(event, done);
+    target.addEventListener('error', failed);
+    signal?.addEventListener('abort', cancel);
+    try { begin(); } catch (err) { failed(); }
+  });
+}
+
 // Records the camera for as long as `during` takes (it flashes the lights). Returns the recording, held in memory.
-export async function recordClip(stream, during) {
+export async function recordClip(stream, during, signal) {
   const kind = KINDS.find((k) => MediaRecorder.isTypeSupported(k));
   // (what goes wrong with the recorder itself is marked as its own, `recorder`: whoever asked can then film the
   // other way. What goes wrong in `during`, such as the server refusing to flash, is passed on as it is.)
@@ -440,16 +662,17 @@ export async function recordClip(stream, during) {
   try { recorder = new MediaRecorder(stream, { mimeType: kind, videoBitsPerSecond: 20e6 }); } catch (err) { throw own('The camera could not be recorded.'); }
   const pieces = [];
   recorder.addEventListener('dataavailable', (e) => { if (e.data && e.data.size) { pieces.push(e.data); } });
-  const begun = new Promise((ok, no) => { recorder.addEventListener('start', ok, { once: true }); recorder.addEventListener('error', () => no(own('The camera could not be recorded.')), { once: true }); });
-  const ended = new Promise((ok) => recorder.addEventListener('stop', ok, { once: true }));
-  try { recorder.start(); } catch (err) { throw own('The camera could not be recorded.'); }
-  await begun;
-  const began = performance.now() / 1000;
+  let began, broken = false;
+  recorder.addEventListener('error', () => { broken = true; });
   try {
+    await mediaEvent(recorder, 'start', () => recorder.start(), 'Recording did not start.', signal).catch((err) => { throw own(err.message); });
+    began = performance.now() / 1000;
     await during();
+    if (broken || recorder.state === 'inactive') { throw own('Recording stopped too soon.'); }
+    await mediaEvent(recorder, 'stop', () => recorder.stop(), 'Recording did not finish.', signal).catch((err) => { throw own(err.message); });
   } finally {
-    if (recorder.state !== 'inactive') { recorder.stop(); }
-    await ended;
+    // A missing start event or a failed flash must not leave the camera recording on the next pass.
+    if (recorder.state !== 'inactive') { try { recorder.stop(); } catch (err) { /* already stopped */ } }
   }
   const clip = new Blob(pieces, { type: recorder.mimeType || kind });
   if (clip.size < 2000) { throw own('The camera gave nothing to record.'); }
@@ -470,25 +693,41 @@ export async function clipFrames(clip, options) {
   const frames = [];
   let W = 0, H = 0, zero = null;                                   // (zero: the recording's own time at its first frame)
   try {
-    await new Promise((ok, no) => {
-      video.addEventListener('loadeddata', ok, { once: true });
-      video.addEventListener('error', () => no(new Error('The recording could not be played back to be read.')), { once: true });
-      video.src = url;
-    });
+    // Only the size is needed to prepare the canvas. Some phones wait for play() before loading a frame.
+    await mediaEvent(video, 'loadedmetadata', () => { video.src = url; }, 'The recording did not load.', options.signal);
     const vw = video.videoWidth, vh = video.videoHeight, memory = navigator.deviceMemory || 4;
+    if (!vw || !vh) { throw new Error('The recording has no picture.'); }
     const room = (memory >= 8 ? 420 : memory >= 4 ? 300 : 160) * 1048576, count = (options.seconds + 1) / options.every;
     const scale = Math.min(1, Math.sqrt(room / (count * (options.colors ? 1.5 : 1) * vw * vh)));
     W = Math.round(vw * scale / 2) * 2; H = Math.round(vh * scale / 2) * 2;
     const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
     await new Promise((done, fail) => {
-      let last = performance.now(), over = false;
-      const end = () => { if (!over) { over = true; clearInterval(watch); done(); } };
-      // (a recording that stops handing out frames, without saying it has ended, has ended)
-      const watch = setInterval(() => { if (performance.now() - last > (frames.length ? 2500 : 8000)) { frames.length >= 8 ? end() : (over = true, clearInterval(watch), fail(new Error('The recording could not be played back to be read.'))); } }, 500);
-      const each = (now, about) => {
+      let last = performance.now(), latest = -Infinity, over = false, pending;
+      const finish = (err) => {
         if (over) { return; }
-        last = performance.now();
-        const t = about.mediaTime;
+        over = true;
+        clearInterval(watch);
+        video.removeEventListener('ended', end);
+        video.removeEventListener('error', failed);
+        options.signal?.removeEventListener('abort', cancel);
+        if (pending !== undefined) { video.cancelVideoFrameCallback?.(pending); }
+        if (err) { fail(err); } else { done(); }
+      };
+      const end = () => finish();
+      const failed = () => finish(new Error('The recording could not be played back.'));
+      const cancel = () => finish(new Error('Mapping closed.'));
+      const watch = setInterval(() => {
+        if (performance.now() - last <= (frames.length ? 2500 : 8000)) { return; }
+        // Some phones omit "ended". Accept that only if we saw the whole code, never a stalled fragment.
+        if (frames.length && latest - zero >= options.seconds) { end(); }
+        else { finish(Object.assign(new Error('Playback stopped before the film was read.'), { stalled: true })); }
+      }, 500);
+      const next = () => {
+        pending = video.requestVideoFrameCallback(each);
+        if (video.paused && !video.ended) { video.play().catch(failed); }
+      };
+      const take = (t) => {
+        if (t > latest) { last = performance.now(); latest = t; }
         if (zero === null) { zero = t; }
         if (t - zero < (options.from || 0)) { /* before the dark that leads up to the code: not wanted */ }
         else if (!frames.length || t - frames[frames.length - 1].t >= options.every - 0.004) {
@@ -498,13 +737,21 @@ export async function clipFrames(clip, options) {
           if (options.progress) { options.progress(Math.min(1, t / options.seconds)); }
           if (frames.length >= 500) { end(); return; }
         }
-        video.requestVideoFrameCallback(each);
-        if (video.paused && !video.ended) { video.play().catch(end); }
+        next();
       };
-      video.addEventListener('ended', end, { once: true });
-      video.requestVideoFrameCallback(each);
-      video.playbackRate = options.speed || 3;                    // (the frames between those taken go by faster)
-      video.play().catch(() => fail(new Error('The recording could not be played back to be read.')));
+      const each = (now, about) => {
+        if (over) { return; }
+        pending = undefined;
+        try { take(about.mediaTime); } catch (err) { finish(new Error('A frame could not be read.')); }
+      };
+      if (options.signal?.aborted) { cancel(); return; }
+      options.signal?.addEventListener('abort', cancel);
+      video.addEventListener('ended', end);
+      video.addEventListener('error', failed);
+      try {
+        video.playbackRate = options.speed || 3;                    // (the frames between those taken go by faster)
+        next();
+      } catch (err) { failed(); }
     });
   } finally {
     video.pause(); video.removeAttribute('src'); video.load(); video.remove();
@@ -513,22 +760,13 @@ export async function clipFrames(clip, options) {
   return { frames, width: W, height: H, zero: zero || 0 };
 }
 
-// Films a pass with the real camera: as a recording read afterwards, where the browser can, and failing that
-// frame by frame as the lights flash (liveFilm).
-async function realFilm(m) {
-  if (m.noRecord || !canRecord()) { return liveFilm(m); }
-  if (m.video.paused) { await m.video.play().catch(() => {}); }
-  let clip, flashed = false;
-  try {
-    clip = await recordClip(m.stream, () => { flashed = true; return flashAndWait(m); });
-  } catch (err) {
-    if (!err || !err.recorder) { throw err; }
-    // The recorder itself would not work on this phone: from now on passes are filmed frame by frame. This one
-    // too, at once, if the lights have not flashed yet; if they have, it has to be filmed again.
-    m.noRecord = true;
-    if (!flashed) { return liveFilm(m); }
-    throw new Error(err.message + ' The next pass will be filmed another way: film again.');
-  }
+// Keep recording at the camera's own rate unless the browser cannot record or this pass was explicitly
+// requested frame by frame. A single failed recording should not lower the quality of later passes.
+async function realFilm(m, live) {
+  if (live || !canRecord()) { return liveFilm(m); }
+  // The recorder reads the stream directly. A paused preview must not hold up its start.
+  if (m.video.paused) { m.video.play().catch(() => {}); }
+  const clip = await recordClip(m.stream, () => flashAndWait(m), m.capture.signal);
   if (!m.alive) { return { frames: [], width: 0, height: 0 }; }
   filmed(m);
   try {
@@ -536,25 +774,31 @@ async function realFilm(m) {
     // the film is wanted: the lights go dark `lead` seconds before the code, having perhaps shown how far the
     // mapping has got until then. Whatever is before that dark would only mislead the reader, so it is left out.
     const due = m.codeAt - clip.began, from = Math.max(0, due - Math.max(0.2, m.lead - 0.4));
-    const shot = await clipFrames(clip, { colors: m.plan.color, every: 1 / 20, speed: 2, seconds: m.plan.filmed + due, from, holder: m.replay,
-      progress: (share) => { m.reading.textContent = `Reading the film… ${Math.round(100 * share)}%`; } });
-    shot.how = 'recorded, ' + (clip.type || '?') + ', ' + (clip.size / 1048576).toFixed(1) + ' MB';
+    const replay = () => clipFrames(clip, { colors: m.plan.color, every: 1 / 20, speed: 2, seconds: m.plan.filmed + due, from,
+      holder: m.replay, signal: m.capture.signal, progress: (share) => { m.reading.textContent = `Reading the film… ${Math.round(100 * share)}%`; } });
+    // Try the same film once in a fresh video element. No second flash, and no need to hold still again.
+    let retried = false;
+    const shot = await replay().catch((err) => {
+      if (!err.stalled || !m.alive) { throw err; }
+      retried = true;
+      m.reading.textContent = 'Trying playback again…';
+      return replay();
+    });
+    shot.how = 'recorded, ' + (clip.type || '?') + ', ' + (clip.size / 1048576).toFixed(1) + ' MB' + (retried ? ', playback retried' : '');
     // (where in the recording the code is due: the recording's own clock starts when it began)
     shot.expect = shot.zero + due;
-    clip = null;
     if (shot.frames.length < 3 * (m.plan.filmed + 0.6)) { throw new Error(`The recording gave too few pictures to read (${shot.frames.length}).`); }
     return shot;
   } catch (err) {
-    m.noRecord = true;                                           // (the next pass is filmed the other way)
-    throw new Error(err.message + ' The next pass will be filmed another way: film again.');
+    throw Object.assign(new Error(err.message), { recorder: true });
   }
 }
 
 // Films while the lights flash the code: frames from the camera, drawn small and kept as brightness only.
 async function liveFilm(m) {
-  const video = m.video, vw = video.videoWidth, vh = video.videoHeight;
-  if (video.paused) { await video.play().catch(() => {}); }
-  if (!vw || !vh) { throw new Error('The camera is not giving a picture yet. Try again in a moment.'); }
+  const video = m.video;
+  await cameraFrame(video, m.capture.signal);
+  const vw = video.videoWidth, vh = video.videoHeight;
   // The film is taken as large as the camera gives it, as far as the phone can hold a film that size in its memory
   // until it is read: a dozen frames a second are all the code needs, a frame in colors is packed to one and a half
   // values a pixel (packFrame), and what still would not fit is filmed a little smaller.
@@ -562,11 +806,23 @@ async function liveFilm(m) {
   const room = (memory >= 8 ? 420 : memory >= 4 ? 300 : 160) * 1048576, long = (m.plan.seconds + 3.2) / every;
   const scale = Math.min(1, Math.sqrt(room / (long * (colors ? 1.5 : 1) * vw * vh))), W = Math.round(vw * scale / 2) * 2, H = Math.round(vh * scale / 2) * 2;
   const canvas = el('canvas', { width: W, height: H }), c = canvas.getContext('2d', { willReadFrequently: true });
-  const frames = [];
-  let on = true;
+  // W and H are even: packFrame keeps one byte per pixel plus two quarter-size planes for color.
+  const frames = [], limit = Math.min(400, Math.floor(room / (W * H * (colors ? 1.5 : 1))));
+  // Keep the previous frame spacing where it fits. Reserve enough slots through the last flash,
+  // including 0.6 seconds of darkness and the 0.3 seconds at the end of flashAndWait.
+  const spacing = Math.max(every - 0.012, (m.plan.filmed + 1) / (limit - 1));
+  let on = true, next = 0;
+  m.codeAt = null;   // a previous pass may have used this same camera
+  const trim = (t) => {
+    // While waiting for the controller, retain only a short lead-in. Once it answers, start at the dark.
+    const wanted = m.codeAt === null ? t - 0.5 : m.codeAt - Math.max(0.2, (m.lead || 0.6) - 0.4);
+    while (frames.length && frames[0].t < wanted) { frames.shift(); }
+    return wanted;
+  };
   const grab = () => {
     const t = performance.now() / 1000;
-    if (!on || frames.length >= 400 || (frames.length && t - frames[frames.length - 1].t < every - 0.012)) { return; }
+    if (!on || t < next || t < trim(t) || frames.length >= limit) { return; }
+    next = Math.max(t + every - 0.012, next + spacing);
     c.drawImage(video, 0, 0, W, H);
     frames.push({ t, ...packFrame(c.getImageData(0, 0, W, H).data, W, H, colors) });
   };
@@ -575,6 +831,7 @@ async function liveFilm(m) {
   const timer = each ? (video.requestVideoFrameCallback(each), 0) : setInterval(grab, 40);
   try {
     const total = await flashAndWait(m);
+    trim(performance.now() / 1000);
     // (a camera that stopped giving pictures part way must not pass for a film that shows nothing)
     if (m.alive && frames.length < 4 * total) {
       throw new Error(`The camera gave too few pictures to read (${frames.length} in ${Math.round(total)} seconds). Check that nothing else is using the camera, and film again.`);
@@ -583,8 +840,7 @@ async function liveFilm(m) {
     on = false;
     clearInterval(timer);
   }
-  const wanted = m.codeAt - Math.max(0.2, (m.lead || 0.6) - 0.4);           // (as with a recording: nothing from before the dark)
-  return { frames: frames.filter((f) => f.t >= wanted), width: W, height: H, how: 'frame by frame', expect: m.codeAt };
+  return { frames, width: W, height: H, how: 'frame by frame', expect: m.codeAt };
 }
 
 // ---------- what a pass came to, sent to the server ----------
@@ -596,7 +852,7 @@ function reportFailure(m, problem, view, more) {
   const body = { version: 1, build: BUILD, failed: true, session: m.session, take: m.takes.length + 1, parts: m.plan.parts, found: [], problem,
     trace: view ? view.trace : null, sync: view ? view.sync : null, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     seconds: m.plan.seconds, browser: navigator.userAgent, camera: m.video ? [m.video.videoWidth, m.video.videoHeight] : null, ...(more || {}) };
-  fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  post(m, 'api/map/pass', body).catch(() => {});
 }
 
 // The film is read here on the phone, goes nowhere, and is gone by now. What it came to is sent: where in the
@@ -608,7 +864,7 @@ function keepPass(m, view) {
   const body = { version: 1, build: BUILD, session: m.session, take: m.takes.length, width: view.width, height: view.height, parts: m.plan.parts, found,
     read: { seen: view.seen, shake: view.shake, noise: view.noise, sync: view.sync, frames: view.frames, how: view.how }, trace: view.trace, code: (m.plan.color ? 'colors' : 'white') + (m.plan.mixed ? ', mixed' : ''), level: m.level || 1,
     devices: m.about.devices.map((d) => ({ kind: d.kind, leds: d.leds, parts: d.parts })), browser: navigator.userAgent };
-  fetch('api/map/pass', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).catch(() => {});
+  post(m, 'api/map/pass', body).catch(() => {});
 }
 
 // ---------- what a film showed ----------
@@ -673,16 +929,22 @@ function result(m, shot, view) {
 // A place for every LED, from a place for every part. A light that is sent fewer colors than it has LEDs has a run
 // of LEDs to each part: they are spread along the line from one part's place to the next, as the wire runs.
 export function ledPlaces(devices, parts) {
-  const filled = fillGaps(parts, parts.length), out = [];
+  const out = [];
   for (const d of devices) {
-    const mine = filled.slice(d.first, d.first + d.parts);
-    if (d.parts === d.leds) { out.push(...mine); continue; }
+    const seen = parts.slice(d.first, d.first + d.parts);
+    const first = seen.find(Boolean);
+    if (!first || (d.parts > 1 && !seen.some((p) => p && p.some((v, i) => v !== first[i])))) { return null; }
+    // Expand intentionally dark slots before estimating gaps. Never borrow a neighbor from another device.
+    const slots = d.indices ? Array(d.slots).fill(null) : seen;
+    if (d.indices) { d.indices.forEach((at, i) => { slots[at] = seen[i]; }); }
+    const mine = fillGaps(slots, slots.length);
+    if (mine.length === d.leds) { out.push(...mine); continue; }
     const gaps = [];
     for (let k = 1; k < mine.length; k++) { if (mine[k] && mine[k - 1]) { gaps.push(Math.hypot(...mine[k].map((v, i) => v - mine[k - 1][i]))); } }
     gaps.sort((a, b) => a - b);
     const usual = gaps[gaps.length >> 1] || 0;
     for (let j = 0; j < d.leds; j++) {
-      const f = Math.min(d.parts - 1, Math.max(0, (j + 0.5) * d.parts / d.leds - 0.5)), k = Math.min(d.parts - 1, Math.floor(f)), a = mine[k], b = mine[Math.min(d.parts - 1, k + 1)];
+      const f = Math.min(mine.length - 1, Math.max(0, (j + 0.5) * mine.length / d.leds - 0.5)), k = Math.min(mine.length - 1, Math.floor(f)), a = mine[k], b = mine[Math.min(mine.length - 1, k + 1)];
       if (!a || !b) { out.push(a || b || null); continue; }
       const apart = Math.hypot(...b.map((v, i) => v - a[i]));
       // (where the wire jumps, from the end of one strand to the start of the next, an LED stays with its own part)
@@ -722,7 +984,15 @@ async function finish(m, round) {
     words = [`${so.seen} of ${m.plan.parts} ${m.word} mapped`, left ? `${left} ${m.word} estimated placement` : '',
       so.loose.length ? `Pass ${so.loose.map((v) => v + 1).join(', ')} left out: did not line up with the others` : ''];
   }
-  if (m.alive) { preview(m, layout, words); }
+  if (!m.alive) { return; }
+  if (!layout) { ready(m, 'Too few points were visible on one device. Film it again or map one device at a time.'); return; }
+  preview(m, layout, words);
+}
+
+async function thumbnail(layout) {
+  const lib = await import('./shape.js' + FRESH), coords = Float64Array.from(layout.coords);
+  const dots = lib.thumbDots(coords, coords.length / 3, lib.sceneShape(coords, layout.strings || null, layout.tall));
+  return { count: dots.leds.length, xy: dots.xy };
 }
 
 // The map, seen at first from where the first pass was filmed (LED Studio's own first view of it): drag to turn it.
@@ -755,25 +1025,21 @@ function preview(m, layout, words, failed) {
     failed ? el('p', { className: 'map-bad', textContent: failed }) : null
   ], [
     ['Use this map', async () => {                                 // (kept, and that is the end of it: the screen closes)
-      let kept = false;
       try {
-        // (with the map go the places of the lights in the designs' small pictures, as shape.js draws this map,
-        // so that the cards follow it at once)
-        let shape = null;
-        try {
-            const lib = await import('./shape.js' + FRESH), coords = Float64Array.from(layout.coords);
-            const dots = lib.thumbDots(coords, coords.length / 3, lib.sceneShape(coords, null, layout.tall));
-            shape = { count: dots.leds.length, xy: dots.xy };
-        } catch (err) { /* the pictures stay as they were until LED Studio moves them */ }
-        await post('api/map/save', { coords: layout.coords, tall: layout.tall, ...(shape ? { shape } : {}) });
-        kept = true;
+        const shape = m.about.partial ? undefined : await thumbnail(layout).catch(() => undefined);
+        const { merged } = await post(m, 'api/map/save', { coords: layout.coords, tall: layout.tall, shape });
+        // For a single device in a scene only the server knows the final positions of all the lights.
+        if (merged) {
+          try { await post(m, 'api/map/shape', { mark: merged.mark, ...await thumbnail(merged) }); }
+          catch (err) { /* LED Studio will refresh the pictures when next opened. */ }
+        }
       } catch (err) {
         preview(m, layout, words, err.message);
         return;
       }
-      close(m);
+      if (m.alive) { close(m); }
       // (the page behind draws the designs again for the new map: see index.html)
-      if (kept) { window.dispatchEvent(new Event('led-map-kept')); }
+      window.dispatchEvent(new CustomEvent('led-map-kept', { detail: { scene: m.about.scene } }));
     }, 'primary'],
     ['Next pass', () => ready(m), 'ghost'],
     ['Restart', () => restart(m), 'ghost']

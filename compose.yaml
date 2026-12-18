@@ -1,4 +1,5 @@
-# LED Studio and the Remote in Docker. How to use this file is in INSTALL-DOCKER.md.
+# LED Studio and the Remote. The latest image follows the public beta on main.
+# For setup and update instructions, see INSTALL-DOCKER.md.
 #   docker compose up -d
 services:
   led-studio:

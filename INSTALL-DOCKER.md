@@ -2,7 +2,9 @@
 
 For a computer that is **on the same network as your lights**, stays switched on, and has Docker with Docker Compose. A Linux computer is best, because there the container can use the computer's own network.
 
-The image is `ghcr.io/kloozek09/led-studio`, built for ordinary PCs and for Raspberry Pis. Every time it is built it is also started and tried out: its pages must answer and its effects must end up in the data folder. What has not yet been confirmed is a container driving real lights, so if something goes wrong please send a problem report (see below).
+The image supports AMD64, ARM64 and ARMv7, including Raspberry Pis. Each build checks that the pages load and effects appear in the data folder. Tests use simulated lights.
+
+The default image for new and existing installations is `ghcr.io/kloozek09/led-studio:latest`. It now follows the public beta. To stay on this specific build, change `:latest` to `:v1.392-BETA8` in `compose.yaml`.
 
 ## Install
 
@@ -60,7 +62,7 @@ LED Studio stays a page of its own; it does not add your lights to Home Assistan
 
 ## If something does not work
 
-In LED Studio, open **Advanced** and press **Download report**, and send that file when asking for help. It says what the server has been doing, errors included, and holds no PINs or passwords.
+In LED Studio, open **Advanced** and press **Download report**, and send that file when asking for help. It says what the server has been doing, errors included, and holds no PINs or passwords. Remove personal and network details before posting it publicly.
 
 If LED Studio will not open at all, send the files in `led-studio-data/logs` and what this prints:
 
@@ -69,6 +71,8 @@ docker compose logs --tail 100
 ```
 
 ## Update
+
+Back up your data folder and keep your existing `compose.yaml`. If you ran BETA8 with the separate test setup, keep its `./led-studio-beta-data:/data` mount and ports 18080 and 18443. To use the published image in that file, remove the `build: .` line and set `image: ghcr.io/kloozek09/led-studio:latest`.
 
 ```bash
 docker compose pull

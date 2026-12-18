@@ -15,8 +15,11 @@ function el(tag, props, ...kids) {
 }
 const lights = (n) => Number(n).toLocaleString() + (n === 1 ? ' light' : ' lights');
 
-async function ask(path, body) {
-  const res = await fetch('api/setup/' + path, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+async function ask(path, body, scene = open?.status?.scene) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (scene) { headers['X-Scene'] = scene; }
+  const res = await fetch('api/setup/' + path, body === undefined ? { headers } :
+    { method: 'POST', headers, body: JSON.stringify(body), keepalive: path === 'govee/step' && !!body.done });
   const text = await res.text();
   if (!res.ok) { throw new Error(text || 'The server did not answer.'); }
   return JSON.parse(text);
@@ -36,6 +39,9 @@ export function openSetup(status, firstRun) {
   if (open) { return; }
   const w = { status, firstRun, found: null, extra: [], choice: null, read: null, viewer: null, alive: true, frame: 0, scenes: null, at: '', into: '' };
   open = w;
+  w.stepOwner = Date.now().toString(36) + Math.random().toString(36).slice(2);
+  w.onHide = () => { if (w.endStep) { w.endStep(); } };
+  window.addEventListener('pagehide', w.onHide);
   w.body = el('div', { className: 'setup-body' });
   w.steps = el('p', { className: 'setup-steps' });
   w.card = el('section', { className: 'setup-card' }, w.steps, w.body);
@@ -69,6 +75,8 @@ function notice(w) {
 
 function close(w) {
   w.alive = false;
+  if (w.onHide) { window.removeEventListener('pagehide', w.onHide); }
+  if (w.endStep) { w.endStep(); }
   cancelAnimationFrame(w.frame);
   w.root.remove();
   open = null;
@@ -76,6 +84,7 @@ function close(w) {
 
 // Replaces what the card shows. buttons: [label, handler, 'primary' | 'quiet' | undefined, disabled]
 function show(w, step, title, parts, buttons) {
+  w.screen = {};  // Back and Try again can revisit the same step before the first read finishes.
   cancelAnimationFrame(w.frame);
   w.viewer = null;
   w.steps.textContent = step ? `Step ${step} of 4` : '';
@@ -133,14 +142,21 @@ async function find(w) {
   fetchScenes(w);
   show(w, 2, 'Looking for your lights…', [el('p', { className: 'setup-hint', textContent: 'Searching for devices' })],
     [['Back', () => welcome(w), 'quiet']]);
+  const screen = w.screen;
   try {
-    w.found = await ask('find', { ips: w.extra });
+    const found = await ask('find', { ips: w.extra });
+    if (!w.alive || w.screen !== screen) { return; }
+    w.found = found;
   } catch (err) {
-    if (!w.alive || w.at !== 'find') { return; }          // they went Back while it was searching
+    if (!w.alive || w.screen !== screen) { return; }
     show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => find(w), 'primary']]);
     return;
   }
-  if (w.alive && w.at === 'find') { choose(w); }
+  choose(w);
+}
+
+function proTestDevice(device) {
+  return device.product === 'TWPRO500WRLP' && !device.inUse && !device.scene;
 }
 
 function choose(w, problem) {
@@ -164,7 +180,8 @@ function choose(w, problem) {
     for (const d of members) {
       const what = [lights(d.leds), d.profile, d.product, d.ip];
       if (choice.kind === 'group' && d.group.leader) { what.unshift('leads the group'); }
-      if (choice.kind === 'single') { what.unshift('not in a group'); }
+      if (d.gen1) { what.unshift('Twinkly Gen 1'); }
+      else if (choice.kind === 'single' && d.signedIn) { what.unshift('not in a group'); }
       card.append(el('span', { className: 'setup-device' }, choice.kind === 'group' ? el('b', { textContent: d.name }) : null, (choice.kind === 'group' ? ' · ' : '') + what.filter(Boolean).join(' · ')));
     }
     if (!choice.complete) {
@@ -173,11 +190,24 @@ function choose(w, problem) {
     if (choice.kind === 'group' && !choice.hasLeader) {
       card.append(el('span', { className: 'setup-warn', textContent: 'The set that leads this group did not answer.' }));
     }
-    if (members.some((d) => !d.signedIn)) {
-      card.append(el('span', { className: 'setup-warn', textContent: 'One of these would not let the server sign in, so its group could not be checked.' }));
+    const unchecked = members.find((d) => !d.signedIn);
+    if (unchecked) {
+      card.append(el('span', { className: 'setup-warn', textContent: unchecked.signInError || (unchecked.gen1 ? 'Could not confirm access to this controller. Check its connection and try again.' : 'Could not check the group. You can still try to read the map.') }));
+      if (members.length === 1 && proTestDevice(unchecked) && [401, 403].includes(unchecked.signInStatus)) {
+        card.append(el('span', { className: 'setup-device', textContent: 'Choose Read these lights to test the v2 handshake if sign-in fails again.' }));
+      }
     }
     const owners = [...new Set(members.map((d) => d.scene).filter(Boolean))];
     if (owners.length) { card.append(el('span', { className: 'setup-tag', textContent: 'Scene: ' + owners.join(', ') })); }
+    const used = (w.scenes || []).filter((s) => s.devices.some((d) => choice.ips.includes(d.ip)));
+    const conflict = owners.length > 1 || used.length > 1;
+    const missing = used.some((s) => s.devices.some((d) => !choice.ips.includes(d.ip)));
+    if (conflict || missing) {
+      card.append(el('span', { className: 'setup-warn', textContent: conflict
+        ? 'These lights already belong to different scenes. Use Sync to play them together.'
+        : 'This would remove other lights from the scene. Select the complete group.' }));
+    }
+    card.disabled = conflict || missing || !choice.complete || !choice.hasLeader;
     card.addEventListener('click', () => pick(choice, card));
     all.push(card);
     if (inUse(choice)) { old.push(card); } else { list.append(card); }
@@ -228,7 +258,7 @@ function choose(w, problem) {
   if (none) { next.hidden = true; }
   w.choice = null;
   const only = f.choices.filter((c) => !inUse(c));
-  if (only.length === 1 && only[0].complete) { pick(only[0], list.firstElementChild); }      // one new set: select it straight away
+  if (only.length === 1 && !list.firstElementChild.disabled) { pick(only[0], list.firstElementChild); }
 }
 
 // ---------- Govee lights: find one, say how many sections it has, and (for a strip that was cut) where it ends ----------
@@ -242,15 +272,17 @@ async function goveeFind(w) {
   fetchScenes(w);
   show(w, 2, 'Looking for your Govee lights…', [el('p', { className: 'setup-hint', textContent: 'Searching for devices' })],
     [['Back', () => welcome(w), 'quiet']]);
+  const screen = w.screen;
   try {
     const found = await ask('govee/find', { ips: w.govee.extra });
+    if (!w.alive || w.screen !== screen) { return; }
     w.govee.devices = found.devices;
   } catch (err) {
-    if (!w.alive || w.at !== 'govee-find') { return; }
+    if (!w.alive || w.screen !== screen) { return; }
     show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => goveeFind(w), 'primary']]);
     return;
   }
-  if (w.alive && w.at === 'govee-find') { goveeDevices(w); }
+  goveeDevices(w);
 }
 
 function goveeDevices(w, problem) {
@@ -428,7 +460,16 @@ async function goveeLast(w, problem) {
   // (from the first section for a light known LED by LED, to see where its wiring starts; else from the last)
   let k = d.pixels ? 0 : Math.min(n - 1, Math.max(0, (g.last || n) - 1));
   const big = el('p', { className: 'setup-count' }), said = el('p', { className: 'setup-hint' });
-  const done = () => ask('govee/step', { ip: d.ip, done: true }).catch(() => {});
+  const done = () => { w.endStep = null; return stepRequest(w, { ip: d.ip, done: true }); };
+  w.endStep = done;
+  const finish = async (last) => {
+    if (w.endStep !== done) { return; }
+    const screen = w.screen;
+    await done();
+    if (!w.alive || w.screen !== screen) { return; }
+    g.last = last;
+    goveeRead(w);
+  };
   const go = async (to) => {
     k = Math.min(n - 1, Math.max(0, to));
     big.textContent = `White now: section ${k + 1} of ${n}`;
@@ -438,7 +479,7 @@ async function goveeLast(w, problem) {
       big.textContent += first === last ? ` (${name(one)} ${first} of ${d.pixels})` : ` (${name(units)} ${first} to ${last} of ${d.pixels})`;
     }
     try {
-      const r = await ask('govee/step', { ip: d.ip, sku: d.sku, sections: n, k });
+      const r = await stepRequest(w, { ip: d.ip, sku: d.sku, sections: n, k });
       if (w.at !== 'govee-last') { return; }
       said.className = r.showing ? 'setup-hint' : 'setup-bad';
       said.textContent = r.showing ? '' : 'The light answers but says it is not showing what it is sent. Check that LAN Control is still on for it in the Govee Home app.';
@@ -472,11 +513,11 @@ async function goveeLast(w, problem) {
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], d.pixels ? [
     ['Back', () => { done(); goveeShape(w); }, 'quiet'],
-    ['It takes this number', async () => { g.last = 0; await done(); goveeRead(w); }, 'primary']
+    ['It takes this number', () => finish(0), 'primary']
   ] : [
     ['Back', () => { done(); goveeShape(w); }, 'quiet'],
-    ['It is all there', async () => { g.last = 0; await done(); goveeRead(w); }],
-    ['This is the last light', async () => { g.last = k + 1; await done(); goveeRead(w); }, 'primary']
+    ['It is all there', () => finish(0)],
+    ['This is the last light', () => finish(k + 1), 'primary']
   ]);
   go(k);
 }
@@ -557,9 +598,10 @@ async function goveeOrder(w) {
   };
   // Lights color k white on the real light (the rest dim blue). False if that did not work.
   const light = async (k) => {
+    if (!alive()) { return false; }
     st.k = k;
     try {
-      const r = await ask('govee/step', { ip: d.ip, sku: d.sku, sections: st.parts, k, how: st.how });
+      const r = await stepRequest(w, { ip: d.ip, sku: d.sku, sections: st.parts, k, how: st.how });
       if (!alive()) { return false; }
       if (!r.showing) { tell('The light answers but says it is not showing what it is sent. Check that LAN Control is still on for it in the Govee Home app.', true); }
     } catch (err) {
@@ -686,7 +728,16 @@ async function goveeOrder(w) {
     st.chase = 0; st.clicks = []; st.tried = []; st.found = null; st.none = false; st.hand = null; st.checked = false; st.lit = new Set(); report.hidden = true;
     await solve(true);
   };
-  const leave = () => { st.chase = 0; w.orderState = null; return ask('govee/step', { ip: d.ip, done: true }).catch(() => {}); };
+  const leave = () => {
+    st.chase = 0; w.orderState = null; w.endStep = null;
+    return stepRequest(w, { ip: d.ip, done: true });
+  };
+  w.endStep = leave;
+  const back = async () => {
+    const screen = w.screen;
+    await leave();
+    if (w.alive && w.screen === screen) { goveeShape(w); }
+  };
 
   canvas.addEventListener('click', (e) => {
     if (st.chase || st.busy) { return; }
@@ -729,7 +780,10 @@ async function goveeOrder(w) {
     partsRow.hidden = st.how === 'live';
     const most = st.how === 'mask' ? 32 : 100;
     st.parts = st.how === 'live' ? g.sections : Math.min(most, d.pixels, Math.max(1, Math.round(Number(parts.value)) || 15));
-    leave().then(() => { w.orderState = st; restart(); });
+    const screen = w.screen;
+    leave().then(() => {
+      if (w.alive && w.screen === screen) { w.endStep = leave; w.orderState = st; restart(); }
+    });
   };
   how.addEventListener('change', change);
   parts.addEventListener('change', change);
@@ -745,17 +799,26 @@ async function goveeOrder(w) {
       el('div', { className: 'setup-name' }, el('label', { htmlFor: 'govee-how', textContent: 'Lit by' }), how),
       partsRow)
   ], [
-    ['Back', async () => { await leave(); goveeShape(w); }, 'quiet'],
+    ['Back', back, 'quiet'],
     ['Start again', restart],
     ['Use this order', async () => {
       g.wiring = st.found.wiring; g.orderFound = { id: st.found.id, label: st.found.label }; g.order = 'found';
-      await leave();
-      goveeShape(w);
+      await back();
     }, 'primary', true]
   ]);
   useB = row.lastElementChild;
   buttons();
   await solve(true);
+}
+
+// A release must arrive after any color change in flight, even on Escape.
+function stepRequest(w, body) {
+  const screen = w.screen;
+  const next = (w.stepPending || Promise.resolve()).then(() =>
+    body.done || (w.alive && w.screen === screen && w.endStep)
+      ? ask('govee/step', { ...body, owner: w.stepOwner }, w.status.scene) : {});
+  w.stepPending = next.catch(() => {});
+  return body.done ? w.stepPending : next;
 }
 
 async function goveeRead(w) {
@@ -764,14 +827,16 @@ async function goveeRead(w) {
   if (!d.known && !d.spacing && !d.gapKnown && !(g.spacing >= 0.2 && g.spacing <= 200)) { goveeShape(w, 'Give the distance between its lights in centimeters: measure from the middle of one to the middle of the next.'); return; }
   w.at = 'govee-read';
   show(w, 3, 'Checking the light…', [], [['Back', () => goveeShape(w), 'quiet']]);
+  const screen = w.screen;
   try {
-    w.read = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0, order: g.order === 'found' ? '' : g.order || '', wiring: g.order === 'found' && g.wiring ? g.wiring : undefined });
+    const result = await ask('govee/read', { ip: d.ip, sku: d.sku, sections: g.sections, shape: g.shape, name: g.name || d.name, spacing: g.spacing || 0, last: g.last || 0, order: g.order === 'found' ? '' : g.order || '', wiring: g.order === 'found' && g.wiring ? g.wiring : undefined });
+    if (!w.alive || w.screen !== screen) { return; }
+    w.read = result;
   } catch (err) {
-    if (!w.alive || w.at !== 'govee-read') { return; }
+    if (!w.alive || w.screen !== screen) { return; }
     goveeShape(w, err.message);
     return;
   }
-  if (!w.alive || w.at !== 'govee-read') { return; }
   w.choice = { ips: [d.ip] };
   w.found = { devices: [{ ip: d.ip, scene: d.scene || null }] };
   w.back = () => goveeShape(w);
@@ -791,14 +856,17 @@ async function hueFind(w) {
   fetchScenes(w);
   show(w, 2, 'Looking for your Hue bridge…', [el('p', { className: 'setup-hint', textContent: 'Searching for devices' })],
     [['Back', () => welcome(w), 'quiet']]);
+  const screen = w.screen;
   try {
-    w.hue.bridges = (await ask('hue/find', { ips: w.hue.extra })).bridges;
+    const found = await ask('hue/find', { ips: w.hue.extra });
+    if (!w.alive || w.screen !== screen) { return; }
+    w.hue.bridges = found.bridges;
   } catch (err) {
-    if (!w.alive || w.at !== 'hue-find') { return; }
+    if (!w.alive || w.screen !== screen) { return; }
     show(w, 2, 'The search did not work', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => welcome(w), 'quiet'], ['Search again', () => hueFind(w), 'primary']]);
     return;
   }
-  if (w.alive && w.at === 'hue-find') { hueBridges(w); }
+  hueBridges(w);
 }
 
 function hueBridges(w, problem) {
@@ -866,8 +934,9 @@ async function huePair(w) {
   const until = Date.now() + 70000;
   while (w.alive && w.at === 'hue-pair' && h.run === run && Date.now() < until) {
     try {
-      if ((await ask('hue/pair', { ip: bridge.ip })).paired) {
+      if ((await ask('hue/pair', { ip: bridge.ip, replace: !!bridge.reauthorize })).paired) {
         bridge.paired = true;
+        bridge.reauthorize = false;
         if (w.alive && w.at === 'hue-pair' && h.run === run) { hueAreas(w); }
         return;
       }
@@ -889,14 +958,24 @@ async function hueAreas(w, problem) {
   w.at = 'hue-areas';
   const h = w.hue;
   show(w, 2, 'Reading the bridge…', [], [['Back', () => hueBridges(w), 'quiet']]);
+  const screen = w.screen;
   try {
-    h.areas = (await ask('hue/areas', { ip: h.bridge.ip })).areas;
+    const result = await ask('hue/areas', { ip: h.bridge.ip });
+    if (!w.alive || w.screen !== screen) { return; }
+    if (result.reauthorize) {
+      h.bridge.paired = false;
+      h.bridge.reauthorize = true;
+      show(w, 2, 'Bridge access expired', [], [
+        ['Back', () => hueBridges(w), 'quiet'], ['Pair again', () => huePair(w), 'primary']
+      ]);
+      return;
+    }
+    h.areas = result.areas;
   } catch (err) {
-    if (!w.alive || w.at !== 'hue-areas') { return; }
+    if (!w.alive || w.screen !== screen) { return; }
     show(w, 2, 'The bridge could not be read', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => hueBridges(w), 'quiet'], ['Try again', () => hueAreas(w), 'primary']]);
     return;
   }
-  if (!w.alive || w.at !== 'hue-areas') { return; }
   const list = el('div', { className: 'setup-choices' }), all = [];
   let next = null;
   const pick = (area, card) => {
@@ -943,14 +1022,16 @@ async function hueRead(w) {
   if (!h.area) { return; }
   w.at = 'hue-read';
   show(w, 3, 'Reading the area…', [], [['Back', () => hueAreas(w), 'quiet']]);
+  const screen = w.screen;
   try {
-    w.read = await ask('hue/read', { ip: h.bridge.ip, area: h.area.id });
+    const result = await ask('hue/read', { ip: h.bridge.ip, area: h.area.id });
+    if (!w.alive || w.screen !== screen) { return; }
+    w.read = result;
   } catch (err) {
-    if (!w.alive || w.at !== 'hue-read') { return; }
+    if (!w.alive || w.screen !== screen) { return; }
     hueAreas(w, err.message);
     return;
   }
-  if (!w.alive || w.at !== 'hue-read') { return; }
   // what the ordinary steps expect to find: the choice that was made, and which scene (if any) already has it
   w.choice = { ips: [h.area.address] };
   w.found = { devices: [{ ip: h.area.address, scene: h.area.scene || null }] };
@@ -963,16 +1044,27 @@ async function hueRead(w) {
 
 async function read(w) {
   if (!w.choice) { return; }
+  const ips = w.choice.ips;
+  const testPro = ips.length === 1 && w.found.devices.some((d) => d.ip === ips[0] && proTestDevice(d));
   w.at = 'read';
-  show(w, 3, 'Reading the map…', [], [['Back', () => choose(w), 'quiet']]);
+  show(w, 3, testPro ? 'Checking sign-in and reading the map…' : 'Reading the map…', [], [['Back', () => choose(w), 'quiet']]);
+  const screen = w.screen;
   try {
-    w.read = await ask('read', { ips: w.choice.ips });
+    const result = await ask('read', { ips, testPro });
+    if (!w.alive || w.screen !== screen) { return; }
+    w.read = result;
   } catch (err) {
-    if (!w.alive || w.at !== 'read') { return; }
-    show(w, 3, 'The map could not be read', [el('p', { className: 'setup-bad', textContent: err.message })], [['Back', () => choose(w), 'quiet'], ['Try again', () => read(w), 'primary']]);
+    if (!w.alive || w.screen !== screen) { return; }
+    show(w, 3, testPro ? 'Twinkly Pro setup stopped' : 'The map could not be read', [
+      el('p', { className: 'setup-bad', textContent: err.message })
+    ], [
+      ['Back', () => choose(w), 'quiet'],
+      testPro && ['Download report', () => { location.href = 'api/report'; }],
+      ['Try again', () => read(w), 'primary']
+    ]);
     return;
   }
-  if (w.alive && w.at === 'read') { check(w); }
+  check(w);
 }
 
 function check(w, problem) {
@@ -984,6 +1076,8 @@ function check(w, problem) {
   const stage = el('div', { className: 'setup-stage' }, canvas, turnMark);
   canvas.addEventListener('pointerdown', () => stage.classList.add('turned'), { once: true });
   const legend = el('div', { className: 'setup-legend' });
+  const maps = { '2d': 'Imported 2D map', '3d': 'Imported 3D map', linear: 'Imported linear map',
+    synthesized: 'Controller-generated map', placeholder: 'Temporary cone', unverified: 'Imported map, type unknown' };
   const rgb = new Uint8Array(n * 3);
   L.devices.forEach((d, i) => {
     const color = SET_COLORS[i % SET_COLORS.length], info = r.report[i];
@@ -992,7 +1086,7 @@ function check(w, problem) {
     legend.append(el('div', { className: 'legend-row' }, sw,
       el('span', { textContent: info.source === 'hue' ? `${d.name}: ${lights(d.leds)}, placed as in the Hue app`
         : info.source === 'govee' ? `${d.name}: ${lights(d.leds)}, placed as you described`
-        : `${d.name}: ${Number(d.leds).toLocaleString()} LED${d.leds === 1 ? '' : 's'}` })));
+        : `${d.name} · ${Number(d.leds).toLocaleString()} LED${d.leds === 1 ? '' : 's'} · ${maps[info.mapKind] || maps.unverified}` })));
   });
   // The scene's name: the one these lights already have, else this scene's if it has no lights yet, else a new one.
   const known = w.found ? w.found.devices.filter((d) => w.choice.ips.includes(d.ip) && d.scene).map((d) => d.scene)[0] : null;
@@ -1019,25 +1113,26 @@ function check(w, problem) {
   };
   where.addEventListener('change', () => { w.into = where.value; showWhere(); });
   showWhere();
-  const unmapped = r.report.some((x) => !x.mapped3d);
+  const placeholder = r.report.some((x) => x.placeholder);
   const strings = isStrings(r);
   const changing = w.status && w.status.configured;
   show(w, 3, 'Does this look like your lights?', [
     el('p', { textContent: `${strings ? Number(n).toLocaleString() + (n === 1 ? ' LED' : ' LEDs') : lights(n)} ${holders(r.controllers, L.devices.length)}.` }),
     stage, legend,
-    unmapped ? el('p', { className: 'setup-warn', textContent: 'Device/Scene not mapped. Default view shown.' }) : null,
+    placeholder ? el('p', { className: 'setup-hint', textContent: 'This Twinkly Gen 1 controller has no stored map. The cone is a temporary layout. Map with LED Studio using your phone camera, or keep the cone and map later.' })
+      : null,
     whereRow, nameRow,
     adding ? whereHint : null,
     changing && !adding && w.status.designs ? el('p', { className: 'setup-hint', textContent: `This replaces the current setup. The ${w.status.designs} design${w.status.designs === 1 ? '' : 's'} on the mobile view were made for the lights as they are set up now: if the lights are different, those designs drop off it until they are sent again from here.` }) : null,
     problem ? el('p', { className: 'setup-bad', textContent: problem }) : null
   ], [
     ['Back', w.back || (() => choose(w)), 'quiet'],
-    [strings ? 'Read map from controller' : 'Read again', w.again || (() => { w.reread = true; read(w); })],
+    placeholder ? ['Map later', () => save(w, r, true)] : [strings ? 'Read map from controller' : 'Read again', w.again || (() => { w.reread = true; read(w); })],
     // (once the controller's map has been read again there is a way on with that map, as well as mapping here)
     // (a Govee light can be mapped with the phone's camera too: its own way on is beside the usual one)
-    !strings && canMap(r) ? ['Map with LED Studio', () => save(w)] : null,
-    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w, !strings), strings && w.reread ? '' : 'primary'],
-    strings && w.reread ? ['Continue', () => save(w, true), 'primary'] : null
+    !strings && canMap(r) ? ['Map with LED Studio', () => save(w, r)] : null,
+    [strings ? 'Map with LED Studio' : 'Use these lights', () => save(w, r, !strings), strings && w.reread && !placeholder ? '' : 'primary'],
+    strings && w.reread && !placeholder ? ['Continue', () => save(w, r, true), 'primary'] : null
   ]);
   w.viewer = new TreeViewer(canvas);
   // The lights in the shape every other picture of the scene will have (shape.js), flat if they are to be saved flat.
@@ -1127,8 +1222,8 @@ async function mapWith(w) {
 }
 
 // plain: carry on with the map as it was read, to the usual last step (not to the addresses for mapping here).
-async function save(w, plain) {
-  const r = w.read;
+async function save(w, r, plain) {
+  if (!w.alive || w.saving || w.read !== r) { return; }
   w.name = (w.name || (document.getElementById('setup-scene-name') || {}).value || '').trim();
   w.saving = true;        // (not to be closed in the middle: the page behind would be left showing what was there before)
   show(w, 4, 'Saving…', [], []);
@@ -1138,12 +1233,15 @@ async function save(w, plain) {
     const target = w.into ? (w.scenes || []).find((sc) => sc.id === w.into) : null;
     if (target) {
       // Joining a scene: its lights as they are now (with any corrections made to their map), then the new ones.
-      const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': target.id } });
+      const res = await fetch('api/remote/layout', { headers: { 'X-Scene': target.id } });
       const old = res.ok ? await res.json() : null;
-      if (!old || !Array.isArray(old.devices) || old.devices.length !== target.devices.length) { throw new Error(`the map of "${target.name}" could not be read to add to.`); }
+      if (!old || !old.revision || !Array.isArray(old.devices) || old.devices.length !== target.devices.length
+          || old.devices.some((d, i) => d.ip !== target.devices[i].ip || d.leds !== target.devices[i].leds)) {
+        throw new Error('The scene changed. Choose the lights again.');
+      }
       const shift = old.ledCount;
       body = {
-        name: target.name,
+        name: target.name, addTo: target.id, revision: old.revision,
         controllers: target.devices.map((d) => ({ name: d.name, ip: d.ip, leds: d.leds, bytes: d.kind === 'RGBW' ? 4 : 3, kind: d.type })).concat(r.controllers),
         layout: Object.assign({
           ledCount: shift + layout.ledCount,
@@ -1155,7 +1253,6 @@ async function save(w, plain) {
     }
     const saved = await ask('save', body);
     // LED Studio opens on the scene these lights went to (a new one, if they were new).
-    try { sessionStorage.setItem('led-republish', '1'); } catch (err) { /* no storage */ }      // new mapping: redraw every design for it
     if (saved && saved.scene) { document.cookie = 'led_studio_scene=' + encodeURIComponent(saved.scene) + '; path=/; max-age=31536000; samesite=lax'; w.savedName = saved.name; }
   } catch (err) {
     w.saving = false;

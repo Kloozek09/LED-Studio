@@ -16,9 +16,9 @@ on:
   workflow_dispatch:
     inputs:
       published:
-        description: Check the published image (untick to build one from this branch)
+        description: Check the published latest image (main only)
         type: boolean
-        default: true
+        default: false
   workflow_call:
     inputs:
       published:
@@ -31,13 +31,13 @@ permissions:
 
 jobs:
   scan:
-    if: github.repository == 'Kloozek09/LED-Studio'    # only the public repository is checked; a private copy does nothing
+    if: github.repository == 'Kloozek09/LED-Studio'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       # Version 0.77.0, held to exactly that copy by its fingerprint, so that nobody can swap it for another.
       TRIVY: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
-      PUBLISHED: ${{ github.event_name == 'schedule' || inputs.published }}
+      PUBLISHED: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || inputs.published) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,12 +48,12 @@ jobs:
           set -eu
           if [ "$PUBLISHED" = true ]; then
             docker pull ghcr.io/kloozek09/led-studio:latest
-            docker tag ghcr.io/kloozek09/led-studio:latest led-studio:scan
+            docker tag ghcr.io/kloozek09/led-studio:latest led-studio-beta:scan
           else
-            docker build --pull -t led-studio:scan .
+            docker build --pull -t led-studio-beta:scan .
           fi
           mkdir scan
-          docker save -o scan/image.tar led-studio:scan
+          docker save -o scan/image.tar led-studio-beta:scan
 
       - name: Check it
         run: |

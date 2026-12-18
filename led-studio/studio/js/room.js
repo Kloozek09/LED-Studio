@@ -2,7 +2,7 @@
 // The Effect Wizard draws a whole-scene effect over this list in one go, and each scene is then given its own
 // part of the result.
 
-import { shapeOf, rowOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, stringGap, stringShape, perOf } from './builder.js';
+import { shapeOf, turnOf, placeFor, sceneTall, sceneDeep, canBend, stringGap, stringShape, perOf } from './builder.js';
 import { standing, fillsItself } from './solid.js';
 import { MODELS } from './models.js';
 import { multiply } from './viewer.js';
@@ -20,9 +20,15 @@ function layOf(coords) {
   return 'cone';
 }
 
+// A different tab can change the shared cookie after this page has loaded.
+let previewScene = '';
+export function bindPreviewScene(id) { previewScene = id; }
+
 export async function loadRoom() {
-  const listed = await (await fetch('api/scenes')).json();
-  const saved = await (await fetch('api/builder')).json();
+  const response = await fetch('api/room');
+  if (!response.ok) { throw new Error('Could not read the whole scene. Try again.'); }
+  const listed = await response.json(), saved = listed.builder;
+  if (!listed.revision || !saved || !listed.layouts) { throw new Error('Missing scene data.'); }
   const left = Array.isArray(saved.out) ? saved.out : [];            // taken out of the scene in the Scene Builder
   const every = listed.scenes.filter((s) => s.setup);                // a set's usual place goes by its turn among them all, as in the Scene Builder
   const ready = every.filter((s) => !left.includes(s.id));
@@ -33,20 +39,19 @@ export async function loadRoom() {
   let first = 0;
   for (let i = 0; i < ready.length; i++) {
     const s = ready[i];
-    let layout = null;
-    try {
-      const res = await fetch('data/layout.json?t=' + Date.now(), { headers: { 'X-Scene': s.id } });
-      const got = res.ok ? await res.json() : null;
-      if (got && Array.isArray(got.coords) && got.coords.length >= 3 && got.coords.length === got.ledCount * 3 && got.coords.every((v) => typeof v === 'number' && Number.isFinite(v))) { layout = got; }
-    } catch (err) { /* drawn as a row instead */ }
-    const own = layout ? layout.coords : rowOf(s.leds);
-    const wires = layout ? layout.strings : null;
+    const layout = listed.layouts[s.id];
+    if (!layout || !layout.revision || !Array.isArray(layout.coords) || layout.ledCount !== s.leds ||
+        layout.coords.length !== layout.ledCount * 3 || !layout.coords.every(Number.isFinite)) {
+      throw new Error('Could not read the map for ' + s.name + '.');
+    }
+    const own = layout.coords, wires = layout.strings;
     const count = own.length / 3;
     // A string bent in the Scene Builder runs along its bend here too.
     const known = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
-    const gap = canBend(s, !!layout, known) ? stringGap(s, !!layout) : 0;         // a string that can be bent is drawn at its real length
-    const bend = gap && saved.bends && Array.isArray(saved.bends[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
-    let shape = gap ? stringShape(count, gap, bend) : shapeOf(own, layout ? sceneDeep(own, wires) : 1);
+    const bend = Array.isArray(saved.bends?.[s.id]) && saved.bends[s.id].length > 1 ? saved.bends[s.id] : null;
+    const gap = canBend(s, !!layout, known, layout?.from, bend) ? stringGap(s, !!layout) : 0;
+    const depthScale = !gap && layout ? sceneDeep(own, wires) : 1;
+    let shape = gap ? stringShape(count, gap, bend) : shapeOf(own, depthScale);
     const per = gap ? perOf(s) : 1;
     let fine = null;
     if (per > 1) {
@@ -59,7 +64,7 @@ export async function loadRoom() {
       shape = { unit, norm: fine.norm, n: count };
     }
     const strings = (s.devices || []).every((d) => !d.type || d.type === 'twinkly');
-    const p = placeFor(saved.objects[s.id], { strings, mapped: !!layout, tall: sceneTall(s.id, own, wires, layout ? layout.tall : 0) }, every.indexOf(s), every.length), m = turnOf(p);
+    const p = placeFor(saved.objects[s.id], { strings, model: known, mapped: !!layout, tall: sceneTall(s.id, own, wires, layout ? layout.tall : 0) }, every.indexOf(s), every.length), m = turnOf(p);
     if (gap) { p.size = 1; p.tall = 1; }                             // a string drawn at its real length is neither scaled nor stretched
     let cx = 0;
     for (let k = 0; k < count; k++) {
@@ -69,7 +74,7 @@ export async function loadRoom() {
       cx += x / count;
     }
     // One light of a kind there is a 3D model of: the model is drawn with it, standing as the light does.
-    const model = (s.devices || []).length === 1 && MODELS[s.devices[0].model] ? s.devices[0].model : null;
+    const model = known;
     // Its dots, as the Scene Builder has them: every LED, at a size that goes by how many there are.
     const seen = fine || shape, dots = fine ? count * per : count;
     const few = dots <= 30 ? 3.2 : dots <= 120 ? 2.2 : dots <= 400 ? 1.4 : 1;
@@ -77,10 +82,11 @@ export async function loadRoom() {
       const lx = seen.unit[3 * k] * p.size, ly = seen.unit[3 * k + 1] * p.size * p.tall, lz = seen.unit[3 * k + 2] * p.size;
       dotWorld.push(m[0] * lx + m[1] * ly + m[2] * lz + p.x, m[3] * lx + m[4] * ly + m[5] * lz + p.y, m[6] * lx + m[7] * ly + m[8] * lz + p.z);
       dotOf.push(first + (fine ? Math.floor(k / per) : k));
-      dotSize.push(model ? (fillsItself(model) ? 0 : 0.55) : few);
+      dotSize.push(model && !fillsItself(model) ? 0.55 : few);
     }
-    parts.push({ id: s.id, name: s.name, first, count, lay: layOf(own), own, layout, cx, group: s.group || 0, model, stands: model ? standing(model, p, shape.norm, m) : null,
-      capacity: layout ? Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)) : 2000 });
+    parts.push({ id: s.id, name: s.name, first, count, lay: layOf(own), own, height: p.tall, layout, cx, group: s.group || 0, model, stands: model ? standing(model, p, shape.norm, m) : null,
+      ...deviceData(layout), gap, per, profile: layout?.devices.some(d => d.profile === 'RGBW') ? 'rgbw' : 'rgb',
+      turn: m, depthScale, playbackFps: layout.playbackFps, capacity: layout ? Math.min(...layout.devices.map((d) => d.movieCapacity || 2000)) : 2000 });
     first += count;
   }
   // Left to right across the room: the order a layer runs through the sets when each starts after the last.
@@ -124,8 +130,7 @@ export async function loadRoom() {
     }
     gaps.sort((x, y) => x - y);
     const typical = gaps.length ? gaps[gaps.length >> 1] : 0.035;
-    // No dots for a light whose model is filled in with its sections' colors.
-    scales.fill(p.model && fillsItself(p.model) ? 0 : Math.max(0.07, Math.min(1.2, typical / 0.035)), p.first, p.first + p.count);
+    scales.fill(Math.max(0.07, Math.min(1.2, typical / 0.035)), p.first, p.first + p.count);
   }
   const groups = new Set(parts.map((p) => p.group));
   return {
@@ -133,14 +138,52 @@ export async function loadRoom() {
     // For a picture drawn as the Scene Builder's is (viewer.setRoom): where each dot is, which light it shows, its
     // size, and the Scene Builder's own dot size brought into this picture's scale.
     dots, of: Uint32Array.from(dotOf), sizes: Float32Array.from(dotSize), unit: 0.03 / scale,
-    capacity: Math.min(2000, ...parts.map((p) => p.capacity)), current: listed.current,
+    // One timeline for the room. Each controller can take its own frames from the fastest drawing.
+    playbackFps: Math.max(0, ...parts.map(p => p.playbackFps || 0)) || null,
+    capacity: Math.min(2000, ...parts.map((p) => p.capacity)), current: previewScene || listed.current, revision: listed.revision,
     together: parts.length < 2 || (groups.size === 1 && !groups.has(0)),       // one sync group: it plays on everything at once
-    key: JSON.stringify([parts.map((p) => [p.id, p.count]), saved.objects, saved.bends || null])
+    profile: parts.some(p => p.profile === 'rgbw') ? 'rgbw' : 'rgb',
+    key: JSON.stringify([listed.revision, parts.map(p => [p.id, p.count, p.layout.revision, p.memberKeys,
+      p.height, p.depthScale, p.gap, p.per, p.model, p.profile]), saved.objects, saved.bends || null])
   };
 }
 
 // What the effect's worker needs to know about the sets of lights.
-export const partsFor = (room) => room.parts.map((p) => ({ id: p.id, first: p.first, count: p.count, lay: p.lay, own: p.own, rank: p.rank }));
+export const deviceData = layout => ({
+  memberKeys: layout?.memberKeys,
+  devices: layout?.devices?.map(({leds, offset}) => ({leds, offset}))
+});
+export const partsFor = (room) => room.parts.map((p) => ({ id: p.id, first: p.first, count: p.count, lay: p.lay, own: p.own, height: p.height, rank: p.rank, ...deviceData(p) }));
+
+// Keep dots while a model loads, including when its file is missing. A request
+// can outlive a room change, so only the current viewer can hide its own dots.
+export function showRoom(viewer, room, solids, colors) {
+  viewer.setRoom(room);
+  const models = room.parts.filter(p => p.solid);
+  for (const p of models) { solids.want(p.solid.name); }
+  const pending = models.filter(p => fillsItself(p.model));
+  const sizes = room.sizes.slice();
+  viewer.solids = !models.length ? null : mvp => {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const p = pending[i];
+      if (!solids.ready(p.model)) { continue; }
+      pending.splice(i, 1);
+      // Modeled devices always have one dot per address, other devices may have many.
+      for (let k = 0; k < room.of.length; k++) {
+        if (room.of[k] >= p.first && room.of[k] < p.first + p.count) { sizes[k] = 0; }
+      }
+      viewer.setScales(sizes);
+    }
+    const rgb = colors();
+    return solids.draw(mvp, models.map(p => ({
+      ...p.solid, body: 2.1,
+      shade: section => {
+        const at = 3 * (p.first + section);
+        return rgb && at + 2 < rgb.length ? [Math.max(0.05, rgb[at] / 255), Math.max(0.05, rgb[at + 1] / 255), Math.max(0.05, rgb[at + 2] / 255)] : [0.05, 0.05, 0.05];
+      }
+    })));
+  };
+}
 
 // One scene's own part of a drawing of the whole scene, or null if that scene is not in it.
 export function sliceOf(room, a, sceneId) {
@@ -151,5 +194,5 @@ export function sliceOf(room, a, sceneId) {
     const from = (f * n + part.first) * 4;
     data.set(a.data.subarray(from, from + part.count * 4), f * part.count * 4);
   }
-  return { fps: a.fps, frameCount: a.frameCount, ledCount: part.count, data };
+  return { fps: a.fps, frameCount: a.frameCount, ledCount: part.count, data, roomMark: room.revision, mapMark: part.layout.revision };
 }

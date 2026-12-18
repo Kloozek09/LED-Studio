@@ -83,7 +83,7 @@
     --bg: #0f1526; --panel: #1a2238; --panel-2: #242e48; --fillc: #313d5c; --line: rgba(148, 163, 184, .16); --pit: #070b16;
     --text: #f1f5f9; --muted: #a3b0c6; --faint: #a3b0c6; --soft: #cbd5e1;
     --accent: #2563eb; --accent-ink: #ffffff; --accent-text: #93c5fd; --accent-soft: rgba(96, 165, 250, .16); --mint: #34d399; --bad: #fca5a5;
-    --track: #1a2238; --dot: #64748b; --scrim: rgba(3, 7, 18, .7); --pic: transparent;
+    --track: #1a2238; --dot: #64748b; --scrim: rgba(3, 7, 18, .7); --pic: transparent; --warn: #fbbf24;
     --sheet: #131a2e; --shadow: 0 2px 10px rgba(0, 0, 0, .28);
     color-scheme: dark;
   }
@@ -92,7 +92,7 @@
     --bg: #f5f7fc; --panel: #ffffff; --panel-2: #eef2f9; --fillc: #dde5f1; --line: #e6ebf5; --pit: #0b1020;
     --text: #0f172a; --muted: #516079; --faint: #516079; --soft: #334155;
     --accent: #2563eb; --accent-ink: #ffffff; --accent-text: #1d4ed8; --accent-soft: rgba(37, 99, 235, .10); --mint: #047857; --bad: #dc2626;
-    --track: #e4eaf4; --dot: #a3b0c6; --scrim: rgba(15, 23, 42, .4); --pic: #0b1020;
+    --track: #e4eaf4; --dot: #a3b0c6; --scrim: rgba(15, 23, 42, .4); --pic: #0b1020; --warn: #a16207;
     --sheet: #f5f7fc; --shadow: 0 2px 10px rgba(30, 41, 82, .08);
     color-scheme: light;
   }
@@ -115,6 +115,7 @@
   #tree-open { max-width: 100%; min-height: 44px; padding: 2px 8px; border-radius: 12px; font-weight: inherit; letter-spacing: inherit; transition: background .15s; }
   #tree-open:active { background: var(--panel-2); }
   #tree-open .title { display: flex; align-items: center; justify-content: center; gap: 3px; }
+  #title-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #tree-open .title svg { width: 14px; height: 14px; color: var(--muted); margin-right: -17px; }
   .primary.busy { opacity: .6; }
   .grow { flex: 1; min-width: 0; }
@@ -127,30 +128,41 @@
   #now::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--dot); vertical-align: 1px; }
   #now.on::before { background: var(--mint); }
   .head-buttons { display: flex; flex: none; gap: 4px; min-width: 92px; }      /* the same width each side, so the name stays in the middle */
-  .head-buttons.end { justify-content: flex-end; }
+  .head-buttons.end { justify-content: flex-end; align-items: center; }
+  #build-version { width: 44px; text-align: center; color: var(--muted); font-size: 11px; line-height: 1.3; font-weight: 500; }
   /* the list under the name: which scene (set of lights) this phone is controlling */
+  /* Catch the whole outside tap, including the press that would move a slider. */
+  #scene-dismiss { position: fixed; inset: 0; z-index: 14; }
+  #scene-menu[hidden] + #scene-dismiss { display: none; }
+  #tree-open[aria-expanded="true"] { position: relative; z-index: 15; }
   #scene-menu { position: absolute; z-index: 15; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: min(340px, 92vw); max-height: min(72dvh, 560px); overflow-y: auto; padding: 6px;
     text-align: center; background: var(--panel); border-radius: 16px; box-shadow: 0 0 0 1px var(--line), 0 14px 40px rgba(0, 0, 0, .35); font-weight: 400; letter-spacing: 0; }
   #scene-menu .scene + .scene { border-top: 1px solid var(--line); }
-  #scene-menu .scene-head { display: grid; grid-template-columns: 22px minmax(0, 1fr) 22px; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 8px 12px; border-radius: 11px; font-size: 15px; text-align: center; }
-  #scene-menu .scene-head:active { background: var(--panel-2); }
+  #scene-menu .scene-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px; align-items: stretch; margin: 3px 0; border-radius: 11px; }
+  #scene-menu .here .scene-row { background: var(--accent-soft); }
+  #scene-menu .scene-head { display: flex; align-items: center; gap: 9px; min-height: 48px; padding: 8px 10px; border-radius: 11px; font-size: 15px; text-align: left; }
+  #scene-menu .scene-head:active, #scene-menu .scene-gear:active { background: var(--panel-2); }
   #scene-menu .scene.here .scene-head { font-weight: 600; }
-  #scene-menu .tick, #scene-menu .fold { width: 18px; height: 18px; }
-  #scene-menu .tick { color: var(--mint); }
-  #scene-menu .fold { color: var(--muted); transition: transform .15s; }
-  #scene-menu .tick svg, #scene-menu .fold svg { width: 18px; height: 18px; display: block; }
-  #scene-menu .scene-head[aria-expanded="true"] .fold { transform: rotate(180deg); }
-  #scene-menu .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; line-height: 1.5; }
+  #scene-menu .tick { flex: none; width: 18px; color: var(--accent-text); }
+  #scene-menu .scene-gear { display: grid; place-items: center; border-radius: 11px; color: var(--muted); }
+  #scene-menu .scene-gear[aria-expanded="true"] { background: var(--accent); color: var(--accent-ink); }
+  #scene-menu .tick svg, #scene-menu .scene-gear svg { width: 19px; height: 19px; display: block; }
+  #scene-menu .label { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
   #scene-menu .tag { display: inline-block; white-space: nowrap; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 500; vertical-align: 1px; }
   #scene-menu .tag.away { color: var(--bad); }
-  #scene-menu .scene-panel { padding: 2px 12px 12px; font-size: 14px; }
+  #scene-menu .scene-panel { padding: 8px 12px 12px; font-size: 14px; }
   #scene-menu .count { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; }
   #scene-menu .device { padding: 9px 0; border-top: 1px solid var(--line); }
+  #scene-menu .frame-rate { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 12px; margin-top: 8px; }
+  #scene-menu .frame-rate select { min-width: 100px; }
+  #scene-menu .rate-warning:not(:empty) { display: block; margin-top: 6px; font-size: 12.5px; line-height: 1.4; color: var(--warn); }
+  #scene-menu .rate-result:not(:empty) { margin-top: 6px; font-size: 13px; color: var(--mint); }
+  #scene-menu .rate-result.bad { color: var(--bad); }
   #scene-menu .dtop { display: flex; align-items: center; justify-content: center; gap: 8px; }
   #scene-menu .dname { flex: none; max-width: 60%; }
   #scene-menu .hint { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
   #scene-menu .primary { margin-top: 10px; }
-  #scene-menu .primary.choose { background: var(--panel-2); color: var(--text); }
+  #scene-menu .exclude { margin-top: 8px; }
   #power, #more, #theme-btn { flex: none; width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; background: var(--panel-2); color: var(--soft); transition: background .2s, color .2s; }
   #power svg, #more svg, #theme-btn svg { width: 18px; height: 18px; }
   #theme-btn .moon, :root[data-theme="light"] #theme-btn .sun { display: none; }
@@ -175,6 +187,11 @@
   .bars { display: flex; flex-direction: column; gap: 8px; margin-bottom: 18px; }
   .bar { position: relative; }
   .bar .top { position: absolute; left: 0; right: 0; top: 0; height: 54px; padding: 0 18px; display: flex; align-items: center; gap: 10px; pointer-events: none; font-size: 14px; }
+  /* Wait for a tap or horizontal drag before moving a range. The browser keeps vertical scrolling. */
+  @media (any-pointer: coarse) {
+    .bar .top { pointer-events: auto; touch-action: pan-y pinch-zoom; -webkit-user-select: none; user-select: none; }
+    .bar .top > * { pointer-events: none; }
+  }
   .bar .top svg { width: 18px; height: 18px; flex: none; }
   .bar label { flex: 1; font-weight: 500; }
   .bar output { color: var(--soft); font-variant-numeric: tabular-nums; }
@@ -210,7 +227,13 @@
   .tabs .count { font-weight: 500; margin-left: 5px; }
 
   /* categories made in LED Studio: a row of them to narrow the list down */
-  #cats { display: flex; gap: 6px; margin: -4px -16px 14px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+  .preset-filters { display: flex; align-items: center; gap: 6px; margin: -4px -16px 14px 0; }
+  #search-toggle { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); }
+  #search-toggle[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+  #search-toggle[aria-expanded="false"] .close, #search-toggle[aria-expanded="true"] .lens { display: none; }
+  #preset-search { display: block; width: 100%; height: 44px; margin: -4px 0 14px; padding: 0 15px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--text); font: inherit; }
+  #preset-search::placeholder { color: var(--muted); }
+  #cats { display: flex; gap: 6px; min-width: 0; padding-right: 16px; overflow-x: auto; scrollbar-width: none; }
   #cats::-webkit-scrollbar { display: none; }
   #cats button { position: relative; flex: none; height: 40px; padding: 0 15px; border-radius: 999px; background: var(--panel); color: var(--muted); font-size: 14px; font-weight: 500; white-space: nowrap; }
   #cats button::after { content: ""; position: absolute; inset: -4px 0; }      /* a little more to hit than there is to see */
@@ -389,13 +412,15 @@
       </button>
     </div>
     <h1>
-      <button id="tree-open" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="scene-menu">
+      <button id="tree-open" type="button" aria-expanded="false" aria-controls="scene-menu">
         <span class="title"><span id="title-text">Lights</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg></span>
         <span id="now">&nbsp;</span>
       </button>
-      <div id="scene-menu" role="menu" hidden></div>
+      <div id="scene-menu" role="group" aria-label="Devices and scenes" hidden></div>
+      <button id="scene-dismiss" type="button" tabindex="-1" aria-label="Close devices and scenes"></button>
     </h1>
     <div class="head-buttons end">
+      <small id="build-version"></small>
       <button id="power" type="button" aria-pressed="false" aria-label="Lights on or off">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v9"/><path d="M6.3 7.2a8 8 0 1 0 11.4 0"/></svg>
       </button>
@@ -440,7 +465,16 @@
     <button type="button" role="tab" id="tab-list" aria-selected="false">Playlist</button>
   </div>
 
-  <div id="cats" role="group" aria-label="Categories" hidden></div>
+  <div class="preset-filters">
+    <button id="search-toggle" type="button" aria-label="Search presets" aria-expanded="false" aria-controls="preset-search">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <g class="lens"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></g>
+        <path class="close" d="M6 6l12 12M18 6 6 18"/>
+      </svg>
+    </button>
+    <div id="cats" role="group" aria-label="Categories" hidden></div>
+  </div>
+  <input id="preset-search" type="search" placeholder="Search presets" aria-label="Search presets" aria-controls="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" hidden>
 
   <section class="panel" id="playlist-panel" aria-label="Playlist" hidden>
     <div class="control">
@@ -521,6 +555,7 @@
         </select>
       </div>
       <div id="sched-list"></div>
+      <div id="sched-note" role="status"></div>
       <button type="button" class="row add" id="sched-add">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
         <span>Add a time</span>
@@ -567,7 +602,7 @@
   const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/></svg>';
   const TUNE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M5 7h7M16 7h3M5 12h3M12 12h7M5 17h9M18 17h1"/><circle cx="14" cy="7" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>';
   const PLUS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true"><path d="M12 6v12M6 12h12"/></svg>';
-  let state = null, busy = false, listKey = '', tab = 'all', everyHeld = 0, cat = '', catKey = '';
+  let state = null, busy = false, listKey = '', listStructure = '', tab = 'all', everyHeld = 0, cat = '', catKey = '';
   const cards = new Map();      // design id -> { card, fav }
   const players = new Set();    // previews currently on screen
 
@@ -662,10 +697,10 @@
     }
   }
 
-  async function fetchPreview(url, fresh) {
+  async function fetchPreview(url, fresh, scene) {
     const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 10000);
     try {
-      const res = await fetch(url, { signal: giveUp.signal, cache: fresh ? 'reload' : 'default' });
+      const res = await fetch(url, { headers: { 'X-Scene': scene }, signal: giveUp.signal, cache: fresh ? 'reload' : 'default' });
       if (!res.ok) { throw new Error('answered ' + res.status); }
       return await res.json();
     } finally { clearTimeout(timer); }
@@ -673,13 +708,14 @@
 
   // still() says whether the picture is wanted any more. Resolves to true once it is in place.
   function loadPreview(effect, pic, still) {
+    const scene = state.scene;
     const url = 'api/preview/' + encodeURIComponent(effect.id) + '?v=' + effect.preview + '&s=' + (state && state.scene || '');   // a design looks different on each scene's lights
     return new Promise((done) => {
       const attempt = (n) => {
         waiting.push(async () => {
           if (!still()) { done(false); return; }
           try {
-            const p = await fetchPreview(url, n > 1);      // a second try does not trust the browser's stored copy
+            const p = await fetchPreview(url, n > 1, scene);
             if (!still()) { done(false); return; }         // something else is playing by now
             const canvas = document.createElement('canvas');
             canvas.setAttribute('aria-hidden', 'true');
@@ -732,23 +768,83 @@
     i.style.setProperty('--fill', ((v - i.min) / (i.max - i.min) * 100) + '%');
     s.out.textContent = s.text(v);
   }
+  function sliderGestures(input, changed, send) {
+    const track = input.parentElement.querySelector('.top');
+    let press = null;
+    track.addEventListener('pointerdown', (ev) => {
+      if (!ev.isPrimary || ev.button !== 0 || input.disabled) { return; }
+      press = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, dragging: false };
+      track.setPointerCapture(ev.pointerId);
+    });
+    const move = (ev) => {
+      if (press?.id !== ev.pointerId || input.disabled) { return; }
+      if (!press.dragging) {
+        const dx = Math.abs(ev.clientX - press.x), dy = Math.abs(ev.clientY - press.y);
+        // A diagonal swipe is usually a scroll. Once decided, keep that choice until lift.
+        if (dy >= 8 && dx < dy * 1.5) { press = null; return; }
+        if (dx < 10 && ev.type !== 'pointerup') { return; }
+        press.dragging = true;
+      }
+      const box = input.getBoundingClientRect(), before = input.value;
+      // The range itself clamps and rounds to its configured step.
+      input.valueAsNumber = Number(input.min) + (ev.clientX - box.left) / box.width * (input.max - input.min);
+      if (input.value !== before) { changed(); }
+    };
+    track.addEventListener('pointermove', move);
+    track.addEventListener('pointerup', (ev) => {
+      if (press?.id !== ev.pointerId) { return; }
+      move(ev);
+      if (press && !input.disabled) { send(); }
+      press = null;
+    });
+    const cancel = (ev) => { if (press?.id === ev.pointerId) { press = null; } };
+    track.addEventListener('pointercancel', cancel);
+    track.addEventListener('lostpointercapture', cancel);
+  }
   for (const s of Object.values(sliders)) {
-    const send = () => { clearTimeout(s.timer); s.timer = 0; post(s.path, { value: Number(s.input.value) }); };
-    s.input.addEventListener('input', () => {
+    const send = () => {
+      clearTimeout(s.timer); s.timer = 0;
+      post(s.path, { value: Number(s.input.value) }, s.scene || state?.scene);
+    };
+    const changed = () => {
+      s.scene = state?.scene;
       s.held = Date.now();                       // while a finger is on it, the page's refresh leaves it alone
       paint(s);
       if (!s.timer) { s.timer = setTimeout(send, 220); }
-    });
+    };
+    s.input.addEventListener('input', changed);
     s.input.addEventListener('change', send);
+    sliderGestures(s.input, changed, () => { if (s.timer) { send(); } });
     paint(s);
   }
 
   // ---- the list ----
+  const search = $('preset-search'), searchToggle = $('search-toggle');
+  function toggleSearch() {
+    const opening = search.hidden;
+    search.hidden = !opening;
+    searchToggle.setAttribute('aria-expanded', String(opening));
+    searchToggle.setAttribute('aria-label', opening ? 'Close search' : 'Search presets');
+    if (opening) { search.focus(); return; }
+    search.value = '';
+    searchToggle.focus({ preventScroll: true });
+    if (state) { show(state); }
+  }
+  searchToggle.addEventListener('click', toggleSearch);
+  search.addEventListener('input', () => { if (state) { show(state); } });
+  search.addEventListener('keydown', (ev) => {
+    if (ev.isComposing) { return; }
+    if (ev.key === 'Escape') { ev.preventDefault(); toggleSearch(); }
+    if (ev.key === 'Enter') { search.blur(); }
+  });
   function visible(s) {
-    const all = cat ? s.effects.filter((e) => (e.cats || []).includes(cat)) : s.effects;      // the chosen category, if any
-    if (tab === 'fav') { return all.filter((e) => s.favorites.includes(e.id)); }
-    if (tab === 'list') { return all.filter((e) => e.library); }     // only designs the remote streams can cross-fade
-    return all;
+    const query = search.hidden ? '' : search.value.trim().toLowerCase();
+    return s.effects.filter((e) => {
+      if (tab === 'fav' && !s.favorites.includes(e.id)) { return false; }
+      if (tab === 'list' && !e.library) { return false; }     // only designs the remote streams can cross-fade
+      if (cat && !(e.cats || []).includes(cat)) { return false; }
+      return !query || String(e.name || '').toLowerCase().includes(query);
+    });
   }
 
   // The row of categories. Tapping one shows only its designs; tapping it again, or "All", shows everything.
@@ -771,36 +867,50 @@
   }
 
   // ---- playlists: named lists, the same ones on every scene and in LED Studio ----
-  let plPicked = null, plForm = '', plHeld = 0, plKey = '';     // the playlist in hand; 'new' or 'rename' while a name is typed
+  let plPicked = null, plForm = '', plKey = '';     // the playlist in hand; 'new' or 'rename' while a name is typed
+  let plQueue, plPending = 0, plEpoch = 0, plError = '';
   const plAll = (s) => s.playlists || [];
   function plHand(s) {
     const all = plAll(s);
     return all.find((p) => p.id === plPicked) || all.find((p) => p.id === s.playlist.list) || all[0] || null;
   }
-  async function plSend(body) {
-    plHeld = Date.now();
+  async function plSend(body, playlist) {
+    const snapshot = JSON.stringify(body);
+    plPending++; plEpoch++; plError = '';
+    $('playlist-go').disabled = true;
     try {
-      const res = await fetch('api/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (res.status === 401) { location.reload(); return null; }
-      if (!res.ok) { throw new Error(await res.text()); }
-      const got = await res.json();
-      plHeld = Date.now();
-      if (got.saved) { plPicked = got.saved; }
-      if (state) { state.playlists = got.playlists; show(state); }
+      if (!plQueue) { plQueue = import('./playlist-edits.js').then(m => m.playlistQueue()); }
+      const submit = await plQueue;
+      const got = await submit(playlist, snapshot, async (payload, signal) => {
+        const res = await fetch('api/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal });
+        if (res.status === 401) { location.reload(); }
+        if (!res.ok) { throw new Error(await res.text()); }
+        return res.json();
+      });
+      if (got && got.saved && !playlist) { plPicked = got.saved; }
+      if (got && state && plPending === 1) { state.playlists = got.playlists; }
       return got;
     } catch (err) {
-      note.className = 'bad';
-      note.textContent = err.message && err.message.length < 160 && !/^</.test(err.message) ? err.message : 'That did not go through. Try again.';
+      plError = err.message && err.message.length < 160 && !/^</.test(err.message) ? err.message : 'That did not go through. Try again.';
       return null;
+    } finally {
+      plPending--; plEpoch++;
+      if (!plPending && state) {
+        show(state);
+        if (plError) { everyHeld = 0; refresh(); }
+      }
     }
   }
-  const plSave = (p, change) => plSend({ save: Object.assign({ id: p.id, name: p.name, seconds: p.seconds, category: p.category, effects: p.category ? [] : p.effects }, change) });
+  function plSave(p, change) {
+    Object.assign(p, change);
+    return plSend({ save: { id: p.id, name: p.name, seconds: p.seconds, category: p.category, effects: p.category ? [] : p.effects, ids: p.category ? [] : p.ids } }, p);
+  }
   function togglePick(id) {
     const hand = state && plHand(state), e = state && state.effects.find((x) => x.id === id);
     if (!state || !e) { return; }
     if (!hand) { note.className = ''; note.textContent = 'Tap New above to make a playlist first.'; return; }
     if (hand.category) { note.className = ''; note.textContent = 'This playlist plays everything in ' + hand.category + '. What is in a category is set in LED Studio.'; return; }
-    const at = hand.effects.indexOf(e.name);
+    const at = hand.ids.indexOf(e.id);
     if (at >= 0) { hand.effects.splice(at, 1); hand.ids.splice(at, 1); } else { hand.effects.push(e.name); hand.ids.push(e.id); }
     show(state);                                   // answer the tap straight away
     plSave(hand, { effects: hand.effects });
@@ -809,7 +919,7 @@
   // category's name has no line break in it), and the favorites' names: those that are on these lights and that a
   // playlist can play (an effect stored on the lights themselves cannot be part of one).
   const FROM_FAVORITES = String.fromCharCode(10) + 'favorites';
-  const favoriteNames = (s) => (s.favorites || []).map((id) => s.effects.find((e) => e.id === id)).filter((e) => e && e.library).map((e) => e.name);
+  const favoriteDesigns = (s) => (s.favorites || []).map((id) => s.effects.find((e) => e.id === id)).filter((e) => e && e.library);
   function drawPlaylistForm(s) {
     const hand = plHand(s), form = $('pl-form');
     form.hidden = !plForm;
@@ -829,7 +939,7 @@
     from.add(new Option('I will pick the designs', ''));
     // (a new playlist can start as the favorites: it takes them as they are now, in their order, and is then a
     // playlist like any other, to add to and take from)
-    const favs = favoriteNames(state), asFavs = new Option('Favorites', FROM_FAVORITES);
+    const favs = favoriteDesigns(state), asFavs = new Option('Favorites', FROM_FAVORITES);
     asFavs.disabled = !favs.length;
     from.add(asFavs);
     for (const c of state.categories || []) { from.add(new Option('Everything in ' + c, c)); }
@@ -837,12 +947,12 @@
     $('pl-name').focus();
   }
 
-  function build(s) {
+  function build(shown) {
     for (const el of list.querySelectorAll('.pic, .pic canvas')) { sight.unobserve(el); }
     list.textContent = '';
     cards.clear();
     for (const p of players) { if (!p.canvas.isConnected) { players.delete(p); } }   // the big preview up top keeps playing
-    for (const e of visible(s)) {
+    for (const e of shown) {
       const card = document.createElement('article');
       card.className = 'card';
       const play = document.createElement('button');
@@ -873,7 +983,7 @@
         play.addEventListener('click', () => togglePick(e.id));
         fav.addEventListener('click', () => togglePick(e.id));
       } else {
-        play.addEventListener('click', () => act('play', { id: e.id }, card));
+        play.addEventListener('click', () => act('play', { id: e.id, library: !!e.library }, card));
         fav.innerHTML = STAR;
         fav.addEventListener('click', () => {
           const on = fav.getAttribute('aria-pressed') !== 'true';
@@ -932,11 +1042,13 @@
   function showTitle(s) {
     const title = s.title || 'Lights';
     if ($('title-text').textContent !== title) { $('title-text').textContent = title; document.title = title; }
+    const build = s.version ? 'v' + s.version : '';
+    if ($('build-version').textContent !== build) { $('build-version').textContent = build; }
   }
 
-  function show(s) {
+  function show(s, playlistEpoch = plEpoch) {
     // A change to a playlist made here a moment ago is not undone by an answer that was already on its way.
-    if (state && s !== state && state.playlists && Date.now() - plHeld < 2500) { s.playlists = state.playlists; }
+    if (state && s !== state && state.playlists && (plPending || playlistEpoch !== plEpoch)) { s.playlists = state.playlists; }
     showTitle(s);
     drawCats(s);
     state = s;
@@ -950,7 +1062,7 @@
     const away = (s.devices || []).length > 0 && s.devices.every((d) => !d.online);
     now.textContent = away ? 'Not connected' : s.finding ? 'Showing the string ends' : s.previewing ? 'LED Studio is trying out a design' : (s.on ? 'On' : 'Off') + (s.leds ? ' · ' + s.leds.toLocaleString('en-US') + ' lights' : '') + (s.synced ? ' · in sync' : '');
     now.classList.toggle('on', s.on);
-    if (unfolded.panel && unfolded.id === s.scene && !$('scene-menu').hidden) { drawSceneDetails(unfolded.panel, s, s.scene); }
+    if (unfolded.panel && unfolded.id === s.scene && !unfolded.panel.querySelector('.busy')) { drawSceneDetails(unfolded.panel, s, s.scene); }
     drawHero(s, playing);
     if (s.on && s.sleep > 0) { now.append(' · off in ' + Math.max(1, Math.round(s.sleep / 60)) + ' min'); }
     $('more').classList.toggle('active', s.sleep > 0 || s.schedule.length > 0);
@@ -986,7 +1098,7 @@
     if (plTr.options.length !== s.transitions.length) { plTr.textContent = ''; for (const k of transitionsInOrder(s.transitions)) { plTr.add(new Option(TRANSITION_NAMES[k] || k, k)); } }
     if (Date.now() - moreHeld > 2500) { plTr.value = s.transition; }
     const go = $('playlist-go');
-    go.disabled = !picks.length;
+    go.disabled = !picks.length || !!plPending;
     go.textContent = playingIt ? 'Stop playlist' : 'Start playlist';
     go.classList.toggle('stop', playingIt);
     const count = picks.length + ' design' + (picks.length === 1 ? '' : 's');
@@ -998,9 +1110,12 @@
       : count + ' chosen. The numbers show the order.' + (other ? ' ' + other.name + ' is playing now.' : '');
     // Only rebuild the cards when the list itself changed, so previews keep playing between refreshes.
     const shown = visible(s);
-    const key = tab + '|' + cat + '|' + shown.map((e) => e.id + ':' + e.name + ':' + e.preview + ':' + e.editable).join('|');
-    // (while designs are being drawn again the cards are made anew only now and then, not for every one)
-    if (key !== listKey && (!redo.busy || Date.now() - redo.built > 15000)) { redo.built = Date.now(); listKey = key; build(s); }
+    // Switching tabs changes what a tap does. Only thumbnail refreshes may wait during a redraw.
+    const structure = JSON.stringify([tab, cat, shown.map(e => [e.id, e.name, e.editable, e.library])]);
+    const key = JSON.stringify(shown.map(e => e.preview));
+    if (structure !== listStructure || (key !== listKey && (!redo.busy || Date.now() - redo.built > 15000))) {
+      redo.built = Date.now(); listStructure = structure; listKey = key; build(shown);
+    }
     for (const [id, c] of cards) {
       const current = s.on && id === s.current, isFav = s.favorites.includes(id);
       c.card.classList.toggle('current', current);
@@ -1019,40 +1134,54 @@
       c.fav.setAttribute('aria-label', (isFav ? 'Remove ' : 'Add ') + c.name + (isFav ? ' from favorites' : ' to favorites'));
     }
     if (s.setup === false) { note.className = ''; note.textContent = 'The lights have not been set up yet. Open LED Studio on a computer and follow the setup there.'; }
+    else if (tab === 'list' && plError) { note.className = 'bad'; note.textContent = plError; }
     else if (s.problems.length) { note.className = 'bad'; note.textContent = s.problems.join('\n'); }
-    else if (toRedo(s).length) { note.className = ''; note.textContent = 'Redrawing designs for the new map: ' + (redo.busy ? redo.left : toRedo(s).length) + ' left'; }
-    else if (s.stale) { note.className = ''; note.textContent = (s.stale === 1 ? '1 design was' : s.stale + ' designs were') + ' made for the old map. Open LED Studio on a computer to redraw ' + (s.stale === 1 ? 'it.' : 'them.'); }
+    else if (toRedo(s).length) { note.className = ''; note.textContent = 'Updating designs · ' + (redo.busy && redo.scene === s.scene ? redo.left : toRedo(s).length) + ' left'; }
+    else if (s.stale) { note.className = ''; note.textContent = 'Open LED Studio on a computer to update ' + s.stale + (s.stale === 1 ? ' design.' : ' designs.'); }
     else if (!s.effects.length) { note.className = ''; note.textContent = 'No designs yet.'; }
+    else if (!shown.length && !search.hidden && search.value.trim()) { note.className = ''; note.textContent = 'No matching presets.'; }
     else if (!shown.length && cat) { note.className = ''; note.textContent = 'Nothing in ' + cat + (tab === 'fav' ? ' among your favorites.' : ' yet.'); }
     else if (!shown.length && tab === 'list') { note.className = ''; note.textContent = 'No designs to choose from yet.'; }
     else if (!shown.length) { note.className = ''; note.textContent = 'No favorites yet. Tap the star on a design to keep it here.'; }
     else if (tab === 'list' && s.effects.some((e) => !e.library)) { note.className = ''; note.textContent = 'Effects stored on the lights cannot be part of a playlist.'; }
     else { note.className = ''; note.textContent = ''; }
     // Designs made for an older map are drawn again without being asked (redrawOld).
-    if (!redo.busy && Date.now() >= redo.restUntil && s.setup !== false && !mapping() && toRedo(s).length) { setTimeout(redrawOld, 0); }
+    if (!redo.busy && Date.now() >= redo.restUntil && !mapping() && (redo.pending.size || (s.setup !== false && toRedo(s).length))) { setTimeout(redrawOld, 0); }
   }
 
-  let latest = 0;
+  let latest = 0, refreshing = false, refreshAgain = false;
   async function refresh() {
     if (busy || document.hidden) { return; }
-    const mine = ++latest;
+    // A slow scene can take longer than the polling interval. Finish this read before starting the next.
+    if (refreshing) { refreshAgain = true; return; }
+    refreshing = true;
+    const mine = ++latest, epoch = plEpoch;
+    const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 30000);
     try {
-      const res = await fetch('api/state');
-      if (res.status === 401) { location.reload(); return; }      // a PIN has been set: the reload shows the keypad
+      const res = await fetch('api/state', { headers: state?.scene ? { 'X-Scene': state.scene } : {}, signal: giveUp.signal });
+      if (res.status === 401 || res.status === 409) { location.reload(); return; }
+      if (!res.ok) { throw new Error('Cannot read this scene.'); }
       const s = await res.json();
-      if (mine === latest) { show(s); }
-    } catch (err) { note.className = 'bad'; note.textContent = 'Cannot reach the server.'; }
+      if (mine === latest) { show(s, epoch); }
+    } catch (err) {
+      if (mine === latest) { note.className = 'bad'; note.textContent = 'Cannot reach the server.'; }
+    } finally {
+      clearTimeout(timer); refreshing = false;
+      if (refreshAgain) { refreshAgain = false; refresh(); }
+    }
   }
 
   // Small changes (sliders, favorites): send, and take the newest answer.
-  async function post(what, body) {
-    const mine = ++latest;
+  async function post(what, body, scene = state?.scene) {
+    if (!scene || scene !== state?.scene) { return; }
+    const mine = ++latest, epoch = plEpoch;
     const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 20000);      // never leave the buttons waiting for good
     try {
-      const res = await fetch('api/' + what, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: giveUp.signal });
+      const res = await fetch('api/' + what, { method: 'POST', headers: { 'X-Scene': scene, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: giveUp.signal });
       if (res.status === 401) { location.reload(); return; }
+      if (!res.ok) { throw new Error('Action failed.'); }
       const s = await res.json();
-      if (mine === latest && s.effects) { show(s); }
+      if (mine === latest && s.effects && s.scene === scene) { show(s, epoch); }
     } catch (err) { note.className = 'bad'; note.textContent = 'That did not go through. Try again.'; }
     finally { clearTimeout(timer); }
   }
@@ -1071,7 +1200,48 @@
   const ed = { design: null, layout: null, settings: null, sig: '', anim: null, worker: null, run: 0, player: null, timer: 0, saving: false };
   const edStatus = (text, bad) => { $('ed-status').textContent = text; $('ed-status').className = bad ? 'bad' : ''; };
 
+  // A server can stop responding after the headers arrive. Bound the entire
+  // read, including the response body, while the editor is locked for saving.
+  async function saveStep(run, ms = 30000) {
+    const controller = new AbortController();
+    let timer;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error('The server took too long. Check the connection and try again.'));
+        controller.abort();
+      }, ms);
+    });
+    try { return await Promise.race([run(controller.signal), timeout]); }
+    finally { clearTimeout(timer); }
+  }
+
+  function readSavedDesign(scene, id) {
+    return saveStep(async signal => {
+      const res = await fetch('api/design/' + encodeURIComponent(id), { headers: { 'X-Scene': scene }, signal });
+      if (res.status === 404) { return null; }
+      if (!res.ok) { throw new Error('Could not read this design.'); }
+      return res.json();
+    });
+  }
+
+  async function readLayout(scene) {
+    const L = await saveStep(async signal => {
+      const res = await fetch('layout.json?t=' + Date.now(), { headers: { 'X-Scene': scene }, signal });
+      if (!res.ok) { throw new Error('Could not read the map.'); }
+      return res.json();
+    });
+    if (!L.revision) { throw new Error('Reload the map and try again.'); }
+    return { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings,
+      tall: L.tall, revision: L.revision, memberKeys: L.memberKeys, playbackFps: L.playbackFps };
+  }
+  // Each destination supplies its own rate. A synced device may use a different one.
+  const drawTarget = (layout, fps) => ({
+    memberKeys: layout.memberKeys, devices: layout.devices.map(({ offset, leds }) => ({ offset, leds })),
+    liveFps: layout.playbackFps, maxFrameRate: layout.playbackFps || fps || 12, movieCapacity: 2000
+  });
+
   async function openEditor(e) {
+    const scene = state.scene;
     const mine = ++ed.run;                       // so a slow answer for a design that has since been closed is dropped
     $('ed-name').textContent = e.name;
     $('ed-controls').textContent = '';
@@ -1080,16 +1250,12 @@
     $('editor').hidden = false;
     document.body.style.overflow = 'hidden';
     edStatus('Loading…');
-    ed.settings = null; ed.sig = ''; ed.anim = null; ed.design = null;
+    ed.settings = null; ed.sig = ''; ed.anim = null; ed.design = null; ed.pendingCopy = null;
     try {
-      {                                            // (read each time: the map or its height may have changed since)
-        const L = await (await fetch('layout.json')).json();
-        ed.layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
-        if (!shapeLib) { shapeLib = await import('./shape.js'); }
-      }
-      const res = await fetch('api/design/' + encodeURIComponent(e.id));
-      if (!res.ok) { throw new Error('missing'); }
-      const design = await res.json();
+      const layout = await readLayout(scene);
+      if (!shapeLib) { shapeLib = await import('./shape.js'); }
+      const design = await readSavedDesign(scene, e.id);
+      if (!design) { throw new Error('missing'); }
       if (mine !== ed.run) { return; }
       if (/^var composition = \{.*"room":true/m.test(design.script || '')) {
         ed.design = null;                                     // nothing here can draw it again: Reset and Save stay out of it
@@ -1097,7 +1263,9 @@
         edStatus('This effect covers your whole scene, so it is changed in LED Studio (Effect Wizard), not here.');
         return;
       }
-      ed.design = design;
+      ed.scene = scene; ed.layout = layout; ed.design = design;
+      ed.savedSeconds = design.liveSeconds;
+      ed.timing = null;
       generate(ed.design.settings);
     } catch (err) { if (mine === ed.run) { edStatus('This design cannot be edited here.', true); } }
   }
@@ -1114,6 +1282,14 @@
 
   // Runs the design's script with the chosen settings and shows the result in the sheet.
   function generate(overrides) {
+    clearTimeout(ed.timer);
+    // Migrated recordings can be shorter than the original script. Keep that
+    // timing through color edits, unless the user changes the loop controls.
+    const timing = list => JSON.stringify((list || []).filter(s => s && /^(speed|seconds|duration)$/i.test(s.paramName))
+      .map(s => [s.paramName, s.defaultValue]));
+    ed.liveSeconds = ed.timing === null || timing(overrides) === ed.timing ? ed.savedSeconds : undefined;
+    ed.anim = null;
+    $('ed-save').disabled = true; $('ed-copy').disabled = true;
     if (ed.worker) { ed.worker.terminate(); }
     const mine = ++ed.run;
     const worker = ed.worker = new Worker('effect-worker.js');
@@ -1125,6 +1301,7 @@
       const m = ev.data;
       if (m.type === 'error') { edStatus('This design hit a problem: ' + m.message, true); window.reportProblem('design', m.message, 'adjusting a design'); return; }
       ed.anim = { fps: m.fps, frames: m.frameCount, count: m.ledCount, data: new Uint8Array(m.data) };
+      if (ed.timing === null) { ed.timing = timing(m.settings); }
       // Keep the settings the controls on screen are wired to; swapping in the copy that came back left the
       // sliders changing an old copy, so only the first change ever took effect.
       if (!ed.settings || edSig(m.settings) !== ed.sig) { ed.settings = m.settings; }
@@ -1137,9 +1314,13 @@
       edStatus((m.frameCount / m.fps).toFixed(0) + ' second loop. Save to put it on the lights.');
     };
     worker.onerror = () => { if (mine === ed.run) { clearTimeout(giveUp); edStatus('This design could not be drawn on this phone.', true); } };
-    worker.postMessage({ script: ed.design.script, coords: ed.layout.coords, maxFrameRate: ed.design.fps || 12, movieCapacity: 2000, profile: profileFor(ed.layout), overrides: overrides || null });
+    worker.postMessage({ script: ed.design.script, coords: ed.layout.coords, ...drawTarget(ed.layout, ed.design.fps),
+      liveSeconds: ed.liveSeconds, profile: profileFor(ed.layout), overrides: overrides || null });
   }
   function regenerateSoon() {
+    ed.run++;
+    ed.anim = null;
+    if (ed.worker) { ed.worker.terminate(); ed.worker = null; }
     $('ed-save').disabled = true; $('ed-copy').disabled = true;
     clearTimeout(ed.timer);
     ed.timer = setTimeout(() => generate(ed.settings), 250);
@@ -1238,33 +1419,8 @@
     return { v: 2, fps: +(a.fps / stepFrame).toFixed(3), frames, count: leds.length, xy, bytes };
   }
 
-  // Turns the design into what each controller needs: its own LEDs, corrected for how LEDs respond (gamma 2.5),
-  // one controller after another. The four-color string takes white first.
   // The kind of lights a scene has, for the effects drawn for it: with a white LED of their own (RGBW) if any device has one.
   const profileFor = (layout) => (layout && (layout.devices || []).some((d) => d.profile === 'RGBW') ? 'rgbw' : 'rgb');
-  function controllerBytes(a, layout = ed.layout) {
-    const lut = new Uint8Array(256);
-    for (let v = 0; v < 256; v++) { lut[v] = Math.floor(Math.pow(v / 255, 2.5) * 255); }
-    const n = a.count, parts = [];
-    let total = 0;
-    for (const d of layout.devices) {
-      const four = d.profile === 'RGBW', per = four ? 4 : 3, out = new Uint8Array(a.frames * d.leds * per);
-      for (let f = 0, o = 0; f < a.frames; f++) {
-        let s = (f * n + d.offset) * 4;
-        for (let i = 0; i < d.leds; i++, s += 4) {
-          const r = a.data[s], g = a.data[s + 1], b = a.data[s + 2], w = a.data[s + 3];
-          if (four) { out[o++] = lut[w]; out[o++] = lut[r]; out[o++] = lut[g]; out[o++] = lut[b]; }
-          else { out[o++] = lut[Math.min(255, r + w)]; out[o++] = lut[Math.min(255, g + (w * 178 >> 8))]; out[o++] = lut[Math.min(255, b + (w * 111 >> 8))]; }      // (no white LED: its warm white is made from the three)
-        }
-      }
-      parts.push(out); total += out.length;
-    }
-    const all = new Uint8Array(total);
-    let at = 0;
-    for (const part of parts) { all.set(part, at); at += part.length; }
-    return all;
-  }
-
   function newId() {
     const b = new Uint8Array(16);
     crypto.getRandomValues(b);
@@ -1273,78 +1429,97 @@
   }
 
   // asNew: keep the original as it is and store this version as a separate design under another name.
+  function savingDesign(saving) {
+    ed.saving = saving;
+    $('ed-controls').inert = saving;
+    for (const id of ['ed-reset', 'as-new-go', 'as-new-name', 'ed-save', 'ed-copy']) { $(id).disabled = saving; }
+  }
+
   async function saveDesign(asNew) {
-    const a = ed.anim;
+    let a = ed.anim;
     let d = ed.design;
     if (!a || !d || ed.saving || !ed.player) { return; }
-    const p = ed.player.p;
     if (asNew) {
       const name = $('as-new-name').value.trim();
       if (!name) { edStatus('Give the new design a name.', true); $('as-new-name').focus(); return; }
-      if (state && state.effects.some((e) => e.name.toLowerCase() === name.toLowerCase())) { edStatus('There is already a design called that.', true); return; }
-      d = { id: newId(), name, script: d.script, fps: d.fps, isNew: true };
+      // An upload can succeed even if its reply is lost. Retry that same copy,
+      // including when a poll already shows it, instead of creating a duplicate.
+      const retry = ed.pendingCopy?.design.name === name ? ed.pendingCopy.design : null;
+      if (state && state.effects.some((e) => e.id !== retry?.id && e.name.toLowerCase() === name.toLowerCase())) { edStatus('There is already a design called that.', true); return; }
+      d = retry || { id: newId(), name, script: d.script, fps: d.fps, isNew: true };
     }
-    ed.saving = true;
-    $('ed-save').disabled = true; $('ed-copy').disabled = true;
+    savingDesign(true);
     edStatus('Saving…');
     try {
-      // (to: another set of lights, named for this one request, where the change goes on a whole sync group)
-      const send = async (path, body, type, to) => {
-        const res = await fetch(path, { method: 'POST', headers: Object.assign(type ? { 'Content-Type': type } : {}, to || {}), body });
-        if (!res.ok) { throw new Error((await res.json().catch(() => ({}))).error || 'The remote refused it.'); }
-      };
-      const id = encodeURIComponent(d.id);
-      await send('api/library/' + id + '?name=' + encodeURIComponent(d.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a), 'application/octet-stream');
-      let bin = '';
-      for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
-      await send('api/preview/' + id, JSON.stringify({ v: p.v || 1, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
-      await send('api/settings/' + id, JSON.stringify(ed.settings), 'application/json');
-      if (d.isNew) { await send('api/script/' + id, d.script, 'text/plain'); }    // the script goes last: it is what makes the copy editable
-      // Lights in a sync group play as one, so the change goes on every other set of lights in this one's group
-      // too. A design is colors for every light, worked out from where each light is: it is drawn again for each
-      // set's own lights, with the same settings, and saved there as it was here.
-      const here = (state && state.scenes || []).find((sc) => sc.id === state.scene);
-      const others = here && here.group ? state.scenes.filter((sc) => sc.group === here.group && sc.id !== here.id && sc.devices) : [];
+      const here = state?.scenes.find(sc => sc.id === ed.scene);
+      if (!here || state.scene !== ed.scene) { throw new Error('The selected lights changed. Reopen the editor.'); }
+      const others = here.group ? state.scenes.filter(sc => sc.group === here.group && sc.id !== here.id && sc.devices) : [];
+      const settings = JSON.parse(JSON.stringify(ed.settings || []));
+      const { publishDesign } = await saveStep(() => import('./publish.js'));
+      const publish = (scene, layout, info, animation, preview) =>
+        saveStep(signal => publishDesign('api/publish', scene, layout, info, animation, preview, '', '', signal), 90000);
+      const meta = { id: d.id, name: d.name, script: d.script, settings };
+      if (asNew && d === ed.pendingCopy?.design) {
+        const saved = await readSavedDesign(ed.scene, d.id);
+        if (saved && (saved.name !== d.name || saved.script !== d.script ||
+                      JSON.stringify(saved.settings || []) !== JSON.stringify(ed.pendingCopy.settings))) {
+          throw new Error('This copy changed. Reopen it before saving.');
+        }
+      }
+      if (asNew) { ed.pendingCopy = { design: d, settings }; }
+      try {
+        await publish(ed.scene, ed.layout, meta, a, ed.player.p);
+      } catch (err) {
+        // The frame rate can change in Studio while the editor is open. Retry
+        // once with the same choices only if the lights and map still match.
+        if (err.status !== 409 || !ed.layout.playbackFps) { throw err; }
+        const layout = await readLayout(ed.scene);
+        if (!layout.playbackFps || layout.playbackFps === ed.layout.playbackFps ||
+            !layout.memberKeys?.length || JSON.stringify(layout.memberKeys) !== JSON.stringify(ed.layout.memberKeys) ||
+            layout.coords.length !== ed.layout.coords.length || !layout.coords.every((v, i) => v === ed.layout.coords[i])) { throw err; }
+        a = await drawAgain(d.script, layout, d.fps, settings, ed.liveSeconds);
+        const p = buildPreview(a, layout);
+        await publish(ed.scene, layout, meta, a, p);
+        ed.layout = layout; ed.anim = a;
+        Object.assign(ed.player, { p, bytes: p.bytes, shown: -1, started: performance.now() });
+      }
+      if (asNew) {
+        // A failed sync can be retried from this sheet. Keep editing the saved copy.
+        ed.design = d; ed.pendingCopy = null;
+        $('ed-name').textContent = d.name;
+        $('as-new').hidden = true;
+      }
       const missed = [];
       for (const other of others) {
         edStatus(`Saving… ${other.name}`);
         try {
-          const to = { 'X-Scene': other.id };
-          const got = await fetch('layout.json?t=' + Date.now(), { headers: to });
-          if (!got.ok) { throw new Error('no map'); }
-          const L = await got.json();
-          const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
-          const had = await fetch('api/design/' + id, { headers: to });
-          const theirs = had.ok ? await had.json() : null;                     // (their own copy of it, if they have one)
-          const b = await drawAgain(d.script, layout, (theirs && theirs.fps) || d.fps || a.fps, ed.settings), q = buildPreview(b, layout);
-          await send('api/library/' + id + '?name=' + encodeURIComponent(d.name) + '&fps=' + b.fps + '&frames=' + b.frames, controllerBytes(b, layout), 'application/octet-stream', to);
-          let packed = '';
-          for (let i = 0; i < q.bytes.length; i += 0x8000) { packed += String.fromCharCode.apply(null, q.bytes.subarray(i, i + 0x8000)); }
-          await send('api/preview/' + id, JSON.stringify({ v: q.v || 1, fps: q.fps, frames: q.frames, count: q.count, xy: q.xy, rgb: btoa(packed) }), 'application/json', to);
-          await send('api/settings/' + id, JSON.stringify(ed.settings), 'application/json', to);
-          if (!theirs || theirs.script !== d.script) { await send('api/script/' + id, d.script, 'text/plain', to); }
+          const layout = await readLayout(other.id);
+          const theirs = await readSavedDesign(other.id, d.id);
+          const fallback = theirs?.fps || (ed.layout.playbackFps ? 12 : d.fps || a.fps);
+          const b = await drawAgain(d.script, layout, fallback, settings, layout.playbackFps ? ed.liveSeconds : undefined);
+          const sync = { from: here.id, group: here.group, source: here.syncMark, target: other.syncMark };
+          await publish(other.id, layout, { ...meta, sync }, b, buildPreview(b, layout));
         } catch (err) {
           missed.push(other.name);
           window.reportProblem('design', d.name + ' on ' + other.name + ': ' + (err && err.message || err), 'saving a design on the rest of its sync group');
         }
       }
-      ed.saving = false;
       if (missed.length) {                         // (saved here; the sheet stays, to try the others again)
-        $('ed-save').disabled = false; $('ed-copy').disabled = false;
         edStatus('Saved. Not on ' + missed.join(', ') + '.', true);
         refresh();
         return;
       }
-      closeEditor();
-      refresh();
     } catch (err) {
-      ed.saving = false;
-      $('ed-save').disabled = false; $('ed-copy').disabled = false;
       edStatus('Could not save: ' + err.message, true);
+      return;
+    } finally {
+      savingDesign(false);
     }
+    closeEditor();
+    refresh();
   }
 
-  // ---- designs made for an older map of the lights, drawn again here ----
+  // ---- designs made for an older map or frame rate, drawn again here ----
   // A design is colors for every light, worked out from where each light is: after the lights have been mapped
   // again it still plays, but not as it was meant to look. Whenever this page finds such designs it draws them
   // again by itself, one at a time, in the background: each design's script is run for the new map with the
@@ -1354,11 +1529,11 @@
   // design it is taking (api/redraw), so none is drawn twice. LED Studio does the same whenever it is opened.
   // (An effect made for the whole scene is left to LED Studio: drawn here for this set of lights alone it would no
   // longer fit the others. So is a design this page cannot draw: the server is told, and it is not tried again.)
-  const redo = { busy: false, left: 0, restUntil: 0, built: 0, by: '' };
+  const redo = { busy: false, scene: null, pending: new Set(), left: 0, restUntil: 0, built: 0, by: '' };
   try { redo.by = sessionStorage.getItem('led-redo') || ''; if (!redo.by) { redo.by = Math.random().toString(36).slice(2, 12); sessionStorage.setItem('led-redo', redo.by); } } catch (err) { redo.by = Math.random().toString(36).slice(2, 12); }
-  const toRedo = (s) => s.effects.filter((e) => e.old && e.editable && !e.skip);
+  const toRedo = (s) => s.effects.concat(s.redraw || []).filter((e) => e.old && e.editable && !e.skip && !e.room);
   const mapping = () => !!document.getElementById('map-sheet');       // (the lights are being mapped: the map is about to change)
-  function drawAgain(script, layout, fps, settings) {
+  function drawAgain(script, layout, fps, settings, liveSeconds) {
     return new Promise((ok, no) => {
       const worker = new Worker('effect-worker.js');
       const giveUp = setTimeout(() => { worker.terminate(); no(new Error('took too long')); }, 90000);
@@ -1369,21 +1544,35 @@
         ok({ fps: m.fps, frames: m.frameCount, count: m.ledCount, data: new Uint8Array(m.data) });
       };
       worker.onerror = () => { clearTimeout(giveUp); worker.terminate(); no(new Error('could not be drawn')); };
-      worker.postMessage({ script, coords: layout.coords, maxFrameRate: fps || 12, movieCapacity: 2000, profile: profileFor(layout), overrides: settings || null });
+      worker.postMessage({ script, coords: layout.coords, ...drawTarget(layout, fps), liveSeconds, profile: profileFor(layout), overrides: settings || null });
     });
   }
   async function redrawOld() {
     if (redo.busy || !state || mapping()) { return; }
-    const todo = toRedo(state), map = state.map;
-    if (!todo.length) { return; }
-    redo.busy = true; redo.left = todo.length;
-    let drawn = 0, refused = 0;
+    // Mapping and the gear can change lights other than those currently selected.
+    const scene = redo.pending.values().next().value || state.scene;
+    const headers = { 'X-Scene': scene };
+    redo.busy = true;
+    redo.scene = scene;
+    redo.pending.delete(scene);
+    let finished = false, drawn = 0, refused = 0;
     try {
-      const L = await (await fetch('layout.json?t=' + Date.now())).json();
-      const layout = { coords: Float64Array.from(L.coords), devices: L.devices, count: L.ledCount, strings: L.strings, tall: L.tall };
+      const status = await fetch('api/redraw', { headers });
+      if (status.status === 409) { finished = true; return; } // explicit scene no longer exists
+      if (!status.ok) { throw new Error('Scene unavailable'); }
+      const source = await status.json(), todo = toRedo(source), map = source.map;
+      if (!todo.length) { finished = true; return; }
+      const playing = todo.findIndex((e) => e.id === source.current);
+      if (playing > 0) { todo.unshift(...todo.splice(playing, 1)); }
+      redo.left = todo.length;
+      const changed = () => mapping() || !state || redo.pending.has(scene) || (state.scene === scene && state.map !== map);
+      const layout = await readLayout(scene);
+      if (map !== layout.revision) { throw new Error('Map changed'); }
+      const { publishDesign } = await import('./publish.js');
       if (!shapeLib) { shapeLib = await import('./shape.js'); }
       const send = async (path, body, type) => {
-        const res = await fetch(path, { method: 'POST', headers: { 'Content-Type': type }, body });
+        const res = await fetch(path, { method: 'POST', headers: { ...headers, 'X-Map-Mark': map, 'Content-Type': type }, body });
+        if (res.status === 409) { redo.pending.add(scene); throw new Error('Map changed'); }
         if (!res.ok) { throw new Error('refused'); }
         return res;
       };
@@ -1391,37 +1580,52 @@
       for (const e of todo) {
         // (the lights are being mapped again, or have been since this began: what is drawn from here on would be
         // for a map that is gone. It is taken up afresh, for the new map, the next time round.)
-        if (mapping() || !state || state.map !== map) { break; }
+        if (changed()) { break; }
         redo.left = Math.max(1, todo.length - todo.indexOf(e));
         let mine = false;
-        try { mine = (await say({ id: e.id })).ok; } catch (err) { break; }      // (the server is not answering: later)
+        try { mine = (await say({ id: e.id, generation: e.generation })).ok; } catch (err) { break; }      // (the server is not answering: later)
         if (!mine) { if (++refused >= 4) { break; } continue; }                  // (another page is drawing this one; after a few such, it has them all in hand)
         refused = 0;
+        const res = await fetch('api/design/' + encodeURIComponent(e.id), { headers });
+        if (!res.ok && res.status !== 404) { throw new Error('Design unavailable'); }
+        const design = res.ok ? await res.json() : null;
+        let a;
         try {
-          const res = await fetch('api/design/' + encodeURIComponent(e.id));
-          if (!res.ok) { throw new Error('its script is missing'); }
-          const design = await res.json();
-          if (/^var composition = \{.*"room":true/m.test(design.script || '')) { throw new Error('made for the whole scene'); }
-          const a = await drawAgain(design.script, layout, design.fps, design.settings), p = buildPreview(a, layout), id = encodeURIComponent(e.id);
-          if (mapping() || !state || state.map !== map) { break; }
-          await send('api/library/' + id + '?name=' + encodeURIComponent(design.name || e.name) + '&fps=' + a.fps + '&frames=' + a.frames, controllerBytes(a, layout), 'application/octet-stream');
-          let bin = '';
-          for (let i = 0; i < p.bytes.length; i += 0x8000) { bin += String.fromCharCode.apply(null, p.bytes.subarray(i, i + 0x8000)); }
-          await send('api/preview/' + id, JSON.stringify({ v: 2, fps: p.fps, frames: p.frames, count: p.count, xy: p.xy, rgb: btoa(bin) }), 'application/json');
-          drawn++;
+          if (!design?.script) { throw new Error('its script is missing'); }
+          if (/^var composition = \{.*"room":true/m.test(design.script)) { throw new Error('made for the whole scene'); }
+          a = await drawAgain(design.script, layout, design.fps, design.settings, design.liveSeconds);
         } catch (err) {
+          if (changed()) { break; }
           if (!/whole scene/.test(err.message)) { window.reportProblem('design', e.name + ': ' + (err && err.message || err), 'drawing a design again for a new map'); }
-          try { await say({ id: e.id, failed: true }); } catch (err2) { /* it is tried again another time */ }
+          await say({ id: e.id, failed: true });
+          continue;
         }
+        if (changed()) { break; }
+        // A failed upload is retryable. Only a script that failed to draw is skipped for this map.
+        await publishDesign('api/publish', scene, layout, { id: e.id, name: design.name || e.name,
+          script: design.script, settings: design.settings || [] }, a, buildPreview(a, layout), '', redo.by);
+        drawn++;
         if (state) { show(state); }
       }
-    } catch (err) { /* the map could not be fetched: tried again in a while */ }
-    redo.busy = false;
-    if (!drawn) { redo.restUntil = Date.now() + 20000; }           // (nothing for this page to do just now: other pages have it in hand)
-    refresh();
+    } catch (err) {
+      redo.restUntil = Date.now() + 20000;
+    } finally {
+      // A claim only means someone is working on it. Retire the scene after a clean status read.
+      if (!finished && !redo.pending.has(scene)) {
+        redo.pending.add(scene);
+        if (!drawn) { redo.restUntil = Date.now() + 20000; }
+      }
+      redo.busy = false;
+      redo.scene = null;
+      refresh();
+    }
   }
   // (a map kept on this phone a moment ago, mapview.js says: seen to at once)
-  window.addEventListener('led-map-kept', () => { redo.restUntil = 0; refresh(); });
+  window.addEventListener('led-map-kept', (ev) => {
+    if (ev.detail && ev.detail.scene) { redo.pending.add(ev.detail.scene); }
+    redo.restUntil = 0;
+    refresh();
+  });
 
   $('ed-close').addEventListener('click', closeEditor);
   $('ed-save').addEventListener('click', () => saveDesign(false));
@@ -1431,7 +1635,7 @@
   });
   $('as-new-go').addEventListener('click', () => saveDesign(true));
   $('as-new-name').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') { saveDesign(true); } });
-  $('ed-reset').addEventListener('click', () => { if (ed.design) { ed.sig = ''; ed.settings = null; generate(null); } });
+  $('ed-reset').addEventListener('click', () => { if (ed.design) { ed.sig = ''; ed.settings = null; ed.savedSeconds = undefined; generate(null); } });
   $('editor').addEventListener('click', (ev) => { if (ev.target === $('editor')) { closeEditor(); } });
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('editor').hidden) { closeEditor(); } });
 
@@ -1441,6 +1645,7 @@
   const transitionsInOrder = (list) => [...list].sort((a, b) => (b === 'random') - (a === 'random'));
   const X_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
   let moreHeld = 0, schedKey = null, storedKey = null;
+  let schedRevision, schedScene, schedSaving = false, schedInvalid = false;
 
   const DAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'], DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
   function schedChoices(s) {
@@ -1454,17 +1659,42 @@
       const [action, what] = row.querySelector('select').value.split('|');
       const days = [...row.querySelectorAll('.days button')].map((b, i) => (b.getAttribute('aria-pressed') === 'true' ? i : -1)).filter((i) => i >= 0);
       return { time: row.querySelector('input[type="time"]').value, action, what, days, paused: !row.querySelector('.switch input').checked };
-    }).filter((e) => /^\d\d:\d\d$/.test(e.time));
+    });
   }
-  function sendSchedule() {
+  async function sendSchedule() {
+    if (schedSaving || !schedRevision || schedScene !== state?.scene) { return; }
     // The times are kept in the order they come round in a day.
     const box = $('sched-list'), rows = [...box.querySelectorAll('.sched')];
     rows.sort((a, b) => a.querySelector('input[type="time"]').value.localeCompare(b.querySelector('input[type="time"]').value)).forEach((r) => box.append(r));
     const entries = schedRead();
-    moreHeld = Date.now();
-    schedKey = JSON.stringify(entries) + '|' + (state ? plAll(state) : []).map((p) => p.id + ':' + p.name).join('|');
-    if (state) { state.schedule = entries; }
-    post('schedule', { entries });
+    const status = $('sched-note');
+    schedInvalid = entries.some((e) => !/^\d\d:\d\d$/.test(e.time));
+    if (schedInvalid) { status.textContent = 'Enter a time for each event.'; return; }
+    schedSaving = box.inert = $('sched-add').disabled = true;
+    status.textContent = '';
+    const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 20000);
+    try {
+      // Compare against the rows the user edited, even if a poll has already returned newer times.
+      const res = await fetch('api/schedule', { method: 'POST', signal: giveUp.signal,
+        headers: { 'Content-Type': 'application/json', 'X-Scene': schedScene },
+        body: JSON.stringify({ revision: schedRevision, entries }) });
+      if (res.status === 401) { location.reload(); return; }
+      const kept = await res.json();
+      if (schedScene !== state?.scene) { return; }
+      if (!kept.scheduleRevision) { throw new Error(); }
+      ++latest;
+      state.schedule = kept.schedule;
+      state.scheduleRevision = kept.scheduleRevision;
+      if (!res.ok) { status.textContent = kept.error; }
+    } catch {
+      status.textContent = 'Could not save the schedule. Check the times and try again.';
+      refresh();
+    } finally {
+      clearTimeout(timer);
+      schedSaving = box.inert = $('sched-add').disabled = false;
+      schedKey = null; moreHeld = 0;
+      if (state) { drawMore(state); }
+    }
   }
   function addSchedRow(s, entry) {
     const row = document.createElement('div');
@@ -1476,6 +1706,7 @@
     for (const [value, label] of schedChoices(s)) { what.add(new Option(label, value)); }
     what.value = entry.action + '|' + (entry.what || '');
     if (what.selectedIndex < 0 && entry.what === 'playlist') { what.add(new Option('Start the playlist last used', 'on|playlist')); what.value = 'on|playlist'; }
+    if (what.selectedIndex < 0 && entry.what) { what.add(new Option('Unavailable on these lights', 'on|' + entry.what, false, true)); }
     if (what.selectedIndex < 0) { what.value = entry.action === 'off' ? 'off|' : 'on|'; }
     const remove = document.createElement('button');
     remove.type = 'button'; remove.className = 'remove'; remove.innerHTML = X_ICON; remove.setAttribute('aria-label', 'Remove this time');
@@ -1522,8 +1753,10 @@
       if (tr.options.length !== s.transitions.length) { tr.textContent = ''; for (const k of transitionsInOrder(s.transitions)) { tr.add(new Option(TRANSITION_NAMES[k] || k, k)); } }
       tr.value = s.transition;
     }
-    const key = JSON.stringify(s.schedule) + '|' + plAll(s).map((p) => p.id + ':' + p.name).join('|');
-    if (key !== schedKey && settled) {
+    const key = s.scheduleRevision + '|' + plAll(s).map((p) => p.id + ':' + p.name).join('|');
+    if (key !== schedKey && settled && !schedSaving && !schedInvalid) {
+      schedScene = s.scene;
+      schedRevision = s.scheduleRevision;
       schedKey = key;
       $('sched-list').textContent = '';
       for (const e of s.schedule) { addSchedRow(s, e); }
@@ -1548,7 +1781,12 @@
       }
     }
   }
-  function openMore() { if (!state) { return; } schedKey = null; moreHeld = 0; $('more-sheet').hidden = false; document.body.style.overflow = 'hidden'; drawMore(state); refresh(); }
+  function openMore() {
+    if (!state) { return; }
+    schedKey = null; moreHeld = 0; schedInvalid = false;
+    $('sched-note').textContent = '';
+    $('more-sheet').hidden = false; document.body.style.overflow = 'hidden'; drawMore(state); refresh();
+  }
   function closeMore() { $('more-sheet').hidden = true; document.body.style.overflow = ''; }
 
   // Light or dark: this page's own choice, kept on this device (LED Studio keeps its own).
@@ -1571,35 +1809,141 @@
   $('transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('transition').value }); });
   $('pl-transition').addEventListener('change', () => { moreHeld = Date.now(); post('transition', { type: $('pl-transition').value }); });
   $('sched-add').addEventListener('click', () => { if (state) { addSchedRow(state, { time: '17:00', action: 'on', what: '' }); drawSchedEmpty(); sendSchedule(); } });
-  $('map-open').addEventListener('click', async () => {
+  async function openMap(resume) {
     // the mapping screen is a file of its own, fetched only when it is asked for
     try {
       // (afresh each time: this page stays open for days, and the mapper must not be the one it happened to load then)
       const mapper = await import('./mapview.js?fresh=' + Date.now());
       closeMore();
-      mapper.openMapper();
+      await mapper.openMapper(resume);
     } catch (err) {
       $('map-note').textContent = 'The mapping screen could not be fetched. Try again.';
     }
-  });
+  }
+  $('map-open').addEventListener('click', () => openMap());
   document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape' && !$('more-sheet').hidden) { closeMore(); } });
-  if (location.hash === '#map') {                           // sent here from the standard address to map the lights: straight to it
+  if (location.hash === '#map' || location.hash.startsWith('#map=')) {
+    const resume = location.hash.slice(5);
     history.replaceState(null, '', location.pathname + location.search);
-    setTimeout(() => $('map-open').click(), 400);
+    setTimeout(() => openMap(resume), 400);
   }
 
   // ---- what the tree is made of, and finding the ends of its strings ----
-  // Tapping the name at the top lists the scenes. Each one is folded up until it is tapped; opened, it shows the
-  // devices it is made of and the button for finding the ends of its strands, and can be chosen to control.
+  // The name switches control immediately. Its separate gear opens details and strand tools in place.
   const TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
-  const FOLD = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10l5 5 5-5"/></svg>';
   const unfolded = { id: null, panel: null };       // the scene whose details are showing, if any
   const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) { n.className = cls; } if (text !== undefined) { n.textContent = text; } return n; };
 
   function closeScenes() { $('scene-menu').hidden = true; $('tree-open').setAttribute('aria-expanded', 'false'); unfolded.id = null; unfolded.panel = null; }
 
+  // Timing notices update in place, including when the native picker has focus.
+  const detailsKey = (s) => JSON.stringify([s.devices, s.finding, s.end_leds, s.setup], (k, v) => k === 'timingWarning' || k === 'streamError' ? undefined : v);
+  const frameRateOptions = [9, 12, 15, 20, 25, 30, 40];
+  function showRateWarning(warning, device) {
+    let text = device.timingWarning ? 'Frame timing issues detected.' : '';
+    if (text && device.fps > frameRateOptions[0]) { text += ' Try lowering FPS for this device.'; }
+    if (device.streamError) { text = device.streamError; }
+    if (warning.textContent !== text) { warning.textContent = text; }
+  }
+
+  // The main poll already includes the selected scene. An open gear can belong to a different scene.
+  async function refreshOtherRates() {
+    const { id, panel } = unfolded;
+    if (document.hidden || id === state?.scene || !panel?.rates?.size || panel.rateRead || panel.querySelector('select.busy')) { return; }
+    const rates = panel.rates, giveUp = panel.rateRead = new AbortController();
+    const timer = setTimeout(() => giveUp.abort(), 20000);
+    try {
+      const res = await fetch('api/frame-rate', { headers: { 'X-Scene': id }, signal: giveUp.signal });
+      if (res.status === 401) { location.reload(); return; }
+      if (!res.ok && res.status !== 409) { return; }
+      const data = res.ok ? await res.json() : null;
+      if (giveUp.signal.aborted || unfolded.panel !== panel || panel.rates !== rates) { return; }
+      // The scene or its controllers may have been replaced in Studio while this gear was open.
+      if (!data || data.devices.length !== rates.size || data.devices.some(d => !rates.has(d.target))) {
+        closeScenes();
+        refresh();
+        return;
+      }
+      for (const d of data.devices) { rates.get(d.target)(d); }
+    } catch (err) { /* try the open gear again on the next poll */ }
+    finally { clearTimeout(timer); panel.rateRead = null; }
+  }
+
+  function frameRate(row, panel, s, device, scene) {
+    const label = node('label', 'frame-rate', 'Frame rate');
+    const select = node('select');
+    const warning = node('div', 'rate-warning');
+    warning.id = 'rate-warning-' + scene + '-' + device.target;
+    warning.setAttribute('role', 'status');
+    showRateWarning(warning, device);
+    select.setAttribute('aria-label', 'Frame rate for ' + device.name);
+    select.setAttribute('aria-describedby', warning.id);
+    for (const fps of frameRateOptions) {
+      select.add(new Option(fps === 20 ? '20 fps (Recommended)' : fps + ' fps', fps));
+    }
+    select.value = device.fps;
+    const result = node('div', 'rate-result');
+    result.setAttribute('role', 'status');
+    label.append(select);
+    row.append(label, warning, result);
+    panel.rates.set(device.target, fresh => {
+      if (select.disabled) { return; }
+      showRateWarning(warning, fresh);
+      if (fresh.fps !== device.fps && document.activeElement !== select) {
+        select.value = device.fps = fresh.fps;
+        result.textContent = '';
+      }
+    });
+    select.addEventListener('change', async () => {
+      const fps = Number(select.value), target = device.target;
+      if (select.disabled || device.fps === fps) { return; }
+      panel.rateRead?.abort();
+      select.disabled = true;
+      select.classList.add('busy');
+      result.classList.remove('bad');
+      result.textContent = 'Saving…';
+      const giveUp = new AbortController(), timer = setTimeout(() => giveUp.abort(), 20000);
+      try {
+        const res = await fetch('api/frame-rate', { method: 'POST', signal: giveUp.signal,
+          headers: { 'X-Scene': scene, 'Content-Type': 'application/json' }, body: JSON.stringify({ target, fps }) });
+        if (res.status === 401) { location.reload(); return; }
+        if (!res.ok) { throw new Error(); }
+        const data = await res.json();
+        const saved = data.devices.find(d => d.target === target && d.fps === fps);
+        if (!saved) { throw new Error(); }
+        showRateWarning(warning, saved);
+        const update = { fps, timingWarning: !!saved.timingWarning, streamError: saved.streamError || '' };
+        Object.assign(device, update);
+        const current = state?.scene === scene && state.devices.find((d) => d.target === target);
+        if (current) { ++latest; Object.assign(current, update); }  // discard a poll from before this save
+        if (panel.contains(select)) { panel.detailsKey = detailsKey(s); }
+        result.textContent = s.effects.some((e) => e.room) ? 'Saved. Open LED Studio to update whole-scene effects.' : 'Saved';
+        redo.pending.add(scene);
+        redo.restUntil = 0;
+      } catch (err) {
+        select.value = device.fps;
+        result.classList.add('bad');
+        result.textContent = 'Could not save. Reopen settings and try again.';
+      } finally {
+        clearTimeout(timer);
+        select.disabled = false;
+        select.classList.remove('busy');
+        refresh();
+      }
+    });
+  }
+
   // What is inside an opened scene: its devices, whether each is answering, and finding the ends of its strands.
   function drawSceneDetails(panel, s, id) {
+    // Polling and background redraws must not replace an open phone picker.
+    const key = detailsKey(s);
+    if (panel.querySelector('select:focus, select.busy') || (panel.detailsKey === key && panel.querySelector('.device'))) {
+      for (const d of s.devices || []) { panel.rates.get(d.target)?.(d); }
+      return;
+    }
+    panel.rates = new Map();
+    panel.detailsKey = key;
+    const refocus = panel.contains(document.activeElement);
     panel.textContent = '';
     const devices = Array.isArray(s.devices) ? s.devices : [];
     if (!devices.length) { panel.append(node('p', 'hint', s.setup === false ? 'No lights have been set up for this scene yet.' : 'This scene has no devices.')); }
@@ -1612,35 +1956,48 @@
       const about = [d.leds.toLocaleString('en-US') + ' lights', d.strands > 1 ? d.strands + ' strands' : '', d.kind === 'RGBW' ? 'color + white' : 'color', d.product];
       if (s.finding && d.color) { about.unshift('ends lit ' + d.color.name); }
       row.append(top, node('div', 'hint', about.filter(Boolean).join(' · ')));
+      if (d.target && d.fps) { frameRate(row, panel, s, d, id); }
       panel.append(row);
     }
-    if (devices.some((d) => d.color)) {
+    if (devices.length) {
+      const exclude = node('button', 'ghost exclude', 'Exclude LEDs');
+      exclude.type = 'button';
+      exclude.addEventListener('click', async () => {
+        try {
+          const { openExclusions } = await import('./exclusions.js');
+          if (unfolded.panel !== panel) { return; }
+          closeScenes();
+          $('tree-open').focus();
+          openExclusions(id);
+        } catch (err) { exclude.textContent = 'Could not open. Try again.'; }
+      });
+      panel.append(exclude);
       const n = s.end_leds || 3;
       const go = node('button', 'primary' + (s.finding ? ' stop' : ''), s.finding ? 'Stop and go back' : 'Find strand ends');
       go.type = 'button';
+      if (!s.finding && !devices.some((d) => d.color)) {
+        go.disabled = true;
+        panel.append(go, node('p', 'hint', 'Requires a device with multiple known strands.'));
+        return;
+      }
+      const hint = node('p', 'hint', s.finding ? 'The ends stay lit until you stop, pick a design or turn the lights off.'
+        : 'Highlights the last ' + n + ' lights on each strand, one color per string.');
       go.addEventListener('click', async (ev) => {
         ev.stopPropagation();
+        if (go.classList.contains('busy')) { return; }
         go.classList.add('busy');
         try {
           const res = await fetch('api/ends', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Scene': id }, body: JSON.stringify({ on: !s.finding }) });
           if (res.status === 401) { location.reload(); return; }
+          if (!res.ok) { throw new Error(); }
           const fresh = await res.json();
+          go.classList.remove('busy');
           if (unfolded.id === id && unfolded.panel === panel) { drawSceneDetails(panel, fresh, id); }
           if (state && id === state.scene) { refresh(); }
-        } catch (err) { go.classList.remove('busy'); }
+        } catch (err) { go.classList.remove('busy'); hint.textContent = 'Could not reach these lights. Try again.'; }
       });
-      panel.append(go, node('p', 'hint', s.finding ? 'The last ' + n + ' lights of every strand are lit, one color per string. They stay lit until you stop, pick a design or turn the lights off.'
-        : 'Lights the last ' + n + ' lights of every strand, one color per string, so both ends of a string can be found.'));
-    }
-    if (state && id !== state.scene) {
-      const choose = node('button', 'primary choose', 'Control this scene');
-      choose.type = 'button';
-      choose.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        document.cookie = 'led_scene=' + encodeURIComponent(id) + '; path=/; max-age=31536000; samesite=lax';
-        location.reload();      // everything on the page belongs to the scene: start again with the new one
-      });
-      panel.append(choose);
+      panel.append(go, hint);
+      if (refocus) { go.focus({ preventScroll: true }); }
     }
   }
 
@@ -1652,41 +2009,57 @@
     for (const sc of state.scenes || []) {
       const here = sc.id === state.scene;
       const item = node('div', 'scene' + (here ? ' here' : ''));
+      const row = node('div', 'scene-row');
       const head = node('button', 'scene-head');
       head.type = 'button';
-      head.setAttribute('aria-expanded', 'false');
-      const tick = node('span', 'tick'), fold = node('span', 'fold');
-      if (here) { tick.innerHTML = TICK; }
-      fold.innerHTML = FOLD;
+      const tick = node('span', 'tick');
+      if (here) { tick.innerHTML = TICK; head.setAttribute('aria-current', 'true'); }
       const label = node('span', 'label', sc.name);
       if (sc.synced) { label.append(node('span', 'tag', 'Sync group ' + sc.group)); }
       if (sc.away) { label.append(node('span', 'tag away', sc.away >= sc.devices ? 'Not connected' : sc.away + ' not connected')); }
-      head.append(tick, label, fold);
+      head.append(tick, label);
+      head.addEventListener('click', () => {
+        closeScenes();
+        if (here) { $('tree-open').focus(); return; }
+        document.cookie = 'led_scene=' + encodeURIComponent(sc.id) + '; path=/; max-age=31536000; samesite=lax';
+        location.reload();      // all the remote's controls belong to the newly chosen scene
+      });
       const panel = node('div', 'scene-panel');
+      panel.id = 'scene-details-' + sc.id;
       panel.hidden = true;
-      head.addEventListener('click', async (ev) => {
-        ev.stopPropagation();
+      const gear = node('button', 'scene-gear');
+      gear.type = 'button';
+      gear.setAttribute('aria-label', 'Settings for ' + sc.name);
+      gear.setAttribute('aria-controls', panel.id);
+      gear.setAttribute('aria-expanded', 'false');
+      gear.append($('more').querySelector('svg').cloneNode(true));
+      gear.addEventListener('click', async () => {
         const opening = panel.hidden;
         for (const other of menu.querySelectorAll('.scene')) {          // one open at a time
           other.querySelector('.scene-panel').hidden = true;
-          other.querySelector('.scene-head').setAttribute('aria-expanded', 'false');
+          other.querySelector('.scene-gear').setAttribute('aria-expanded', 'false');
         }
         unfolded.id = null; unfolded.panel = null;
         if (!opening) { return; }
         panel.hidden = false;
-        head.setAttribute('aria-expanded', 'true');
+        gear.setAttribute('aria-expanded', 'true');
         unfolded.id = sc.id; unfolded.panel = panel;
-        if (here) { drawSceneDetails(panel, state, sc.id); return; }
-        panel.textContent = '';
-        panel.append(node('p', 'hint', 'Loading…'));
+        // Keep the gear and its tools together when the list is longer than the phone screen.
+        const reveal = () => (item.offsetHeight > menu.clientHeight ? row : item).scrollIntoView({ block: 'nearest' });
+        if (here) { drawSceneDetails(panel, state, sc.id); reveal(); return; }
+        panel.rates = null;
+        panel.replaceChildren(node('p', 'hint', 'Loading…'));
+        reveal();
         try {
           const res = await fetch('api/state', { headers: { 'X-Scene': sc.id } });
           if (res.status === 401) { location.reload(); return; }
+          if (!res.ok) { throw new Error(); }
           const other = await res.json();
-          if (unfolded.panel === panel) { drawSceneDetails(panel, other, sc.id); }
+          if (unfolded.panel === panel) { drawSceneDetails(panel, other, sc.id); reveal(); }
         } catch (err) { if (unfolded.panel === panel) { panel.textContent = ''; panel.append(node('p', 'hint', 'Could not reach this scene.')); } }
       });
-      item.append(head, panel);
+      row.append(head, gear);
+      item.append(row, panel);
       menu.append(item);
     }
     menu.hidden = false;
@@ -1695,7 +2068,9 @@
   $('tree-open').addEventListener('click', (ev) => { ev.stopPropagation(); if ($('scene-menu').hidden) { openScenes(); } else { closeScenes(); } });
   $('scene-menu').addEventListener('click', (ev) => ev.stopPropagation());
   document.addEventListener('click', () => { if (!$('scene-menu').hidden) { closeScenes(); } });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeScenes(); } });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('scene-menu').hidden) { closeScenes(); $('tree-open').focus(); }
+  });
 
   function setTab(next) {
     tab = next;
@@ -1727,19 +2102,20 @@
     const name = $('pl-name').value.trim(), hand = state && plHand(state);
     if (!state || !name) { $('pl-name').focus(); return; }
     const from = $('pl-from').value, asFavs = from === FROM_FAVORITES;
-    const got = plForm === 'rename' && hand ? await plSave(hand, { name }) : await plSend({ save: { name, seconds: 300, effects: asFavs ? favoriteNames(state) : [], category: asFavs ? null : from || null } });
+    const favorites = asFavs ? favoriteDesigns(state) : [];
+    const got = plForm === 'rename' && hand ? await plSave(hand, { name }) : await plSend({ save: { name, seconds: 300, effects: favorites.map((e) => e.name), ids: favorites.map((e) => e.id), category: asFavs ? null : from || null } });
     if (got) { plForm = ''; note.className = ''; note.textContent = ''; show(state); }
   });
   $('pl-delete').addEventListener('click', async () => {
     const hand = state && plHand(state);
     if (!hand || !confirm('Delete the playlist "' + hand.name + '"?\n\nIts designs are not deleted.')) { return; }
     plPicked = null;
-    await plSend({ remove: hand.id });
+    await plSend({ remove: hand.id }, hand);
   });
   powerBtn.addEventListener('click', () => { if (state) { act('power', { on: !state.on }, powerBtn); } });
   document.addEventListener('visibilitychange', refresh);
   refresh();
-  setInterval(refresh, 5000);
+  setInterval(() => { refresh(); refreshOtherRates(); }, 5000);
 </script>
 </body>
 </html>

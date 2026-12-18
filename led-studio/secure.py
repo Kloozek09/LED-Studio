@@ -1,4 +1,4 @@
-"""A certificate of LED Studio's own, for a secure (https) port.
+"""LED Studio's HTTPS certificate and the separate, temporary key for the Twinkly Pro test.
 
 A phone's browser lets a page use the camera only over a secure connection. The mobile view maps the lights with
 the camera (mapview.js), so the server also answers on a secure port, with a certificate it makes for itself the
@@ -16,7 +16,6 @@ import json
 import os
 import secrets
 import socket
-import ssl
 import time
 
 DAYS = 397                                  # well inside what phones accept of a certificate (Apple: 825 days at most)
@@ -79,15 +78,38 @@ def _pem(kind, der):
 RSA_SIGNED = _seq(_oid("1.2.840.113549.1.1.11"), _der(0x05, b""))      # sha256WithRSAEncryption
 
 
-def make(names, addresses):
-    """(certificate, key), both as PEM text: for these host names and addresses, signed by its own key."""
+def _rsa_key():
     e = 65537
     while True:
         p, q = _prime(1024), _prime(1024)
         n, phi = p * q, (p - 1) * (q - 1)
         if p != q and n.bit_length() == 2048 and phi % e:
             break
-    d = pow(e, -1, phi)
+    return n, e, pow(e, -1, phi), p, q
+
+
+def _public(n, e):
+    return _seq(_seq(_oid("1.2.840.113549.1.1.1"), _der(0x05, b"")), _der(0x03, b"\x00" + _seq(_int(n), _int(e))))
+
+
+def _sign(body, n, d):
+    digest = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(body).digest()
+    padded = b"\x00\x01" + b"\xff" * (256 - 3 - len(digest)) + b"\x00" + digest
+    return pow(int.from_bytes(padded, "big"), d, n).to_bytes(256, "big")
+
+
+def twinkly_start():
+    """A single opening message. Never use the HTTPS key or keep the temporary private key."""
+    n, e, d, _, _ = _rsa_key()
+    nonce = secrets.token_bytes(8)
+    # Three length-delimited protobuf fields seen on Plus. A 2048-bit RSA key with
+    # exponent 65537 gives a 294-byte public key and a 256-byte signature.
+    return b"\x0a\x08" + nonce + b"\x12\xa6\x02" + _public(n, e) + b"\x1a\x80\x02" + _sign(nonce, n, d)
+
+
+def make(names, addresses):
+    """(certificate, key), both as PEM text: for these host names and addresses, signed by its own key."""
+    n, e, d, p, q = _rsa_key()
     key = _seq(_int(0), _int(n), _int(e), _int(d), _int(p), _int(q), _int(d % (p - 1)), _int(d % (q - 1)), _int(pow(q, -1, p)))
     name = _seq(_der(0x31, _seq(_oid("2.5.4.3"), _der(0x0C, b"LED Studio"))))
     now = time.time()
@@ -99,11 +121,8 @@ def make(names, addresses):
         _seq(_oid("2.5.29.15"), _der(0x04, _der(0x03, bytes([5, 0xA0])))),                  # for signing and key exchange
         _seq(_oid("2.5.29.37"), _der(0x04, _seq(_oid("1.3.6.1.5.5.7.3.1")))))               # for a server
     body = _seq(_der(0xA0, _int(2)), _int(secrets.randbits(63) | 1), RSA_SIGNED, name, _seq(when(now - 86400), when(now + DAYS * 86400)), name,
-                _seq(_seq(_oid("1.2.840.113549.1.1.1"), _der(0x05, b"")), _der(0x03, b"\x00" + _seq(_int(n), _int(e)))),
-                _der(0xA3, extensions))
-    digest = bytes.fromhex("3031300d060960864801650304020105000420") + hashlib.sha256(body).digest()
-    padded = b"\x00\x01" + b"\xff" * (256 - 3 - len(digest)) + b"\x00" + digest
-    signature = pow(int.from_bytes(padded, "big"), d, n).to_bytes(256, "big")
+                _public(n, e), _der(0xA3, extensions))
+    signature = _sign(body, n, d)
     return _pem("CERTIFICATE", _seq(body, RSA_SIGNED, _der(0x03, b"\x00" + signature))), _pem("RSA PRIVATE KEY", key)
 
 
@@ -177,6 +196,7 @@ def context(folder):
         with open(about, "w", encoding="utf-8") as f:
             json.dump(said, f)
         fresh = True
+    import ssl
     made = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     made.minimum_version = ssl.TLSVersion.TLSv1_2
     made.load_cert_chain(cert, key)

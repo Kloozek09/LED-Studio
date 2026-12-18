@@ -164,6 +164,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16 16 8M10 8h6v6"/></svg>
       </a>
     </div>
+    <small id="build-version"></small>
   </nav>
 
   <div id="content">
@@ -207,7 +208,8 @@
             <p>Build your own effect from layers of color and movement. Choose where to start.</p>
           </div>
           <div class="page-actions">
-            <button type="button" id="wz-room" class="primary" title="Make one effect for every set of lights at once, standing where the Scene Builder has them.">Scene Builder: build on my whole scene</button>
+          <button type="button" id="wz-draw-start">Draw in 2D</button>
+          <button type="button" id="wz-room" class="primary" title="Make one effect for every set of lights at once, standing where the Scene Builder has them.">Scene Builder: build on my whole scene</button>
             <button type="button" id="wz-import" title="Open an effect file that someone exported from their Effect Wizard.">Import an effect</button>
             <input type="file" id="wz-import-file" accept=".json,application/json,.js" hidden>
           </div>
@@ -239,6 +241,8 @@
         <div id="wz-body">
           <div class="wz-stage">
             <canvas id="wz-view"></canvas>
+            <canvas id="wz-flat" hidden aria-label="2D animation preview"></canvas>
+            <button type="button" id="wz-guide" hidden>2D preview</button>
             <p id="wz-tree-status" aria-live="polite"></p>
           </div>
 
@@ -255,6 +259,7 @@
               <button type="button" id="wz-cat">Category</button>
               <button type="button" id="wz-undo" title="Undo (Ctrl+Z)">Undo</button>
               <button type="button" id="wz-redo" title="Redo (Ctrl+Y)">Redo</button>
+              <button type="button" id="wz-draw" title="Paint a new layer or select LEDs for the current effect">Draw in 2D</button>
               <button type="button" id="wz-add" class="primary">+ Add layer</button>
               <button type="button" id="wz-dup">Duplicate layer</button>
             </div>
@@ -340,7 +345,7 @@
             <h3>Size</h3>
             <div class="sb-three">
               <label title="How big it is in the room, in grid units."><span>Size</span><input type="number" data-field="size" step="0.1" min="0.05" max="20"></label>
-              <label title="Stretches it upwards: a map does not say how tall the lights really are."><span>Height</span><input type="number" data-field="tall" step="0.1" min="0.2" max="6"></label>
+              <label title="Stretches it upwards: a map does not say how tall the lights really are."><span>Height</span><input type="number" data-field="tall" step="0.01" min="0.02" max="6"></label>
             </div>
             </div>
             <div id="sb-bend-box" hidden>
@@ -662,7 +667,10 @@
     </section>
   </div>
 </div>
+<script src="runtime/Projection.js"></script>
 <script src="runtime/Compose.js"></script>
+<script src="runtime/LEDPaint.js"></script>
+<script src="runtime/FlatEffects.js"></script>
 <script src="runtime/Presets.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
