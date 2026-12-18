@@ -6,7 +6,7 @@
 
 **20 FPS is now the default for Twinkly.** Paint on individual LEDs, aim layers across a scene and fit 60 new outline and curtain effects to your lights.
 
-[Download BETA8](#beta8-downloads) · [See what changed](#whats-new-in-beta8) · [Report an issue](https://github.com/Kloozek09/LED-Studio/issues) · [Get the stable version](https://github.com/Kloozek09/LED-Studio/releases/latest)
+[Download BETA8](#beta8-downloads) · [See what changed](#whats-new-in-beta8) · [Report an issue](https://github.com/Kloozek09/LED-Studio/issues) · [Latest beta and setup guide](https://github.com/Kloozek09/LED-Studio#readme)
 
 ## BETA8 downloads
 
