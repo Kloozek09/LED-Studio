@@ -59,10 +59,11 @@ cd ~
 curl -fL -o LED-Studio-v1.392-BETA8-macOS.tar.gz https://github.com/Kloozek09/LED-Studio/releases/download/v1.392-BETA8/LED-Studio-v1.392-BETA8-macOS.tar.gz
 tar -xzf LED-Studio-v1.392-BETA8-macOS.tar.gz --exclude='led-studio/studio/my-effects'
 tar -xzkf LED-Studio-v1.392-BETA8-macOS.tar.gz
-launchctl kickstart -k gui/$(id -u)/com.led-studio.server
+cd led-studio
+bash install.sh
 ```
 
-The first `tar` line brings the program up to date. The second adds any new effects without touching the ones you already have (one you deleted in LED Studio is taken away again when the server starts). Your lights' setup, effects, scenes and settings are kept.
+The first `tar` line brings the program up to date. The second adds any new effects without touching the ones you already have (one you deleted in LED Studio is taken away again when the server starts). The installer then restarts the server with the current startup settings. Your lights' setup, effects, scenes and settings are kept.
 
 ## Remove
 

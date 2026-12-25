@@ -1671,6 +1671,19 @@ class FeedStats:
         self.reset(now)
 
 
+# macOS wakes a timed wait up to 10 ms late to save power, enough to miss the beat at 30 fps. There the feed wakes
+# this many seconds early and takes the rest in short sleeps, which are accurate.
+WAKE_EARLY = 0.012 if sys.platform == "darwin" else 0
+
+
+def pause(stop_flag, seconds):
+    """Waits for the feed's next frame, or part of the way there: the feed looks at the clock again afterwards."""
+    if seconds > WAKE_EARLY:
+        stop_flag.wait(seconds - WAKE_EARLY)
+    else:
+        time.sleep(min(seconds, 0.001))
+
+
 class Streamer:
     """Plays library designs by sending their frames to every controller, over and over, until told to stop.
     Changing design, or moving to the next scene of a playlist, cross-fades instead of cutting."""
@@ -1996,7 +2009,7 @@ class Streamer:
                 now = time.perf_counter()
                 due = min(deadlines)
                 if now < due:
-                    stop_flag.wait(due - now)
+                    pause(stop_flag, due - now)
                     continue
                 # A 15 fps string sharing a scene with a 20 fps string must still get
                 # equal 66.7 ms gaps. Dropping every fourth tick would alternate 50 and 100 ms.

@@ -18,6 +18,8 @@ class MixedPlayback(unittest.TestCase):
         self.server.save_setup(self.left, fixture.group(fixture.A, fixture.B, fixture.C, n=1))
         self.now = 0.0
         self.e.time = Mock(wraps=time, perf_counter=lambda: self.now, monotonic=lambda: 0.0)
+        # The fake clock moves only in the fake wait, so the feed must not take real sleeps (see pause()).
+        self.e.WAKE_EARLY = 0
         self.e.note = Mock()
         self.stream = self.e.STREAMER
         self.stream.clock = self.e.PlaybackClock(1)

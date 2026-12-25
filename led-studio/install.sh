@@ -50,6 +50,7 @@ if [ "$(uname -s)" = "Darwin" ]; then
 
   xml() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
   mkdir -p "${HOME}/Library/LaunchAgents" "${DIR}/logs"
+  # (Interactive: macOS delays the timers of an ordinary background program by over 100 ms, which holds the lights to about 7 fps)
   cat > "${PLIST}" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -68,6 +69,8 @@ if [ "$(uname -s)" = "Darwin" ]; then
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ProcessType</key>
+  <string>Interactive</string>
   <key>StandardOutPath</key>
   <string>$(xml "${DIR}/logs/launchd.log")</string>
   <key>StandardErrorPath</key>

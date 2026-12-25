@@ -18,6 +18,8 @@ class Playback(unittest.TestCase):
         self.now = 12500.0
         self.stream = self.e.STREAMER
         self.e.time = Mock(wraps=time, perf_counter=lambda: self.now, monotonic=lambda: 1.0)
+        # The fake clock moves only in the fake wait, so the feed must not take real sleeps (see pause()).
+        self.e.WAKE_EARLY = 0
         self.stream.clock = self.e.PlaybackClock(1)
         self.e.note = Mock()
 
@@ -76,6 +78,31 @@ class Playback(unittest.TestCase):
                 self.assertGreaterEqual(output[3][0] - output[2][0] - delay, .5 / 12 - 1e-8)
                 self.assertAlmostEqual(output[4][0] - output[3][0], 1 / 12)
                 self.assertAlmostEqual(output[3][1], (output[3][0] - output[0][0]) * 12, delta=1)
+
+    def test_waking_early_finishes_in_short_sleeps(self):
+        self.e.WAKE_EARLY = .012
+        stop, waits, naps = Mock(), [], []
+        def spend(log, late):
+            def go(seconds):
+                self.assertGreater(seconds, 0)
+                log.append(seconds)
+                self.now += seconds + late
+            return go
+        stop.wait = spend(waits, .010)              # as late as macOS wakes a timed wait
+        self.e.time.sleep = spend(naps, .0003)
+        due = self.now + 1 / 30
+        while self.now < due:
+            self.e.pause(stop, due - self.now)
+        self.assertEqual(len(waits), 1)
+        self.assertAlmostEqual(waits[0], 1 / 30 - .012)
+        self.assertLessEqual(max(naps), .001)
+        self.assertLess(self.now - due, .0005)
+
+    def test_without_waking_early_the_whole_wait_is_one(self):
+        stop = Mock()
+        self.e.pause(stop, .05)
+        stop.wait.assert_called_once_with(.05)
+        self.e.time.sleep.assert_not_called()
 
     def test_oversleep_discards_expired_deadlines(self):
         def wake(n):
